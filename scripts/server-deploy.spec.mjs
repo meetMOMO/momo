@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fakeGroup } from './fake-group.mjs';
+import { fileDigests, sendFiles } from './server-files.mjs';
 import { daysAgo, opened, sealed, server } from './server-stand-in.mjs';
 import { root } from './workspace.mjs';
 
@@ -154,6 +166,7 @@ fits() { [ "$(grep "$1" .env)" = "$(grep "$1" database)" ]; }
 case "$MOMO_VERSION $*" in *"$(cat broken)"*) echo 'what Docker says' >&2; exit 1 ;; esac
 case "$*" in
   'info --format '*) echo '${it.place}/far' ;;
+  'image inspect --format '*) cat label 2>/dev/null || echo ;;
   'image inspect '*) grep -qx "$3" images ;;
   'image rm '*)
     shift 2
@@ -168,7 +181,9 @@ case "$*" in
   'compose up '*' postgres') grep ^MOMO_DB_ .env >made ;;
   *' -v later=1 -f -') cat >/dev/null; { grep _MIGRATE_ made; grep -v _MIGRATE_ database; } >left; mv left database ;;
   *' -1 -f -') cat >/dev/null; cat made >database ;;
-  'compose exec -T postgres psql '*' -d momo') cat >key ;;
+  'compose exec -T postgres psql '*' -d momo')
+    cat >told
+    if grep -q set_service_key told; then mv told key; else cd - >/dev/null; exec '${it.place}/docker.behind' "$@" <'${it.place}/told'; fi ;;
   'compose run '*' migrate'*) fits _MIGRATE_ || exit 1; cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
   *' api node --input-type=module '*) grep -q '^MOMO_SESSION_KEY=.' .env || echo '- 缺 MOMO_SESSION_KEY（登录签名密钥）' ;;
   'compose up '*' api '*)
@@ -204,7 +219,7 @@ esac
   const free = (here, docker = here) =>
     it.program(
       'df',
-      `echo header\ncase $2 in */far) echo 'x 9 9 ${docker * 1024 * 1024} 9% /' ;; *) echo 'x 9 9 ${here * 1024 * 1024} 9% /' ;; esac\n`
+      `echo header\ncase $2 in */far) echo '${docker === here ? 'x' : 'y'} 9 9 ${docker * 1024 * 1024} 9% /' ;; *) echo 'x 9 9 ${here * 1024 * 1024} 9% /' ;; esac\n`
     );
   free(100);
   return { ...it, write, lines, change, changeAll, both, free, saved: name => lines(`state/${name}`)[0] };
@@ -229,6 +244,169 @@ test('402.4 · 部署成功以后，只留现在的和上一个版本的镜像�
   assert.equal(run('deploy', 'v1').status, 0);
   assert.deepEqual(versions(), kept);
   assert.ok(!lines('asked').some(line => /image rm.* -f|prune/.test(line)));
+});
+
+test('402.6、412.3 · 用 root 来帮忙部署，后台照样看着每日备份，也不请人再开一个定时', t => {
+  const { place, run, program } = deployed(t);
+  assert.equal(run('backup', 'auto', '03:30').status, 0);
+  // A crontab shows only to the account it belongs to.
+  rmSync(join(place, 'crontab'));
+  program('id', `case $1 in -un) echo root ;; *) exec /usr/bin/id "$@" ;; esac\n`);
+  const { status, output } = run('deploy', 'v2');
+  assert.equal(status, 0, output);
+  assert.doesNotMatch(output, /每日备份没有打开/);
+  assert.equal(JSON.parse(readFileSync(join(place, 'evidence/backup.json'), 'utf8')).daily, true);
+});
+
+test('402 · 别人的账号用不了这些命令时，写明要用哪个账号，什么都不改', t => {
+  const { place, run, program } = deployed(t);
+  // Only the owner of a file and root may change its mode. Here the folder belongs to whoever runs the tests.
+  program(
+    'chmod',
+    `case "$*" in '600 .env') echo 'chmod: .env: Operation not permitted' >&2; exit 1 ;; *) exec /bin/chmod "$@" ;; esac\n`
+  );
+  const owner = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim();
+  for (const command of [['deploy', 'v2'], ['backup', 'auto', '04:00'], ['status']]) {
+    const { status, output } = run(...command);
+    assert.equal(status, 1, command.join(' '));
+    assert.equal(
+      output,
+      `这个账号用不了这里的命令，什么都没有改。.env 是账号 ${owner} 的，用那个账号或者 root 登录再运行。\n`
+    );
+  }
+  assert.ok(!existsSync(join(place, 'crontab')));
+});
+
+test('402 · 部署文件和镜像要的不是同一份就不部署，写明是哪几个、怎么再传；正在运行的版本只提醒，镜像里没有记的也只提醒', t => {
+  const { place, run, write, lines, saved } = deployed(t);
+  const digests = () =>
+    spawnSync('sha256sum', ['momo.sh', 'backup.sh', 'renew.sh', 'roles.sql'], { cwd: place, encoding: 'utf8' }).stdout;
+  const label = digests();
+  writeFileSync(join(place, 'label'), label);
+  const same = run('deploy', 'v2');
+  assert.equal(same.status, 0, same.output);
+  assert.doesNotMatch(same.output, /部署文件/);
+
+  appendFileSync(join(place, 'renew.sh'), '# of another version\n');
+  rmSync(join(place, 'roles.sql'));
+  write('asked');
+  const other = run('deploy', 'v3');
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /^没有部署，程序没有变。服务器上的部署文件和 v3 要的不是同一份/);
+  assert.match(other.stderr, /不一样的有：renew\.sh roles\.sql\n/);
+  assert.ok(
+    other.stderr.includes(`\ngit archive v3:deploy/server | ssh <服务器> 'tar -xf - -C ${realpathSync(place)}'\n`)
+  );
+  assert.ok(!lines('asked').some(line => / compose /.test(line)), lines('asked').join('\n'));
+  assert.equal(saved('current'), 'v2');
+
+  // What runs brings nothing new, and it is how a changed .env gets in after a rollback.
+  write('roles.sql');
+  const again = run('deploy', 'v2');
+  assert.equal(again.status, 0, again.output);
+  assert.match(again.stdout, /注意：服务器上的部署文件和 v2 要的不是同一份[^\n]*不一样的有：renew\.sh\n/);
+
+  // Built before the label, or by hand.
+  rmSync(join(place, 'label'));
+  const unknown = run('deploy', 'v3');
+  assert.equal(unknown.status, 0, unknown.output);
+  assert.match(unknown.stdout, /注意：v3 的镜像没有记下要配哪一份部署文件，所以没有核对。\n/);
+});
+
+test('402 · 镜像里记的是提交过的那一份部署文件，和清单里那条命令传过去的一样', t => {
+  const place = mkdtempSync(join(tmpdir(), 'momo-files-'));
+  t.after(() => rmSync(place, { recursive: true, force: true }));
+  const archive = spawnSync('git', ['archive', 'HEAD:deploy/server'], { cwd: root, maxBuffer: 1 << 26 });
+  assert.equal(spawnSync('tar', ['-xf', '-', '-C', place], { input: archive.stdout }).status, 0);
+  const { status, stdout } = spawnSync('sha256sum', ['-c', '-'], {
+    cwd: place,
+    input: `${fileDigests()}\n`,
+    encoding: 'utf8'
+  });
+  assert.equal(status, 0, stdout);
+  // Only what the commands read. Whoever renamed the template to `.env`, or copied without the hidden files, has all of it.
+  assert.deepEqual(
+    stdout.trim().split('\n'),
+    ['backup.sh', 'compose.voice.yaml', 'compose.yaml', 'momo.sh', 'renew.sh', 'roles.sql'].map(name => `${name}: OK`)
+  );
+  assert.ok(readFileSync(join(root, 'docs/first-invitations.md'), 'utf8').includes(`\n${sendFiles()}\n`));
+});
+
+test('412.10 · status 写明这个目录和 Docker 用的磁盘各剩多少，是同一块只写一次；哪一块快满了都说明怎么清', t => {
+  const { free, run } = deployed(t);
+  const told = () => run('status').stdout;
+  free(93.5);
+  assert.match(told(), /^磁盘剩余：93 GB\n(?!注意：磁盘)/m);
+  free(100, 20);
+  assert.match(told(), /^磁盘剩余：这个目录 100 GB，Docker 用的那块 20 GB\n(?!注意：磁盘)/m);
+  free(100, 4.9);
+  assert.match(
+    told(),
+    /^磁盘剩余：这个目录 100 GB，Docker 用的那块 4 GB\n注意：磁盘只剩 4 GB，至少要有 5 GB.*\n.*docker image rm/m
+  );
+});
+
+test('402、412.7 · 聊天页和后台的网址都查，证书过期写明是证书，部署以后和 status 都看得到；里面都正常也不算通过', t => {
+  const { run, program, answer } = deployed(t);
+  // The first certificate may take a minute. Here nobody waits for it.
+  program('sleep', '');
+  const answers = (name, code) => program('curl', `case "$*" in *'https://${name}:'*) exit ${code} ;; esac\n`);
+  const well = run('status');
+  assert.equal(well.status, 0, well.output);
+  assert.match(well.stdout, /网页：https:\/\/momo\.example\n就绪检查：通过\n$/);
+  for (const [name, code] of [
+    ['momo.example', 60],
+    ['admin.momo.example', 51]
+  ]) {
+    answers(name, code);
+    const said = `注意：https://${name} 的证书过期或不对，`;
+    const deploy = run('deploy', 'v1');
+    assert.equal(deploy.status, 0, deploy.output);
+    const status = run('status');
+    assert.equal(status.status, 1, name);
+    assert.match(status.stdout, /\n就绪检查：没有通过\n$/);
+    for (const { stdout } of [deploy, status]) {
+      assert.ok(stdout.includes(said), stdout);
+      assert.equal(stdout.match(/^注意：https/gm).length, 1, stdout);
+      assert.doesNotMatch(stdout, /还打不开/);
+      assert.equal(stdout.includes('网页：https://momo.example\n'), name !== 'momo.example');
+    }
+  }
+  // Nobody there is another matter.
+  answers('momo.example', 7);
+  assert.match(run('status').stdout, /https:\/\/momo\.example 还打不开[^\n]*\n就绪检查：没有通过\n$/);
+  // Behind a good certificate something else may answer, or the page is broken. A redirect is what the console says.
+  program('curl', `case "$*" in *'https://momo.example:'*) printf 502 ;; *) printf 302 ;; esac\n`);
+  const broken = run('status');
+  assert.equal(broken.status, 1);
+  assert.match(
+    broken.stdout,
+    /注意：https:\/\/momo\.example 有回答，但是回答的是错误 502，[^\n]*\n就绪检查：没有通过\n$/
+  );
+  // Somebody set a proxy in the shell, to pull images. This machine is asked without it.
+  program('curl', `case "$*" in *'--noproxy *'*) ;; *) exit 5 ;; esac\n`);
+  assert.equal(run('status').status, 0);
+  // One name for both is asked once.
+  answer('console', 'momo.example');
+  answers('momo.example', 60);
+  assert.equal(run('status').stdout.match(/证书过期或不对/g).length, 1);
+});
+
+test('402.4 · 回到后台还不在 /admin/ 下面的旧版本，聊天照常就算通过，不去问后台的网址，也不说它打不开是域名的问题', t => {
+  const { place, run, write, lines, program } = deployed(t);
+  write('.env', ...lines('.env'), 'MOMO_ADMIN_DOMAIN=admin.momo.example');
+  write('broken', 'test -f /etc/caddy/console-path.caddy');
+  program('sleep', `echo x >>'${place}/slept'\n`);
+  // The proxy of that version does not know the name.
+  program('curl', `case "$*" in *'https://admin.momo.example:'*) exit 35 ;; esac\n`);
+  const back = run('rollback');
+  assert.equal(back.status, 0, back.output);
+  assert.match(back.stdout, /这个版本的后台不在 \/admin\/ 下面，打不开。聊天照常/);
+  assert.doesNotMatch(back.stdout, /还打不开/);
+  assert.ok(!existsSync(join(place, 'slept')));
+  const { status, stdout } = run('status');
+  assert.equal(status, 0, stdout);
+  assert.match(stdout, /网页：https:\/\/momo\.example\n就绪检查：通过\n$/);
 });
 
 test('402.5 · 磁盘剩得太少时不部署新版本，说明怎么清，程序、数据库和备份都不动；正在运行的版本照样能再部署', t => {
@@ -325,7 +503,8 @@ test('402.4 · 改了口令和密钥以后部署被拒绝，或者没做完又�
   const restored = world();
   restored.free(4);
   assert.equal(restored.run('deploy', 'v2').status, 1);
-  const { status, output } = restored.run('restore', backupOf(restored));
+  assert.match(restored.run('restore', backupOf(restored)).stdout, /都已重放/);
+  const { status, output } = reopened(restored);
   assert.equal(status, 0, output);
   assert.deepEqual(restored.both(), [fresh, fresh]);
   assert.ok(restored.lines('key')[0].includes(fresh));
@@ -338,6 +517,11 @@ function backupOf({ place, key }) {
 }
 // What a message says to run, to see whether it helps.
 const told = text => /运行 \.\/momo\.sh ([a-z0-9][a-z0-9 -]*)/.exec(text)[1].trim().split(' ');
+// A restore turns every account of the console off, and the page waits for somebody who can open a case.
+const reopened = it => {
+  assert.equal(it.run('operator', 'enable', 'lin').status, 0);
+  return it.run('reopen');
+};
 const stopped = ({ lines }) => lines('asked').some(line => / stop web /.test(line));
 
 test('402.7 · 改了口令或密钥还没部署，恢复停下服务以后没有做完，照提示运行 reopen 就能重新打开', t => {
@@ -404,7 +588,8 @@ test('402.7 · 口令或密钥清空了还没生成，恢复和 reopen 都不开
     assert.ok(!it.lines('asked').some(line => / psql | up | stop /.test(line)), at);
     assert.equal(existsSync(join(it.place, 'state/closed')), !!halt, at);
     assert.equal(it.run(...told(stderr)).status, 0, at);
-    const again = it.run(...args);
+    if (command === 'restore') assert.match(it.run(...args).stdout, /都已重放/, at);
+    const again = command === 'restore' ? reopened(it) : it.run(...args);
     assert.equal(again.status, 0, `${at}\n${again.output}`);
     const [programs, database] = it.both();
     assert.equal(programs, database, at);
@@ -453,7 +638,7 @@ test('402.7 · 恢复时数据库的口令设不进去：停服务以前就说�
   assert.match(late.stderr, /口令和密钥没有设好。服务仍然关着。用 \.\/momo\.sh logs postgres 看原因/);
   assert.ok(existsSync(join(it.place, 'state/closed')));
   it.write('broken', 'nothing');
-  const { status, output } = it.run('reopen');
+  const { status, output } = reopened(it);
   assert.equal(status, 0, output);
 });
 
@@ -466,8 +651,91 @@ test('402.7 · 原来的数据库坏了又改过口令，加 lost 照样能恢�
   const late = it.run('restore', backupOf(it), 'lost');
   assert.match(late.stdout, /换上恢复好的数据库[\s\S]*都已重放/, late.output);
   it.write('broken', 'nothing');
-  const { status, output } = it.run('reopen');
+  const { status, output } = reopened(it);
   assert.equal(status, 0, output);
+});
+
+test('402.7、504 · 恢复以后没有人能登录后台就不开放，写明要启用谁；只换口令、只启用运维都不够', t => {
+  const it = deployed(t);
+  // One was turned off long before the backup.
+  it.answer('operators', 'gone admin off\nlin duty on\nwang admin on\nzhao ops on\n');
+  const nobody = /还差：\n- 没有能登录后台的值班账号，运行 \.\/momo\.sh operator enable <账号名>\n都补好/;
+  const restored = it.run('restore', backupOf(it));
+  assert.equal(restored.status, 1);
+  const listed = [...restored.stdout.matchAll(/^ {2}\.\/momo\.sh (operator enable .*)$/gm)].map(match => match[1]);
+  assert.deepEqual(
+    listed,
+    ['lin  # 值班员', 'wang  # 管理员', 'zhao  # 运维'].map(name => `operator enable ${name}`),
+    restored.stdout
+  );
+  assert.match(restored.stdout, /\n备份以前就停用的不在里面，用 \.\/momo\.sh operator list 看得到全部。\n/);
+  assert.match(restored.stderr, nobody);
+  // As somebody does who takes it for a password that was forgotten.
+  const words = '一个足够长的新口令一二三四\n';
+  const renewed = spawnSync('./momo.sh', ['operator', 'password', 'lin'], { ...it.options, input: words });
+  assert.equal(renewed.status, 0, renewed.stderr);
+  assert.match(renewed.stdout, /lin 现在是停用的，用新口令也登录不了[^\n]*\.\/momo\.sh operator enable lin\n/);
+  assert.match(it.run('reopen').stderr, nobody);
+  // That one sees the providers, and no cases.
+  assert.equal(it.run('operator', 'enable', 'zhao').status, 0);
+  assert.match(it.run('reopen').stderr, nobody);
+  assert.match(it.run('launch-check').stderr, /没有能登录后台的值班账号/);
+  assert.ok(existsSync(join(it.place, 'state/closed')));
+  // The whole line, as it is copied.
+  const typed = spawnSync('bash', ['-c', `./momo.sh ${listed[0]}`], it.options);
+  assert.equal(typed.status, 0, typed.stderr);
+  const open = it.run('reopen');
+  assert.equal(open.status, 0, open.output);
+  const again = spawnSync('./momo.sh', ['operator', 'password', 'lin'], { ...it.options, input: words });
+  assert.doesNotMatch(again.stdout, /停用/);
+
+  // Later on they are all turned off by hand.
+  assert.equal(it.run('operator', 'disable', 'lin').status, 0);
+  for (const command of [['signup', 'open'], ['launch-check']]) {
+    const { status, stderr } = it.run(...command);
+    assert.equal(status, 1);
+    assert.equal(stderr.split('没有能登录后台的值班账号').length, 2, stderr);
+  }
+  it.answer('operators', 'zhao ops on\n');
+  assert.match(
+    it.run('signup', 'open').stderr,
+    /没有能登录后台的值班账号，运行 \.\/momo\.sh operator add <账号名> duty/
+  );
+});
+
+test('508.4 · 只调试过的服务器恢复以后，没有人能登录后台也能按调试开放', t => {
+  const it = deployed(t);
+  assert.equal(it.run('restore', backupOf(it)).status, 1);
+  const { status, output } = it.run('reopen', 'debug');
+  assert.equal(status, 0, output);
+});
+
+// Only the console can put these two right, and it opens together with the page. The real check for it is in
+// apps/admin-api/tests/providers.operator.ts.
+test('508.4、511.8 · 在后台选过供应商的服务器恢复以后也能重新开放，写明哪里收不到回复、到哪里启用；别的没补好照样不开放', async t => {
+  const { forConsole } = await import('../apps/api/dist/chat/signup.js');
+  const it = deployed(t);
+  const lines = gaps => gaps.map(gap => `- ${gap}\n`).join('');
+  const silent = /注意：这些区域选的回复供应商没有启用，[^\n]*中国大陆 CN。\n[^\n]*「区域和供应商」里[^\n]*再启用/;
+  assert.doesNotMatch(it.run('status').stdout, /区域/);
+  it.answer('providers', 't\n');
+  const restored = it.run('restore', backupOf(it));
+  assert.match(restored.stdout, /后台里填过的供应商也都停用了，区域都不再开放注册/);
+  const evaluation = '没有外部模型评测（409）的结论';
+  it.answer('missing', lines([...forConsole, evaluation]));
+  it.answer('missing-restored', lines([evaluation]));
+  it.answer('silent', '中国大陆 CN\n');
+  const closed = reopened(it);
+  assert.equal(closed.status, 1);
+  assert.match(closed.stderr, new RegExp(`还差：\n- ${evaluation}\n都补好`));
+  it.answer('missing', lines(forConsole));
+  it.answer('missing-restored', '');
+  const open = it.run('reopen');
+  assert.equal(open.status, 0, open.output);
+  for (const { stdout } of [open, it.run('status')]) assert.match(stdout, silent);
+  // Nobody new comes in until they are done.
+  for (const command of [['signup', 'open'], ['launch-check']])
+    assert.ok(it.run(...command).stderr.includes(lines(forConsole)), command.join(' '));
 });
 
 test('413.5 · 数据库口令改了还没部署就换备份密钥：停下时说明原因和下一条命令，照着做就能换完', t => {
@@ -685,6 +953,58 @@ test('206.5、404.8 · 邀请注册开着却不接受新的注册时，部署结
   );
 });
 
+test('404 · 发邀请码时注册关着，或者开着却不接受新的注册，当场说明，码照样有效', t => {
+  const { run, answer } = deployed(t);
+  const code = /^邀请码：AAAA-BBBB-CCCC-DDDD（只显示这一次，1 人可用，7 天后过期）\n编号：\S+，作废时用 [^\n]+\n/;
+  const said = () => {
+    const { status, output } = run('invite', '1', '7');
+    assert.equal(status, 0, output);
+    assert.match(output, code);
+    return output.replace(code, '');
+  };
+  assert.equal(said(), '注意：注册现在关着，这个码要等 ./momo.sh signup open 以后才能用。\n');
+  answer('registration', 't');
+  assert.equal(said(), '');
+  answer('missing', '- 回复还在用外部模型\n');
+  assert.equal(said(), '注意：邀请注册开着，但现在不接受新的注册，因为：\n- 回复还在用外部模型\n');
+});
+
+test('206.5、504 · 开着注册时，最后一个能打开个案的账号没有了，停用它的命令、部署、status、发邀请码都当场说明，不说会自己停', t => {
+  const it = deployed(t);
+  it.answer('operators', 'lin duty on\nwang admin on\nzhao ops on\n');
+  const opened = it.run('signup', 'open');
+  assert.match(opened.stdout, /\n有两条只在打开时核对：后台有网址，有值班员或管理员能登录。以后没有了，注册不会自己停/);
+  assert.match(opened.stdout, /\n别的条件以后少了一条，新的注册会自动停下。\n/);
+  it.answer('registration', 't\n');
+  const nobody =
+    /注意：危机个案现在没有人能打开，因为：\n- 没有能登录后台的值班账号，运行 \.\/momo\.sh operator enable <账号名>\n/;
+  const goesOn = /新的注册不会自己停下。补好以前，先运行 \.\/momo\.sh signup close/;
+  // One of the two is enough.
+  assert.doesNotMatch(it.run('operator', 'disable', 'lin').stdout, /危机个案/);
+  const told = () =>
+    [['status'], ['signup', 'status'], ['invite', '1', '7'], ['deploy', 'v1']].map(command => [
+      command,
+      it.run(...command)
+    ]);
+  for (const [command, { stdout }] of told()) assert.doesNotMatch(stdout, /危机个案现在/, command.join(' '));
+  const last = it.run('operator', 'disable', 'wang');
+  for (const [command, { status, output, stdout }] of [[['disable'], last], ...told()]) {
+    assert.equal(status, 0, output);
+    assert.match(stdout, nobody, command.join(' '));
+    assert.match(stdout, goesOn, command.join(' '));
+  }
+  // Those who are here already may need somebody as well.
+  it.answer('registration', 'f\n');
+  const closed = it.run('status').stdout;
+  assert.match(closed, nobody);
+  assert.doesNotMatch(closed, goesOn);
+  assert.equal(it.run('operator', 'enable', 'lin').status, 0);
+  assert.doesNotMatch(it.run('status').stdout, /危机个案现在/);
+});
+
+// The commands a page tells people to run, in their order.
+const commandsOf = text => [...text.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
+
 test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；写的公开镜像和部署用的一样', async t => {
   const guide = readFileSync(join(root, 'docs/first-invitations.md'), 'utf8');
   const images = [...guide.matchAll(/\b(?:postgres|ollama\/ollama):[\w.-]+/g)].map(([name]) => name);
@@ -712,10 +1032,17 @@ test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；�
     MOMO_ADMIN_NOTIFY_KIND: 'feishu'
   };
   const others = it.lines('.env').filter(line => !(line.split('=')[0] in settings));
+  it.answer('operators', '');
   it.write('.env', ...others, ...Object.entries(settings).map(pair => pair.join('=')));
   const own = { '<版本>': 'v1', '<账号名>': 'first', '<编号>': '00000000-0000-4000-8000-000000000001' };
-  const commands = [...guide.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
+  const commands = commandsOf(guide);
   for (const needed of ['duty test', 'signup open', 'invite 1 7']) assert.ok(commands.includes(needed), needed);
+  // No command notices a wrong key for the replies. So somebody has to get one, and try a case, before anyone is invited.
+  const trial = commands.indexOf('account <账号名>');
+  assert.ok(trial > commands.indexOf('duty test') && trial < commands.indexOf('signup open'), commands.join('\n'));
+  const { messages } = await import('../packages/core/dist/index.js');
+  for (const text of [messages['zh-CN'].unavailable, messages['zh-CN'].safe])
+    assert.ok(guide.includes(`「${text.slice(0, text.indexOf('。') + 1)}」`), text);
   // Opening cannot be undone for a restore, so what would stop one is looked at before.
   assert.ok(
     commands.indexOf('launch-check') >= 0 && commands.indexOf('launch-check') < commands.indexOf('signup open')
@@ -729,6 +1056,97 @@ test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；�
     assert.equal(status, 0, `${command}\n${output}`);
   }
   assert.equal(taken.length, 1);
+});
+
+test('402.7 · 服务器手册里的命令照顺序运行都成功：平时，服务器没了换一台恢复，换人，换域名，更新', async t => {
+  const book = readFileSync(join(root, 'docs/server-handbook.md'), 'utf8');
+  for (const [name] of book.matchAll(/\b(?:MOMO|COMPOSE)_[A-Z_]+/g))
+    assert.match(read('.env.example'), new RegExp(`^(?:# ?)?${name}=`, 'm'), name);
+  const sections = book.split(/^(?=## )/m).slice(1);
+  const at = number => sections.find(text => text.startsWith(`## ${number}. `));
+  const { server: robot, port } = await fakeGroup();
+  t.after(() => robot.close());
+  const settings = {
+    COMPOSE_PROFILES: 'gpu',
+    MOMO_SAFETY_MODEL: 'qwen3:8b',
+    MOMO_OLLAMA_DIGEST: '500a1f067a9f',
+    MOMO_ADMIN_NOTIFY_URL: `http://127.0.0.1:${port}/first`,
+    MOMO_ADMIN_NOTIFY_KIND: 'feishu'
+  };
+  const own = { '<版本>': 'v1', '<新版本>': 'v2', '<账号名>': 'lin', '<新账号名>': 'second' };
+  const ran = [];
+  const all = async (it, text, expected = {}) => {
+    const run = waiting(it);
+    for (const command of commandsOf(text)) {
+      const { status, output } = await run(...command.split(' ').map(word => own[word] ?? word));
+      const wrong = Object.keys(expected).find(name => command.startsWith(`${name} `));
+      if (wrong) assert.match(output, expected[wrong]);
+      assert.equal(status, wrong ? 1 : 0, `${command}\n${output}`);
+      ran.push(command);
+    }
+  };
+
+  const old = deployed(t);
+  const write = (it, more) =>
+    it.write('.env', ...it.lines('.env'), ...Object.entries(more).map(pair => pair.join('=')));
+  write(old, settings);
+  await all(old, at(1));
+  assert.equal(old.run('backup', 'daily').status, 0);
+  own['<备份>'] = old.list('far').find(name => name.endsWith('-daily.momo'));
+
+  // Nothing is left of it but what lies elsewhere.
+  const empty = () => {
+    const it = deployed(t);
+    rmSync(join(it.place, 'state'), { recursive: true });
+    cpSync(join(old.place, 'far'), join(it.place, 'far'), { recursive: true });
+    // An empty server is asked for its ports and its memory first, which are not those of this machine.
+    it.program('ss', '');
+    it.program('awk', `case "$1" in *MemAvailable*) echo 16000 ;; *) exec /usr/bin/awk "$@" ;; esac\n`);
+    return it;
+  };
+  const closed = { restore: /服务仍然关着，没有对外开放，还差：[\s\S]*operator enable/ };
+  const keyOf = it =>
+    it
+      .lines('.env')
+      .find(line => line.startsWith('MOMO_BACKUP_KEY='))
+      .split('=')[1];
+  // With the whole `.env`, as the page asks for. Then everybody runs what stands in the blocks, and nothing else.
+  const blocks = [...at(2).matchAll(/^```bash\n(.*?)^```/gms)].map(([, commands]) => commands).join('');
+  // The archive with the program has none of these two.
+  assert.match(blocks, /^mkdir -p duty evidence$/m);
+  const same = empty();
+  write(same, settings);
+  await all(same, blocks, closed);
+  assert.ok(!existsSync(join(same.place, 'state/closed')));
+  assert.equal(keyOf(same), keyOf(old));
+
+  // Of the settings only the key of the backups was kept: the new server makes keys of its own, with one more command.
+  const it = empty();
+  it.change('MOMO_BACKUP_KEY', '');
+  write(it, { ...settings, MOMO_BACKUP_KEY_OLD: keyOf(old) });
+  await all(it, at(2), closed);
+  assert.ok(!existsSync(join(it.place, 'state/closed')));
+  assert.notEqual(keyOf(it), keyOf(old));
+
+  for (const number of [3, 4, 5]) await all(it, at(number));
+  assert.deepEqual([it.saved('current'), it.saved('previous')], ['v1', 'v2']);
+  assert.deepEqual(it.lines('answers/operators'), ['lin duty off', 'second admin on']);
+  for (const needed of [
+    'restore <备份> lost',
+    'operator enable <账号名>',
+    'reopen',
+    'backup auto 03:30',
+    'signup open'
+  ])
+    assert.ok(ran.includes(needed), needed);
+  // Both other guides lead here.
+  const guide = readFileSync(join(root, 'docs/first-invitations.md'), 'utf8').split(/^(?=## )/m);
+  for (const number of [3, 7])
+    assert.match(
+      guide.find(text => text.startsWith(`## ${number}. `)),
+      /\]\(server-handbook\.md/,
+      String(number)
+    );
 });
 
 test('402 · 说明和提示里写的 Docker Compose 命令，在服务器上照着运行都带着版本，读不出设置时看得到 Docker 说的原因', t => {

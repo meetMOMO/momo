@@ -15,14 +15,14 @@ import type {
   PersonRecord,
   TraitRecord
 } from '@meetmomo/momo-contract';
-import { describeUnderstanding } from '@meetmomo/momo-wording';
+import { deletedNames, describeUnderstanding } from '@meetmomo/momo-wording';
 import { client, eraseAll, knowAccount, useApp, usesApple, withApple, type Receipt } from '../../src/app.ts';
 import { askApple } from '../../src/apple.ts';
 import { Choices } from '../../src/choices.tsx';
 import { Failure } from '../../src/client.ts';
 import { Progress } from '../../src/progress.tsx';
 import { Receivers } from '../../src/receivers.tsx';
-import { memory as text, own, people as understanding } from '../../src/text.ts';
+import { language, memory as text, own, people as understanding } from '../../src/text.ts';
 import {
   Button,
   Card,
@@ -73,6 +73,7 @@ export default function Memory() {
   const [plan, setPlan] = useState<DeletionPlan>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   // Deleting everything also ends what Apple keeps, which only Apple's own sheet can allow (MOMO-US-615). Closing it
   // deletes nothing: whoever does that may have changed their mind. After it there is a way without Apple.
   const app = useApp();
@@ -143,10 +144,14 @@ export default function Memory() {
           ...(appleCode && { appleCode })
         }))
       });
-      if (key === 'all') return eraseAll(send);
-      const result = await send();
-      setPlan(undefined);
-      setReceipt(result);
+      setDeleting(true);
+      try {
+        if (key === 'all') return await eraseAll(send);
+        setReceipt(await send());
+        setPlan(undefined);
+      } finally {
+        setDeleting(false);
+      }
       await reload();
     });
   const save = () =>
@@ -166,6 +171,7 @@ export default function Memory() {
         <Deletion
           plan={plan}
           busy={busy}
+          deleting={deleting}
           preview={preview}
           cancel={() => {
             setPlan(undefined);
@@ -298,9 +304,12 @@ export default function Memory() {
             <PersonCard
               key={`${person.id}/${person.revision}`}
               person={person}
+              // Somebody added by hand has no messages (source 0). Who was noted keeps theirs, so only the other way round.
               others={people.filter(
-                ({ id, proposal }) =>
-                  id !== person.id && (proposal.relation === 'pet') === (person.proposal.relation === 'pet')
+                ({ id, proposal, source_no }) =>
+                  id !== person.id &&
+                  (proposal.relation === 'pet') === (person.proposal.relation === 'pet') &&
+                  (!person.source_no || source_no)
               )}
               busy={busy}
               act={act}
@@ -633,6 +642,7 @@ function Outside() {
 function Deletion({
   plan,
   busy,
+  deleting,
   preview,
   cancel,
   confirm,
@@ -640,6 +650,7 @@ function Deletion({
 }: {
   plan: DeletionPlan;
   busy: boolean;
+  deleting: boolean;
   preview: Preview;
   cancel: () => void;
   confirm: (plan: DeletionPlan, alone?: boolean) => void;
@@ -650,6 +661,10 @@ function Deletion({
     <>
       <Words kind="title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</Words>
       <Words>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</Words>
+      {plan.others && <Words>{text.otherMessages}</Words>}
+      {!!plan.named?.length && (
+        <Words>{[text.goesByName, ...deletedNames(plan, language).map(line => `• ${line}`)].join('\n')}</Words>
+      )}
       {all && <Words kind="danger">{text.accountDeletionWarning}</Words>}
       {all && <Outside />}
       <Words kind="heading">{text.reviewSnippets(!all)}</Words>
@@ -665,6 +680,7 @@ function Deletion({
         />
       ))}
       {apple && <Words kind={apple === 'ask' ? 'body' : 'danger'}>{own.apple.deletion[apple]}</Words>}
+      {deleting && <Words accessibilityLiveRegion="polite">{text.deleting}</Words>}
       <Button kind="plain" label={text.cancel} disabled={busy} onPress={cancel} />
       <Button kind="danger" label={text.confirmDeletion} busy={busy} onPress={() => confirm(plan)} />
       {apple === 'unconfirmed' && (

@@ -45,11 +45,14 @@ import {
   Blocked,
   asksAboutMe,
   asksForRecord,
+  asksForHelpline,
   asksIfHuman,
   asksIfRemembered,
+  asksToBeRemembered,
   asksOnlyIfRemembered,
   asksToStop,
   asksWhatIsSaved,
+  cannotRemind,
   classify,
   companionFavoriteColorAnswer,
   companionColorIsRelevant,
@@ -64,6 +67,8 @@ import {
   fewerQuestionsNow,
   habitRequest,
   hearsOut,
+  helpLine,
+  helplineAnswer,
   inDistress,
   invitesQuestion,
   leaveReply,
@@ -85,6 +90,7 @@ import {
   questionText,
   replyLanguage,
   recalledPerReply,
+  reminding,
   reviewVerdict,
   riskReasons,
   roomReplies,
@@ -98,6 +104,7 @@ import {
   usesProfile,
   unscreened,
   version,
+  withCheckedLine,
   type FactKey,
   type IntentDecision,
   type Kind,
@@ -402,7 +409,8 @@ export async function screenInput(
     const checker = `${tracked}/screen`;
     const reserved = await authorized(engine.db, s, async (tx, a) => {
       // A restart during a check leaves its attempt open, and the same message could never be sent again. Past the time
-      // a check may take, nobody is waiting for it. One by an outside service stays open, because it may be charged.
+      // a check may take, nobody is waiting for it. One by an outside service stays open, because it may be charged. The
+      // page keeps the number of a refused message for 20 s, which has to be longer than this (apps/web/src/chat.tsx).
       if (!provider.external) {
         const abandoned = new Date(engine.clock().getTime() - engine.screenTimeoutMs - 5000);
         await tx.execute(sql`update call_attempts set outcome='cancelled',amount=estimate
@@ -819,11 +827,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         !asking && personal && memoryOn && t.remember === 'auto' ? await planAmend(tx, t, stored, at) : undefined;
       // “不是周三，是周四，把原来那条删掉” is a correction, and the wrong day goes with it. An answer that changes nothing is none.
       const amend = planned && !(asksToForget && ['kept', 'gone'].includes(planned.outcome.kind)) ? planned : undefined;
-      // The answer that says where to delete it is a written one. Somebody who may be in danger gets a reply to that
-      // instead, and a device in a shared room has its own words.
+      // The answer that says where to delete it is a written one, and so is the one about an alarm. Somebody who may be in
+      // danger gets a reply to that instead, and a device in a shared room has its own words.
+      const reminds = asking?.outcome.kind === 'remind';
       const troubled =
         !!personal &&
-        (asksToForget || mentionsForgetting(t.input, before)) &&
+        (asksToForget || reminds || mentionsForgetting(t.input, before)) &&
         (inDistress(t.input) || soundsFinal(t.input) || (await wasTroubled(tx, t)));
       const own = t.remember === 'auto' && !asking && !amend && !troubled;
       const one =
@@ -835,7 +844,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const forgetting = request && { written: own && request !== 'said', still: request === 'done', ...one };
       // “以后别老问我问题” is a habit with its own switch and its own confirmation.
       const note =
-        asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input) ? undefined : asking;
+        (asking?.outcome.kind === 'manner' && settings?.reflection && habitRequest(t.input)) || (reminds && troubled)
+          ? undefined
+          : asking;
       const memory = await buildContext(tx, t, memoryOn, at, t.received_timezone, {
         language,
         question: questionText(t.input),
@@ -1035,7 +1046,11 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
             }
           : {}),
       kind: 'normal',
-      text: noteReply(language, note.outcome),
+      // “帮我记住周五取快递，到时候提醒我”: it is kept, and nothing will remind them.
+      text: [
+        noteReply(language, note.outcome),
+        ...(reminding(t.input) === 'also' ? [cannotRemind[language]] : [])
+      ].join(language === 'en' ? ' ' : ''),
       update: {
         version: relation.version,
         agentVersion: relation.agent_version,
@@ -1048,14 +1063,32 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       reflect: kept && reflect
     };
   }
+  // MOMO-US-002: whoever asks what number to call gets the one the operator checked, or none. A model would make one up.
+  // Nothing of the message is kept.
+  const help = helpLine(region, language, engine.support?.line);
+  if (asksForHelpline(t.input))
+    return {
+      kind: 'normal',
+      text: helplineAnswer(language, help),
+      update: {
+        version: relation.version,
+        agentVersion: relation.agent_version,
+        readAt: relation.read_at,
+        persona,
+        vad,
+        at,
+        tone
+      }
+    };
   // MOMO-US-017: a question about Momo itself gets the written answer, and nothing is sent to a model. Whether somebody
   // reads along and what is remembered about the user have their own answers.
   const question = questionText(t.input);
+  const earlier = history?.inputs.map(({ input }) => input);
   const setup =
-    personal && !asksIfHuman(question) && !asksWhatIsSaved(question) && !asksOnlyIfRemembered(question)
+    personal && !asksIfHuman(question, earlier) && !asksWhatIsSaved(question) && !asksOnlyIfRemembered(question)
       ? productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)))
       : undefined;
-  const product = setup && productQuestion(question);
+  const product = setup && productQuestion(question, earlier);
   // To delete everything, a chat or the account is asked for in other words and has its own steps.
   const forgets =
     setup &&
@@ -1196,7 +1229,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       : memoryOn && personal && unsavedSensitive(t.input)
         ? ('sensitive' as const)
         : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
-          personal && mentionsKeeping(t.input)
+          // “你会一直记得我吗” with memory off: the reply may not say yes either.
+          personal && (mentionsKeeping(t.input) || asksToBeRemembered(t.input))
           ? ('unkept' as const)
           : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
             personal &&
@@ -1247,9 +1281,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   };
   let receiver = engine.provider;
   try {
-    const draft = await watch.time('generation', () =>
+    const written = await watch.time('generation', () =>
       routed(engine, t, 'generation', (provider, ...call) => provider.generate(prompt, ...call))
     );
+    const draft = withCheckedLine(language, t.input, written, help);
     if (draft.trim() && draft.length <= 4000) {
       receiver = safetyOf(engine);
       const verdict = engine.unchecked

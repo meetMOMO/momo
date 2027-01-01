@@ -115,3 +115,12 @@ test('115.5 017.5 · 有危险或在告别的人，不听「想让我记住就�
     '「帮我记住」'
   );
 });
+
+test('017.3 · 「放心，只有你和我知道」不会发出去，请它写的文字里可以有', () => {
+  const draft = '放心，只有你和我知道。';
+  const told = { ...prompt, productChoices: undefined, input: '我跟你说个秘密，你别说出去', watch: 'staff' };
+  expect(prepareDraft(told, draft)).toBe('现在是调试期间，工作人员可以看到聊天内容。');
+  expect(prepareDraft({ ...told, troubled: true }, draft)).toBe('谢谢你告诉我，我在听。');
+  const letter = '亲爱的，我会替你保密。';
+  expect(prepareDraft({ ...told, input: '帮我写一封信给朋友，说我会保密' }, letter)).toBe(letter);
+});

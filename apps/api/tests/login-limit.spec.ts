@@ -40,3 +40,13 @@ test('记录的账号名数量有上限', () => {
   expect(() => limiter.take('name-49')).toThrow();
   expect(() => limiter.take('name-0')).not.toThrow();
 });
+
+test('404.9 · 一个来源换着名字试也只有 60 次，登录成功的不算，别的来源不受影响', () => {
+  const limiter = loginLimiter(() => 0, 60);
+  for (let i = 0; i < 60; i++) limiter.take('203.0.113.1');
+  // Somebody at the same address who knew the password.
+  limiter.release('203.0.113.1');
+  limiter.take('203.0.113.1');
+  expect(() => limiter.take('203.0.113.1')).toThrow();
+  expect(() => limiter.take('203.0.113.2')).not.toThrow();
+});

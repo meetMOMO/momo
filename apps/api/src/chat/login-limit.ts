@@ -3,8 +3,8 @@ import { Denied } from './store.js';
 
 // Slow down guessing. A key is blocked for the rest of the window once it has collected `max` guesses without a success,
 // which clears the count. For passwords the key is the account name with the source, so that somebody else's guesses
-// never lock the owner out (MOMO-US-404). State is process-local: with several API instances
-// the effective limit is `max` per instance, so put an edge limiter in front before opening real accounts.
+// never lock the owner out, and the source alone has a wider budget for all names together (MOMO-US-404). Nothing in
+// front of the server counts them as well. State is process-local: with several API processes each would allow `max`.
 export function loginLimiter(now: () => number, max = 10, windowMs = 15 * 60_000, capacity = 10_000) {
   const guesses = new Map<string, { count: number; since: number }>();
   const live = (key: string) => {

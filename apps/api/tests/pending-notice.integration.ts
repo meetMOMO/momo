@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pendingReview } from '@meetmomo/momo-contract';
-import { sql } from '@meetmomo/momo-database';
+import { asUser, sql } from '@meetmomo/momo-database';
 import { claims, person, trait, understandingSetup } from './understanding-fixture.ts';
 
 // MOMO-US-113: the chat page's notice is `pendingReview()` over GET /memory, the same list the memory page shows.
@@ -176,4 +176,29 @@ test('113.5 · 关闭记忆或删除全部数据后候选和计数消失，旧�
   assert.equal((await a.request('/deletions', 'POST', { key: 'all', revision })).status, 201);
   assert.deepEqual(await a.query(sql`select count(*)::int as n from memory_items where state='proposed'`), [{ n: 0 }]);
   assert.equal((await notice(b)).total, 4);
+});
+
+test('113.1 · 另一个页面正在读时，读记忆和渠道都不用等，记忆列表压缩以后才发', async t => {
+  const { db, a, proposeAll } = await setup(t);
+  await proposeAll();
+  const held = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<void>();
+  const reader = asUser(db, a.user, async tx => {
+    await tx.execute(sql`select 1 from accounts where user_id=${a.user} for share`);
+    held.resolve();
+    await done.promise;
+  });
+  await held.promise;
+  try {
+    // It would wait until the two seconds of a statement are over and end in a 503.
+    assert.equal((await a.request('/channels')).status, 200);
+    const list = await a.request('/memory', 'GET', undefined, undefined, { 'Accept-Encoding': 'gzip' });
+    assert.equal(list.status, 200);
+    assert.equal(list.headers.get('content-encoding'), 'gzip');
+    const plain = await (await a.request('/memory')).text();
+    assert.ok((await list.arrayBuffer()).byteLength < plain.length / 2);
+  } finally {
+    done.resolve();
+    await reader;
+  }
 });

@@ -11189,6 +11189,57 @@
                         "integer",
                         "null"
                       ]
+                    },
+                    "named": {
+                      "description": "会删掉的每一样，名字和记忆页上的一样，要忘记的那样排在最前。确认前要列给用户看",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "city",
+                              "housing",
+                              "name",
+                              "preference",
+                              "color",
+                              "job",
+                              "event",
+                              "habit",
+                              "note",
+                              "person",
+                              "trait"
+                            ]
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "date": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "description": "已经不在用的才有",
+                            "type": "string",
+                            "enum": [
+                              "ended",
+                              "superseded",
+                              "withdrawn"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "name"
+                        ]
+                      }
+                    },
+                    "others": {
+                      "description": "除了说起它的消息，提到或用到过它的其他消息也会删掉。确认前要说明",
+                      "type": "boolean"
                     }
                   },
                   "required": [

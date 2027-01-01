@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
-import { api, chatApi, chatPath, RequestError } from './chat-api';
-import { memoryCopy } from '@meetmomo/momo-wording';
+import { api, chatApi, RequestError, unanswered } from './chat-api';
+import { deletedNames, memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
 import type {
@@ -16,7 +16,7 @@ import type {
   SpeakerModel,
   PersonEdit
 } from '@meetmomo/momo-contract';
-import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
+import { AboutMe, PeopleSection, SourceLink, describeUnderstanding, useUnderstandingText } from './people-panel';
 import { Modal, notify, StandingNotice } from './overlays';
 import { candidateElementId } from './pending-notice';
 import { StoredVoiceReview } from './channels';
@@ -107,6 +107,22 @@ export function deletionSummary(result: Status | undefined, language: UiLanguage
   ];
 }
 
+const tabShown = (changed: () => void) => {
+  document.addEventListener('visibilitychange', changed);
+  return () => document.removeEventListener('visibilitychange', changed);
+};
+// Whether somebody can see it. On a phone the panel stands closed beside the chat, and a tab can be in the background.
+function useSeen(part: RefObject<HTMLElement | null>) {
+  const [onScreen, setOnScreen] = useState(false);
+  const shown = useSyncExternalStore(tabShown, () => !document.hidden);
+  useEffect(() => {
+    const observer = new IntersectionObserver(entries => setOnScreen(entries.at(-1)!.isIntersecting));
+    observer.observe(part.current!);
+    return () => observer.disconnect();
+  }, [part]);
+  return onScreen && shown;
+}
+
 export function MemoryPanel({
   user,
   deleted,
@@ -134,8 +150,11 @@ export function MemoryPanel({
   }, [pendingKey, onPending]);
   useEffect(() => () => onPending?.(undefined), [onPending]);
   const [plan, setPlan] = useState<Plan>();
-  const [unreadable, setUnreadable] = useState(false);
+  const [unreadable, setUnreadable] = useState<'memoryAccess' | 'memoryBusy'>();
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // The account is locked while the server works on it, so the list would only wait and fail. It is read afterwards.
+  const working = useRef(false);
   const [revision, reload] = useState(0);
   const [file, setFile] = useState<string>();
   const [exporting, setExporting] = useState<'waiting' | 'cancelled'>();
@@ -143,9 +162,13 @@ export function MemoryPanel({
   useEffect(() => () => waiting.current?.abort(), []);
   const [voices, setVoices] = useState<Awaited<ReturnType<typeof speakerSummary>>>();
   const [reviewVoices, setReviewVoices] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const seen = useSeen(panel);
+  const read = useRef({ at: 0, again: () => {} });
   useEffect(() => {
     const abort = new AbortController();
     async function load() {
+      read.current.at = Date.now();
       try {
         const result = await api<Partial<Settings> & Pick<Settings, 'enabled' | 'facts'>>(
           '/memory',
@@ -155,7 +178,7 @@ export function MemoryPanel({
         );
         // Older servers omit the candidate fields. Treat them as switched off.
         if (abort.signal.aborted) return;
-        setUnreadable(false);
+        setUnreadable(undefined);
         setSettings({
           reflection: false,
           events: false,
@@ -172,21 +195,29 @@ export function MemoryPanel({
             : undefined;
         if (!abort.signal.aborted) setVoices(summary);
       } catch (e) {
-        if (abort.signal.aborted) return;
-        setUnreadable(true);
-        // A server that is busy or restarting must not cost what is being typed in the list.
-        if (e instanceof RequestError && e.status < 500) setSettings(undefined);
+        if (abort.signal.aborted || working.current) return;
+        // A server that is busy or restarting says nothing about the login, and must not cost what is being typed in the
+        // list.
+        setUnreadable(unanswered(e) ? 'memoryBusy' : 'memoryAccess');
+        if (!unanswered(e)) setSettings(undefined);
       }
     }
-    void load();
-    const timer = setInterval(load, 3000);
-    return () => {
-      clearInterval(timer);
-      abort.abort();
+    read.current.again = () => {
+      if (!working.current) void load();
     };
+    void load();
+    return () => abort.abort();
   }, [revision, user, speakerModel]);
+  // The list grows with every memory, so it is read often only while somebody looks at it, and at once when it comes into
+  // view. Otherwise now and then, for the notice in the chat that something waits (MOMO-US-113).
+  useEffect(() => {
+    if (seen && Date.now() - read.current.at > 1000) read.current.again();
+    const timer = setInterval(() => read.current.again(), seen ? 3000 : 40_000);
+    return () => clearInterval(timer);
+  }, [seen]);
   async function act(task: () => Promise<void>) {
     setBusy(true);
+    working.current = true;
     try {
       await task();
       reload(x => x + 1);
@@ -198,6 +229,7 @@ export function MemoryPanel({
       );
     } finally {
       setBusy(false);
+      working.current = false;
     }
   }
   function feature(name: 'reflection' | 'events' | 'people' | 'traits', enabled: boolean) {
@@ -237,23 +269,24 @@ export function MemoryPanel({
     });
   }
   function confirm() {
-    if (plan)
-      void act(async () => {
-        const result = await api<Receipt>('/deletions', 'POST', {
-          key: plan.key,
-          revision: plan.revision,
-          extras: plan.extras,
-          ...(plan.item ? { item: plan.item } : {})
-        });
-        // Voice bindings are local-only. Keep them in sync with the memory deletion that removed their person.
-        if (plan.key === 'all') await clearSpeakerIdentityUser(user);
-        else if (plan.key === 'people' && plan.item) await removeSpeakerIdentityPerson(user, plan.item);
-        setPlan(undefined);
-        setSettings(undefined);
-        endExport();
-        reload(x => x + 1);
-        deleted({ ...result, user }, { key: plan.key, ...(plan.item ? { item: plan.item } : {}) });
+    if (!plan) return;
+    setDeleting(true);
+    void act(async () => {
+      const result = await api<Receipt>('/deletions', 'POST', {
+        key: plan.key,
+        revision: plan.revision,
+        extras: plan.extras,
+        ...(plan.item ? { item: plan.item } : {})
       });
+      // Voice bindings are local-only. Keep them in sync with the memory deletion that removed their person.
+      if (plan.key === 'all') await clearSpeakerIdentityUser(user);
+      else if (plan.key === 'people' && plan.item) await removeSpeakerIdentityPerson(user, plan.item);
+      setPlan(undefined);
+      setSettings(undefined);
+      endExport();
+      reload(x => x + 1);
+      deleted({ ...result, user }, { key: plan.key, ...(plan.item ? { item: plan.item } : {}) });
+    }).finally(() => setDeleting(false));
   }
   // The server makes one file at a time, after what is already waiting there. The phone waits as long (MOMO-US-613).
   async function requestExport() {
@@ -261,6 +294,8 @@ export function MemoryPanel({
     setExporting('waiting');
     try {
       const { id } = await api<{ id: string }>('/exports', 'POST', undefined, abort.signal);
+      // The server keeps one file. The link to the one before it leads nowhere now.
+      setFile(undefined);
       for (const end = Date.now() + 90_000; Date.now() < end;) {
         // No answer in time is no reason to stop: the file may be there a moment later.
         const status = await fetch(`${chatApi}/exports/${id}`, {
@@ -287,6 +322,18 @@ export function MemoryPanel({
       }
     }
   }
+  // The one file may have been replaced from another window or the phone, and the browser only says that the download
+  // failed.
+  async function checkExport(id: string) {
+    const answer = await fetch(`${chatApi}/exports/${id}`, {
+      method: 'HEAD',
+      cache: 'no-store',
+      headers: { 'X-Momo': 'chat' }
+    }).catch(() => undefined);
+    if (answer?.status !== 404) return;
+    setFile(shown => (shown === id ? undefined : shown));
+    notify.info(text.errors.exportGone);
+  }
   // The server drops every file made before a deletion or a change of the memory switch.
   function endExport() {
     setFile(undefined);
@@ -296,7 +343,16 @@ export function MemoryPanel({
     setExporting('cancelled');
   }
   return (
-    <section className="memory-panel" lang={language} aria-labelledby="memory-title">
+    <section
+      ref={panel}
+      className="memory-panel"
+      lang={language}
+      aria-labelledby="memory-title"
+      // On a phone it covers the conversation a source link leads to.
+      onClick={e => {
+        if ((e.target as Element).closest('[data-source]')) close();
+      }}
+    >
       <div className="memory-title">
         <h2 id="memory-title">{text.title}</h2>
         <button aria-label={text.refreshMemory} title={text.refreshMemory} onClick={() => reload(n => n + 1)}>
@@ -307,7 +363,7 @@ export function MemoryPanel({
         </button>
       </div>
       <p>{text.description}</p>
-      {unreadable && <p role="alert">{text.errors.memoryAccess}</p>}
+      {unreadable && <p role="alert">{text.errors[unreadable]}</p>}
       {settings && (
         <fieldset disabled={busy}>
           <div className="memory-option memory-master">
@@ -428,7 +484,7 @@ export function MemoryPanel({
                   </p>
                 </div>
                 <div className="record-actions">
-                  <a href={`${chatPath}/${f.conversation_id}`}>{text.viewConversation}</a>
+                  <SourceLink conversation={f.conversation_id} />
                   <div>
                     <button className="forget" onClick={() => preview(f.fact_key)}>
                       {text.forget(text.names[f.fact_key])}
@@ -451,7 +507,12 @@ export function MemoryPanel({
           </div>
           {exporting && <p role="status">{exporting === 'waiting' ? text.exportWait : text.exportCancelled}</p>}
           {file && (
-            <a className="memory-download" href={`${chatApi}/exports/${file}`} download>
+            <a
+              className="memory-download"
+              href={`${chatApi}/exports/${file}`}
+              download
+              onClick={() => void checkExport(file)}
+            >
               {text.downloadExport}
             </a>
           )}
@@ -461,12 +522,28 @@ export function MemoryPanel({
         <Modal
           className="overlay-question deletion-preview"
           aria-labelledby="deletion-title"
+          aria-describedby="deletion-scope"
+          // Read out from the start. The first button comes after everything that goes.
+          initialFocus="content"
           busy={busy}
           close={() => setPlan(undefined)}
         >
           <fieldset disabled={busy}>
             <h2 id="deletion-title">{text.confirmDelete(plan.item ? text.oneItem : text.names[plan.key])}</h2>
-            <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
+            <div id="deletion-scope">
+              <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
+              {plan.others && <p>{text.otherMessages}</p>}
+              {!!plan.named?.length && (
+                <>
+                  <p>{text.goesByName}</p>
+                  <ul>
+                    {deletedNames(plan, language).map((line, i) => (
+                      <li key={`${i}/${line}`}>{line}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
             <details>
               <summary>{text.reviewSnippets(plan.key !== 'all')}</summary>
               {plan.fragments.map(f => (
@@ -490,6 +567,7 @@ export function MemoryPanel({
               ))}
             </details>
             {plan.key === 'all' && <p>{text.accountDeletionWarning}</p>}
+            {deleting && <p role="status">{text.deleting}</p>}
             <div className="memory-data-actions">
               <button className="btn secondary" onClick={() => setPlan(undefined)}>
                 {text.cancel}
@@ -572,7 +650,7 @@ export function Candidates({
             </p>
           </div>
           <div className="record-actions">
-            <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+            <SourceLink conversation={c.conversation_id} />
             {c.state === 'confirmed' && (
               <div>
                 {c.kind === 'event' && !c.expired && <button onClick={() => act(c, 'end')}>{text.endCandidate}</button>}
@@ -630,7 +708,7 @@ function Note({
         </p>
       </div>
       <div className="record-actions">
-        <a href={`${chatPath}/${note.conversation_id}`}>{text.viewConversation}</a>
+        <SourceLink conversation={note.conversation_id} />
         <div>
           {words === undefined ? (
             <>
@@ -709,7 +787,7 @@ function PendingCandidate({
         <p>{(c.sources ?? [c.source_no]).map(n => text.sourceMessage(n)).join(' · ')}</p>
       </div>
       <div className="record-actions">
-        <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+        <SourceLink conversation={c.conversation_id} />
         <div>
           {changed ? (
             <button className="confirm" onClick={() => act(c, 'edit', { title, date })}>

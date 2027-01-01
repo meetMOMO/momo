@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-008
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2027-01-01
 tags: [admin, privacy, launch]
 dependsOn: [MOMO-US-501, MOMO-US-502, MOMO-US-503, MOMO-US-509]
 signoff: [1, 2, 3, 4]
@@ -35,6 +35,7 @@ signoff: [1, 2, 3, 4]
 ## 设计要点
 
 - 调试开关存在数据库里，恢复调试期的备份会把它带回打开状态，所以恢复时一律关闭。
+- **只能在后台里补的，不拦重新开放。** 恢复会停用后台里的全部供应商，也停止各个区域的注册。2027-01-01 以前 `reopen` 要等这两样补好才开放，后台却要等开放了才打得开，所以在后台配过自己区域的服务器恢复以后一直开不了，还会误报评测过的模型对不上。现在 `reopen` 不等它们，开放以后写明哪些区域收不到回复。这时不会有内容发给任何一家，求助信息照常。`launch-check` 和 `signup open` 照样会拦，见[真数据库的测试](../../../apps/admin-api/tests/providers.operator.ts)和[命令的测试](../../../scripts/server-deploy.spec.mjs)。
 - 恢复命令属于 [402](../server/MOMO-US-402-deploy-backup.md) 第 7 项。恢复后网页一直关着，`./momo.sh reopen` 先跑上线检查，通过才开放。只有从没打开过邀请注册、没通过过上线检查、也没人用邀请码注册过的服务器，才能用 `reopen debug` 跳过检查。升级以前打开过邀请注册的，从数据库里看得出来；换了一台服务器用 `lost` 恢复时，看服务器外的 `register.public`。旧版本没有记下通过过上线检查，所以只通过过检查、没打开过邀请注册的服务器，升级后要运行一次 `touch state/public`。
 - 后台和聊天页在同一个网址上时，上线检查不通过，见[决策 D-40](../../decisions.md#d-40-没有子域名时后台放在聊天页网址的-admin-下)。
 - 上线检查从现在起也包含邀请注册的全部条件，见 [206](../release/MOMO-US-206-trial-admission.md) 第 5 项。

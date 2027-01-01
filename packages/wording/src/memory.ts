@@ -1,3 +1,6 @@
+import type { DeletionPlan } from '@meetmomo/momo-contract';
+import type { UiLanguage } from './language.js';
+import { peopleCopy } from './people.js';
 import { serviceNames } from './ui.js';
 
 export const memoryCopy = {
@@ -31,9 +34,11 @@ export const memoryCopy = {
     progressUnavailable: '进度暂时不可用',
     errors: {
       memoryAccess: '无法访问记忆，请返回聊天确认登录状态。',
+      memoryBusy: '暂时读不到记忆，稍后会自动再读。',
       deletionRolledBack: '删除未生效，原数据保持不变。请稍后重试。',
       operationUnknown: '未能确认操作结果，请刷新核对。删除范围若已变化，请重新预览。',
-      exportFailed: '导出没有完成，请稍后再点一次「创建导出」。'
+      exportFailed: '导出没有完成，请稍后再点一次「创建导出」。',
+      exportGone: '这份导出已经失效，可能在别处又做了一份，或者数据有变化。需要时请再点一次「创建导出」。'
     },
     title: '记忆与数据',
     refreshMemory: '刷新记忆',
@@ -82,6 +87,9 @@ export const memoryCopy = {
     confirmDelete: (name: string) => `确认删除${name}？`,
     planDescription: (facts: number, turns: number, files: number) =>
       `将清除 ${facts} 条事实、${turns} 轮相关对话，撤销 ${files} 个导出链接。混合消息会整条移除，已下载的文件无法收回。`,
+    goesByName: '会删掉：',
+    otherMessages: '其他消息提到过要忘记的内容，或者回复时用到过，也会一起删掉，别的会话里的也一样。',
+    deleting: '正在删除，消息很多时要多等一会儿。',
     reviewSnippets: (withMore: boolean) => `核对片段${withMore ? '或补选其他消息' : ''}`,
     accountDeletionWarning: '这会停用当前账号并退出所有窗口，无法撤销。',
     cancel: '取消',
@@ -145,10 +153,13 @@ export const memoryCopy = {
     progressUnavailable: 'Progress is temporarily unavailable',
     errors: {
       memoryAccess: 'Could not access memory. Return to chat and confirm that you are signed in.',
+      memoryBusy: 'Memory cannot be read right now. This page will try again by itself.',
       deletionRolledBack: 'The deletion did not take effect. The original data is unchanged. Try again later.',
       operationUnknown:
         'The operation result could not be confirmed. Refresh to check. If the deletion scope changed, preview it again.',
-      exportFailed: 'The export did not finish. Press “Create export” again in a moment.'
+      exportFailed: 'The export did not finish. Press “Create export” again in a moment.',
+      exportGone:
+        'This export is no longer valid. A newer one may have been made elsewhere, or your data changed. Press “Create export” again if you still need it.'
     },
     title: 'Memory & data',
     refreshMemory: 'Refresh memory',
@@ -199,6 +210,10 @@ export const memoryCopy = {
     confirmDelete: (name: string) => `Confirm deleting ${name}?`,
     planDescription: (facts: number, turns: number, files: number) =>
       `This will clear ${facts} facts, remove ${turns} related conversation turns, and revoke ${files} export links. Mixed messages are removed as a whole, and downloaded files cannot be recalled.`,
+    goesByName: 'This will be deleted:',
+    otherMessages:
+      'Other messages that mention what you want forgotten, or whose reply used it, are deleted too, in other conversations as well.',
+    deleting: 'Deleting. With many messages this takes a little longer.',
     reviewSnippets: (withMore: boolean) => `Review snippets${withMore ? ' or select more messages' : ''}`,
     accountDeletionWarning: 'This will deactivate the current account and sign out all windows. It cannot be undone.',
     cancel: 'Cancel',
@@ -234,3 +249,27 @@ export const memoryCopy = {
     localVoiceBound: 'Local voice bound'
   }
 } as const;
+
+// What a deletion takes, one line for each, said as the memory page says it.
+export function deletedNames({ named = [] }: DeletionPlan, language: UiLanguage) {
+  const text = memoryCopy[language];
+  const { unnamed, ended } = peopleCopy[language];
+  const { people: person, traits: trait, notes: note } = text.names;
+  const kinds = { ...text.names, event: text.eventKind, habit: text.habitKind, person, trait, note };
+  return named.map(({ kind, name, date, state }) =>
+    [
+      kinds[kind],
+      ...(date ? [date] : []),
+      name ?? (kind === 'habit' ? text.habitText : unnamed),
+      ...(state
+        ? [
+            {
+              ended: kind === 'person' ? ended : text.endedCandidate,
+              superseded: text.supersededCandidate,
+              withdrawn: text.withdrawnCandidate
+            }[state]
+          ]
+        : [])
+    ].join(' · ')
+  );
+}

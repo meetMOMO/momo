@@ -445,7 +445,23 @@ export const deletionPlan = z.object({
   extras: z.array(count),
   fragments: z.array(z.object({ source: count, required: z.boolean(), snippet: z.string().optional() })),
   facts: count.nullable(),
-  files: count.nullable()
+  files: count.nullable(),
+  // An older server leaves these two out. A person can be without a name, and a habit of talking is always the same one.
+  named: z
+    .array(
+      z.object({
+        kind: z.enum([...factKeys, 'event', 'habit', 'note', 'person', 'trait']),
+        name: z.string().nullable(),
+        date: z.string().optional(),
+        state: z.enum(['ended', 'superseded', 'withdrawn']).optional().meta({ description: '已经不在用的才有' })
+      })
+    )
+    .optional()
+    .meta({ description: '会删掉的每一样，名字和记忆页上的一样，要忘记的那样排在最前。确认前要列给用户看' }),
+  others: z
+    .boolean()
+    .optional()
+    .meta({ description: '除了说起它的消息，提到或用到过它的其他消息也会删掉。确认前要说明' })
 });
 export const deletionReceipt = z.object({
   id,

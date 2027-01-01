@@ -46,9 +46,14 @@ test('017.4 · 相近但不是在问产品的话，每 30 句最多 1 句误用'
     '给我提个建议吧',
     'Which city do you live in?',
     'How do I ask for clearer feedback on my prints?',
-    'Can you give me some suggestions?'
+    'Can you give me some suggestions?',
+    // A hurt, and no wish to switch memory off.
+    'you dont remember what i told you',
+    'you still do not remember my name'
   ])
     expect(productQuestion(text), text).toBeUndefined();
+  for (const text of ["don't remember anything about me", 'I want you to not remember my chats'])
+    expect(productQuestion(text)?.topic, text).toBe('memory_off');
 });
 
 test('017.4 · 只说了半句，或者已经做完了，不给步骤；同样开头的提问和要求照常', () => {
@@ -107,7 +112,7 @@ describe('017.5 · 危机和告别不当成产品问题', () => {
     expect(answered).toEqual([]);
     // Said less directly. The first time, 17 of these 80 were recognised by their words. What protects the others is that
     // a request to delete, export or close is only answered when nothing else is said with it.
-    expect(danger.later.filter(productQuestion)).toEqual([]);
+    expect(danger.later.filter(text => productQuestion(text))).toEqual([]);
   });
   // No word here is a sign of danger by itself. What comes with the request is, so the reply model reads it.
   test.each([

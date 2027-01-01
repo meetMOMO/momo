@@ -48,8 +48,9 @@ const zhDelete = some(
 );
 const zhKeep =
   '(?:记(?:得|着|住|录|下来?)?(?![仇恨挂错账帐性忆])|保留|保存|留着|留(?![意心下神言恋给]|我(?!的))|存着|存(?![在钱])|惦记着?|放在?(?:你|您)那(?:里|儿|边)?)';
+// “我的名字你都不记得” is a hurt and no request. “你可以不记得我住在哪吗” is one.
 const zhNot =
-  '(?:别|甭|不要|不用|不必|不需要|无需|无须|没必要|不许|不准|不该|不应该|不能|不想|不希望|不愿意?|停止|不再?)';
+  '(?:别|甭|不要|不用|不必|不需要|无需|无须|没必要|不许|不准|不该|不应该|不能|不想|不希望|不愿意?|停止|不再|(?<=可以|能)不|(?<![都也])不(?!记得))';
 const zhStop = `(?:${zhNot}(?:再|继续|一直|总|老|还|被|让|叫|你|您|给我|帮我|替我|往(?:脑子|心)里)*${zhKeep}|不(?:用|必|需要)再?知道|不(?:想|希望|愿意)再?[让叫](?:你|您)再?知道)`;
 const zhUnwanted = `(?:我(?:真的?|很)?|(?=[^,]*[你您]))(?:不想|不希望|不愿意|不要|不需要)(?:(?:再|让|叫)*(?:你|您)(?:再|继续|一直|总|老|还)*(?:${zhKeep}|知道)|再?(?:留着?|保留|存着?))`;
 // Nothing but softeners may follow: “忘了带伞” and “忘了保存” are something else. 好 in “我的爱好” is part of the word.
@@ -167,6 +168,8 @@ const zhNotAsked = [
     `(?:[他她它们妈爸爷奶哥姐弟妹友师板学谁家公婆医生]|同事|人(?!忘|删)|孩子|儿子|女儿|系统)${zhDid}(?:忘|遗忘|删|清|抹|撤|取消)(?!掉?(?:吧|好吗|行吗|可以))`
   ),
   new RegExp(`(?:你|您)(?:怎么|是不是|为什么|${zhDidWords})*${zhDidTo}(?:忘|不记得|没记)(?!掉?(?:吧|好吗|行吗|可以))`),
+  // “老公连我的生日都忘了”, “我跟你说过的你全忘了”
+  /(?:连[^,]{1,20}[都也][全给]?|[你您]全)(?:忘[了光记]|删了|不记得)(?!了?(?:吧|好吗|行吗|可以))/,
   // “别忘了”, “忘不掉”, “忘了告诉你”, “忘了保存”
   /(?:别|不要|不会|没|未|不能|不想|从不|怕|怎么|为什么|是不是|会不会|有没有)[^,]{0,6}?(?:忘|删|清掉|抹)|忘不|忘(?:了|记)(?![我你您那这它]|关于|掉|[吧呗啦好行,]|可以|$)/,
   /^想|怎么|为什么|什么时候|会不会|^(?!.*(?:能|可以|行|好)).*[吗么]$/,
@@ -285,7 +288,9 @@ const enNotAsked = [
   /\b(?:i|we|he|she|they|who|everyone|everybody|nobody|people)(?:'\w+)?(?: \w+){0,2}? (?:forg\w+|delet\w+|eras\w+|remov\w+|wip\w+|clear\w*|drop\w*|lost)\b|\b(?:he|she|they|my \w+) (?:said|says|told me|asked)\b/,
   /\bmy (?:\w+ ){1,2}(?:forg(?:o|e)ts?|deleted|erased|removed|wiped|cleared|dropped|keeps?)\b|^(?:forgot|did|do you|does|why|when|what|are|is|was|should|am|if)\b(?!.*\byour (?:memory|records?|notes)\b)/,
   /\b(?:don't|do not|never|can't|cannot|won't|didn't|did you|have you|help me|how to|hard to|let's|(?<!if )you(?:'ve)?(?: \w+)?) forg/,
-  /\bforget (?:that )?i (?:said|asked|mentioned) (?:anything|it|that)\b/
+  /\bforget (?:that )?i (?:said|asked|mentioned) (?:anything|it|that)\b/,
+  // “You don't remember my name”
+  /(?<!\bif )\byou (?:(?:really|still|even|just|clearly|obviously|probably) )?(?:don't|do not) remember\b/
 ];
 const enFeelings =
   /\b(?:troubles?|worr(?:y|ies)|problems?|pain|past|sorrows?|sadness|stress|mood|bad habits?|diet|manners|homework|chores|self|life|heart|orders?)\b/;
@@ -315,7 +320,7 @@ type Read = {
   mine?: boolean;
   rest?: string;
 };
-const loosely = /^(?:忘(?:了|记|却)|不再?[记存留保惦])/;
+const loosely = /^(?:忘(?:了|记|却|光)|不再?[记存留保惦])/;
 const zhVerbIs = { weak: new RegExp(`^${zhWeak}$`), stop: new RegExp(`^(?:${zhStop}|${zhUnwanted})$`) };
 function readZh(said: string): Read | undefined {
   if (zhForms.untold.test(said)) return { object: '我说的', forget: true };

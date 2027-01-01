@@ -45,6 +45,7 @@ async function local(t: TestContext) {
     asUser(db, `local:${user}`, async tx => (await tx.execute(statement)).rows as any[]);
   return {
     db,
+    engine,
     app,
     key,
     request,
@@ -216,6 +217,29 @@ test('修改口令使其他登录立即失效、订阅中断，旧口令不能�
   assert.match(await ended, /event: unavailable/);
   assert.equal((await request('/conversations', 'GET', undefined, keep)).status, 200);
   assert.equal((await request('/conversations', 'GET', undefined, a)).status, 200);
+});
+
+test('509 · 改口令其实成了，只是答复丢了：同样的内容再来一次也成；换一个新口令要用现在的口令，猜不出来照样拒绝', async t => {
+  const { request, session, login, name, query } = await local(t);
+  const user = name();
+  const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
+  const a = await session(user, first, true);
+  const change = async (current: string, next: string) =>
+    (await request('/password', 'POST', { current, next }, a)).status;
+  assert.equal(await change(first, second), 204);
+  const b = await session(user, second);
+  // Again, as if nobody had heard of it. The other logins end again as well, which is what the page says.
+  assert.equal(await change(first, second), 204);
+  assert.equal((await request('/conversations', 'GET', undefined, b)).status, 401);
+  assert.equal((await request('/conversations', 'GET', undefined, a)).status, 200);
+  assert.equal((await login(user, second)).status, 200);
+  // The one from before opens nothing any more, neither alone nor for another one.
+  assert.equal(await change(first, third), 403);
+  assert.equal(await change(randomUUID(), randomUUID()), 403);
+  assert.equal((await login(user, first)).status, 401);
+  assert.equal(await change(second, third), 204);
+  assert.equal((await login(user, third)).status, 200);
+  assert.equal((await query(user, sql`select version from local_credentials`))[0].version, 3);
 });
 
 test('口令修改与登录同时发生：账号锁保证修改后不会再有旧口令开出的会话', async t => {
@@ -439,4 +463,42 @@ test('401.2 · 过大的请求在核对账号之前就被拒绝，不占猜测�
     cookie
   );
   assert.equal(longest.status, 202);
+});
+
+test('014.4、404.9 · 一个来源换着账号名试，登录和恢复码合起来 60 次后被拒绝；成功的和格式不对的不算，别的来源不受影响', async t => {
+  const { db, engine, key, name, advance } = await local(t);
+  const server = chatRoutes(engine, { local: true, key, server: { idleMs: 3_600_000, maxMs: 3_600_000 } }, () => {});
+  const post = async (path: string, body: object, source = '203.0.113.1') =>
+    (
+      await server.request(path, {
+        method: 'POST',
+        headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', 'X-Forwarded-For': source },
+        body: JSON.stringify(body)
+      })
+    ).status;
+  const user = name();
+  const password = randomUUID();
+  await localLogin(db, { user, password, register: true });
+  const right = (source?: string) => post('/login', { user, password }, source);
+  const wrong = (source?: string) => post('/login', { user: name(), password: randomUUID() }, source);
+  const wrongCode = () => post('/recover', { user: name(), code: 'AAAA-AAAA-AAAA-AAAA-AAAA', next: randomUUID() });
+  // Every name is tried once, so none of them reaches a limit of its own.
+  for (let i = 0; i < 59; i++) assert.equal(await (i % 2 ? wrongCode() : wrong()), 401);
+  for (let i = 0; i < 3; i++) assert.equal(await right(), 200);
+  for (let i = 0; i < 3; i++) assert.equal(await post('/login', { user: name() }), 400);
+  assert.equal(await wrong(), 401);
+  assert.deepEqual([await wrong(), await wrongCode(), await right()], [429, 429, 429]);
+  assert.deepEqual([await right('203.0.113.2'), await wrong('203.0.113.2')], [200, 401]);
+  advance(15 * 60_000 + 1000);
+  assert.equal(await right(), 200);
+});
+
+test('014.4 · 开发机分不清来源，别人换着账号名输错再多次，也不影响没输错的账号', async t => {
+  const { login, session, name } = await local(t);
+  const user = name();
+  const password = randomUUID();
+  await session(user, password, true);
+  const wrong = await Promise.all(Array.from({ length: 61 }, () => login(name(), randomUUID())));
+  assert.deepEqual([...new Set(wrong.map(({ status }) => status))], [401]);
+  assert.equal((await login(user, password)).status, 200);
 });

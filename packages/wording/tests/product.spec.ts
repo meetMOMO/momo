@@ -183,6 +183,24 @@ test('017.3 · 存在哪、发给谁、谁能看到，按这台机器的实际�
   expect(on.readers).toMatch(/工作人员可以查看你的聊天和记忆/);
   expect(productAnswers('zh-CN', { ...server, staff: false }).readers).toMatch(/工作人员看不到聊天内容/);
   expect(off.readers).toMatch(/没有人工值守/);
+  // “你会把我说的告诉别人吗” is answered with the receivers, and the people who can read it belong to them.
+  for (const [language, open, closed] of [
+    ['zh-CN', /现在是调试期间，工作人员可以查看你的聊天和记忆/, /工作人员看不到聊天内容/],
+    ['en', /staff can view your chats and memory/, /Staff cannot see your chats/]
+  ] as const)
+    for (const key of ['receivers', 'readers'] as const) {
+      expect(productAnswers(language, server)[key]).toMatch(open);
+      expect(productAnswers(language, server)[key]).not.toMatch(closed);
+      expect(productAnswers(language, { ...server, staff: false })[key]).toMatch(closed);
+      expect(productAnswers(language, { ...server, staff: false })[key]).not.toMatch(open);
+    }
+  // A husband has no account here, and may still have the phone in his hand.
+  for (const setup of [server, { ...server, staff: false }, local]) {
+    expect(productAnswers('zh-CN', setup).readers).toContain('能打开你的手机或电脑，或者知道你口令的人，也能看到。');
+    expect(productAnswers('en', setup).readers).toContain(
+      'Anyone who can open your phone or computer, or knows your password, can see them too.'
+    );
+  }
   // Own speech recognition sends the recording nowhere.
   expect(productAnswers('zh-CN', { ...server, hearing: 'own' }).recordings).toMatch(
     /Momo 自己的服务.*录音和语气都不保存/

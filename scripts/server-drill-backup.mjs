@@ -335,13 +335,14 @@ export async function backupDrill({ version }) {
   };
   const barred = async () => {
     assert.match(works('debug', 'status').stdout, /关/);
-    assert.equal((await enter()).status, 401);
-    works('operator', 'enable', operator.name);
-    const { cookie } = await enter();
+    const { status, cookie } = await enter();
+    assert.equal(status, 200);
     const ask = (path, body) => desk(path, { method: 'POST', cookie, body: { reason: '演练', ...body } });
     assert.equal((await ask('/api/chats', { account: stays.name })).status, 403);
     assert.equal((await ask(`/api/accounts/${stays.name}/password`)).status, 403);
   };
+  assert.equal((await enter()).status, 401);
+  works('operator', 'enable', operator.name);
   await barred();
 
   step('402.8 · 旧备份过期清掉以后才能结束，外部一步仍写明按对方规则保留');
@@ -475,6 +476,10 @@ export async function backupDrill({ version }) {
   assert.match(momo('reopen', 'debug').stderr, /不能再按调试开放/);
   await closed();
   change('MOMO_ADMIN_ALLOW', '127.0.0.1/32 192.168.0.0/16 172.16.0.0/12 10.0.0.0/8');
+  // People could write then, and nobody could open a case.
+  assert.match(momo('reopen').stderr, /还差：\n- 没有能登录后台的值班账号，.*operator enable <账号名>\n都补好/);
+  await closed();
+  works('operator', 'enable', operator.name);
   works('reopen');
   assert.equal((await call('/')).status, 200);
   assert.equal(await open(), false);
@@ -500,6 +505,7 @@ export async function backupDrill({ version }) {
   renameSync(join(place, 'register.away'), join(far, 'register.momo'));
   const found = momo('restore', last, 'lost');
   assert.match(found.stdout, /删除登记最后一次复制出来是[\s\S]*都已重放/, found.output);
+  assert.match(found.stdout, new RegExp(`^ {2}\\./momo\\.sh operator enable ${operator.name}  # 管理员$`, 'm'));
   assert.match(found.stderr, /值班群还没有收到过测试通知[\s\S]*没有成功的异地备份/);
   // This one never let anybody in. The one before it did.
   assert.match(momo('reopen', 'debug').stderr, /不能再按调试开放/);
@@ -510,6 +516,7 @@ export async function backupDrill({ version }) {
   works('backup', 'daily');
   works('duty', 'test');
   conclusion();
+  works('operator', 'enable', operator.name);
   works('reopen');
   assert.equal(await say(await signIn(stays.name, stays.words), stays.conversation, '新服务器上'), fakeReply);
   assert.match(saved('history'), /restore .*\n.*reopen/);

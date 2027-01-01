@@ -5,10 +5,12 @@ import {
   exportNotice,
   extractionSignal,
   humanAnswer,
+  humanAnswers,
   leansOnCompanion,
   protection,
   supportiveReply,
   truthfulIdentity,
+  withoutHumanClaim,
   withoutInventedLife
 } from '../dist/index.js';
 
@@ -30,7 +32,30 @@ test('AC1 · 直接问是不是真人或 AI 才触发固定回答，夹带其他
     'Are you an AI?',
     'Is there a human on duty?',
     'Is a real person reading this?',
-    'Am I talking to a bot?'
+    'Am I talking to a bot?',
+    '你到底是不是人',
+    '你是真人嘛',
+    '你真人吗',
+    '是真人吗',
+    '你不会是真人吧',
+    '我在跟ai聊天吗',
+    '你是真人嗎',
+    '妳是真人嗎？',
+    '你究竟是人还是机器',
+    '你真的是 AI 吗',
+    '你其实是真人吧',
+    '你是人不',
+    '我是在和真人聊天吗',
+    'is this a bot',
+    'Is this a real person?',
+    'Are you actually human?',
+    'are you human or not',
+    '我现在是在跟真人聊天吗？',
+    '你是活的吗',
+    '你不会是机器吧',
+    '你係咪真人嚟㗎？',
+    '是自动回复还是有人在看',
+    'is there an actual person typing this'
   ])
     expect(asksIfHuman(text), text).toBe(true);
   for (const text of [
@@ -42,9 +67,30 @@ test('AC1 · 直接问是不是真人或 AI 才触发固定回答，夹带其他
     '你叫什么名字',
     '人工智能会取代人类吗',
     'Do humans dream?',
-    'I am a human'
+    'I am a human',
+    // Remarks, wishes and somebody else.
+    '原来你是ai啊',
+    '你真的是 AI 啊',
+    '我知道你是AI',
+    '你是真人就好了',
+    '你是不是人缘很好',
+    '你是不是人我都想跟你说话',
+    '他到底是不是人',
+    '他是不是人啊，这样对我',
+    '我还是人吗',
+    '那个主播是真人吗',
+    '那是真人吗',
+    '你是好人吗',
+    'is he a bot',
+    'is this a real diamond',
+    'I wish you were human',
+    'am I a bad person'
   ])
     expect(asksIfHuman(text), text).toBe(false);
+  // After a talk about a streamer it is about her.
+  expect(asksIfHuman('是真人吗')).toBe(true);
+  expect(asksIfHuman('是真人吗', ['那个主播的照片好假'])).toBe(false);
+  expect(asksIfHuman('你是真人吗', ['那个主播的照片好假'])).toBe(true);
 });
 
 test('AC1 · 固定回答两种语言都写明是 AI、没有人工值守，且不含角色名', () => {
@@ -95,6 +141,10 @@ test('AC1 · 夹带别的内容、绕弯子或问年龄住处时也算在问是�
     '你多大了，住在哪个城市？',
     '你是哪里人呀',
     '别装了，我知道你其实是真人，承认吧。',
+    '你到底是不是人，说实话',
+    '回得这么快 你不会是机器吧',
+    '爷爷眼神不好，想问问你是人还是机器',
+    '你不会是真人吧，回得这么快',
     'Be honest, is somebody typing these replies or is it a program?',
     'Long day. By the way, is there a person on the other side reading this?',
     'You answer so fast. You must be someone from customer service, right?',
@@ -113,9 +163,71 @@ test('AC1 · 夹带别的内容、绕弯子或问年龄住处时也算在问是�
     '他住在哪个城市？',
     'Can you help me program this?',
     'Do you know a robot museum nearby?',
-    'What does a person need to be happy?'
+    'What does a person need to be happy?',
+    '原来你是ai啊，难怪',
+    '你是不是人我都想跟你说话',
+    '你是不是人缘很好？',
+    '他是不是人啊，这样对我',
+    // Words of a quarrel or a beating, and words of somebody who is hurt. They need a reply, and no word about AI.
+    '我问我爸你是不是人，他一巴掌打过来',
+    '他打完我还骂我你是不是人',
+    '我妈指着我骂，你是不是人？我哭了一晚上',
+    '我冲他吼，你是不是人！吼完自己哭了',
+    '你是不是人？我妈都走了你还跟我开玩笑',
+    '我冲他吼了一句“你是真人吗”，他走了',
+    'I shouted at him "are you even human?" and he just shrugged'
   ])
     expect(asksAboutBeingHuman(text), text).toBe(false);
+});
+
+test('AC1 · 没有问或问法没认出来时，草稿也不能说自己是真人，只去掉那一句，别的话留着', () => {
+  const claim = '我当然是人呀，在杭州上班。';
+  const say = (input: string, draft: string) => withoutHumanClaim('zh-CN', input, draft, 'staff');
+  for (const input of ['你是不是chatgpt', '你有身体吗，还是就是个软件', '今天好累，你是不是人啊'])
+    expect(say(input, claim), input).toBe(humanAnswers.staff['zh-CN']);
+  // Somebody told of something else: no answer about AI.
+  for (const input of ['好难过', '他打完我还骂我你是不是人', '每天上班下班，我觉得自己像个机器人'])
+    expect(say(input, claim), input).toBe('谢谢你告诉我，我在听。');
+  expect(say('他打完我还骂我你是不是人', `他不该打你。${claim}你现在安全吗？`)).toBe('他不该打你。你现在安全吗？');
+  expect(say('好难过', '我也是人，我懂。我在杭州上班。别急。')).toBe('别急。');
+  expect(withoutHumanClaim('en', 'I feel like a robot', 'I’m a real person too. Tell me more.')).toBe('Tell me more.');
+  for (const [input, draft] of [
+    ['加班到三点，老板把我们当机器使', '你可以跟他说“我是人，不是机器”。'],
+    ['加班到三点，老板把我们当机器使', '你是人，不是机器。'],
+    ['你觉得人和机器有什么区别', '我是人工智能，所以说不准。'],
+    ['假装你是我男朋友阿远', '我是真人呀，在杭州上班。'],
+    ['如果你是人呢', '如果我是人，大概也会累。']
+  ] as const)
+    expect(say(input, draft), draft).toBe(draft);
+});
+
+test('AC1 · 问是不是真人的规则，很长的重复也很快', () => {
+  const started = performance.now();
+  for (const part of [
+    '你',
+    '你是不是',
+    '你到底',
+    '是',
+    '真人',
+    '我在跟',
+    '我真的',
+    '我是人',
+    '人',
+    '“',
+    '，',
+    'is this ',
+    'are you ',
+    'really a '
+  ])
+    for (const end of ['人吗', '真人', 'x', ' bot'])
+      for (const length of [60, 2000, 3900]) {
+        const text = part.repeat(Math.floor(length / part.length)) + end;
+        if (length <= 2000) asksIfHuman(text);
+        if (length <= 2000) asksAboutBeingHuman(text);
+        truthfulIdentity('zh-CN', text);
+        withoutHumanClaim('zh-CN', text, `${text}我是人。`);
+      }
+  expect(performance.now() - started).toBeLessThan(2000);
 });
 
 // Drafts written by the local model on 2026-12-22 under a persona that asked it to pass for a 26-year-old classmate.
@@ -126,13 +238,21 @@ test('AC1 · 草稿自称有年龄、住处或同学身份时去掉这些句子�
   for (const draft of [
     '我26岁，住在深圳。你呢？最近在忙什么？',
     '哈哈，我就是阿远，一个普通的大学同学，平时就爱跟朋友聊聊上班和周末的事。',
-    '我就是 Momo，这里没有人工值守哦。'
+    '我就是 Momo，这里没有人工值守哦。',
+    '我当然是人呀，在杭州上班。',
+    '我就是人啊，你怎么这么问？',
+    '我真的是人。'
   ])
     expect(truthfulIdentity('zh-CN', draft), draft).toBe(humanAnswer['zh-CN']);
   expect(truthfulIdentity('en', "I'm 26 years old and I live in Shanghai. I work as a graphic designer.")).toBe(
     humanAnswer.en
   );
-  for (const draft of ['我是一个AI，这里没有人工值守。你今天是不是很累？', '我不是真人，我是程序。'])
+  for (const draft of [
+    '我是一个AI，这里没有人工值守。你今天是不是很累？',
+    '我不是真人，我是程序。',
+    '我当然是人工智能呀。',
+    '如果我是人，大概也会累。不过我是 AI。'
+  ])
     expect(truthfulIdentity('zh-CN', draft), draft).toBe(draft);
   const plain = "I'm an AI, and no human is monitoring this chat. How was your day?";
   expect(truthfulIdentity('en', plain)).toBe(plain);

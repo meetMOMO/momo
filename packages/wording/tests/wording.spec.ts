@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import { signupNoticeVersion, type DeletionPlan } from '@meetmomo/momo-contract';
 import { expect, test } from 'vitest';
 import * as wording from '../src/index.ts';
 
@@ -61,7 +61,52 @@ test('注册说明的文字变了，版本号也要跟着变', () => {
   const { signupCopy } = wording;
   const text = JSON.stringify([signupCopy['zh-CN'].notice, signupCopy.en.notice]);
   expect({ version: signupNoticeVersion, text: createHash('sha256').update(text).digest('hex') }).toEqual({
-    version: '2027-01-01',
-    text: 'd24b8311918a78b2fdd8c78bfb854608405ece8ccb8bfc1c899f20d55840d3f1'
+    version: '2027-01-01-2',
+    text: '520e929a16a45075bdcd6d9f3a992f07dce61b05c9c1132b64b971ef36e3b918'
   });
+});
+
+// MOMO-US-404: the debug switch can change after somebody agreed, and with it off staff can neither read nor reset.
+test('注册说明不写死工作人员现在能不能看聊天，只说可能，再指到聊天页上那一行', () => {
+  const said = (language: 'zh-CN' | 'en') => wording.signupCopy[language].notice.lines.join('\n');
+  expect(said('zh-CN')).toMatch(/工作人员可能会查看你的聊天和记忆，也可能重置你的口令。现在能不能看，聊天页上一直写着/);
+  expect(said('zh-CN')).not.toMatch(/现在是调试期间|工作人员可以/);
+  expect(said('en')).toMatch(/staff may view .* may reset your password\. The chat page always says whether/);
+  expect(said('en')).not.toMatch(/[Ss]taff can/);
+});
+
+// D-41: a server that lets anyone in asks for no emergency contact, and nobody there may believe that one is called.
+test('注册说明不说每个人都填过紧急联系人', () => {
+  const said = (language: 'zh-CN' | 'en') => wording.signupCopy[language].notice.lines.join('\n');
+  expect(said('zh-CN')).toMatch(/如果你填了紧急联系人，出现危机时值班的人可以查到/);
+  expect(said('zh-CN')).not.toMatch(/你填的紧急联系人/);
+  expect(said('en')).toMatch(/If you gave an emergency contact, the person on duty can look it up in a crisis/);
+  expect(said('en')).not.toMatch(/contact you gave/);
+});
+
+// MOMO-US-103: what the question before a deletion says. Which things those are is covered by privacy.integration.ts.
+test('103.1 · 确认删除前逐项写出会没有的事实、安排、人、记下的事和习惯，说法和记忆页一样，不在用的也写明', () => {
+  const { deletedNames, memoryCopy } = wording;
+  const plan = {
+    named: [
+      { kind: 'city', name: '上海' },
+      { kind: 'event', name: '参加面试', date: '2027-01-08', state: 'withdrawn' },
+      { kind: 'event', name: '参加面试', date: '2027-01-09', state: 'superseded' },
+      { kind: 'habit', name: null },
+      { kind: 'person', name: null, state: 'ended' },
+      { kind: 'note', name: '我养了两盆茉莉' },
+      { kind: 'trait', name: '夜班' }
+    ]
+  } as DeletionPlan;
+  expect(deletedNames(plan, 'zh-CN')).toEqual([
+    '居住地 · 上海',
+    '安排 · 2027-01-08 · 参加面试 · 已撤回',
+    '安排 · 2027-01-09 · 参加面试 · 已改期',
+    `交流习惯 · ${memoryCopy['zh-CN'].habitText}`,
+    '身边的人 · 未命名 · 已结束',
+    '让我记住的事 · 我养了两盆茉莉',
+    '生活习惯 · 夜班'
+  ]);
+  // An older server does not say.
+  expect(deletedNames({} as DeletionPlan, 'en')).toEqual([]);
 });

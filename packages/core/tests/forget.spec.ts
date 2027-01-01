@@ -50,6 +50,27 @@ test('114.6 · 自己想忘掉谁、别人忘了、改一段文字、手机里�
     expect(forgetRequest(input), input).toBeUndefined();
 });
 
+test('114.6 · 别人或 Momo 不记得了是伤心事，不给删除的步骤；「你可以不记得」还是请求', () => {
+  for (const input of [
+    '我妈现在连我的名字都不记得了',
+    '我昨天跟你说过啊你不记得了',
+    '我的名字你都不记得',
+    '老公连我的生日都忘了',
+    '你都忘光了',
+    'you dont remember what i told you'
+  ]) {
+    expect(forgetRequest(input), input).toBeUndefined();
+    expect(mentionsForgetting(input), input).not.toBe('maybe');
+  }
+  for (const input of ['你可以不记得我住在哪吗', '我的名字不记了吧', "please don't remember my address"])
+    expect(forgetRequest(input), input).toBe('kept');
+  // Long rows of the words these rules look for.
+  const started = performance.now();
+  for (const part of ['连', '连我都', '都不', '不记得', '可以不', 'you do not ', "you don't remember "])
+    for (const end of ['忘x', '都忘了', ' remember']) forgetRequest(part.repeat(Math.floor(1990 / part.length)) + end);
+  expect(performance.now() - started).toBeLessThan(2000);
+});
+
 test('114.6 · 「算了，删掉吧」要看前面说的是什么', () => {
   expect(forgetRequest('算了，删掉吧', ['帮我记住备用钥匙在鞋柜里'])).toBe('kept');
   expect(forgetRequest('Actually, delete it', ['Remember that my spare key is in the drawer'])).toBe('kept');

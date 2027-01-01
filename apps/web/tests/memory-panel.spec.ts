@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { expect, test, vi } from 'vitest';
 import type { MemoryProposal } from '@meetmomo/momo-contract';
 import { memoryCopy } from '@meetmomo/momo-wording';
@@ -25,7 +26,13 @@ const plan = (state: string, sources?: number[]) =>
     expired: false
   }) as MemoryProposal;
 const page = (item: MemoryProposal) =>
-  renderToStaticMarkup(createElement(Candidates, { settings: { candidates: [item] } as never, act: () => {} }));
+  renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(Candidates, { settings: { candidates: [item] } as never, act: () => {} })
+    )
+  );
 const text = memoryCopy['zh-CN'];
 
 test('AC8 · 停用的安排写明原因，给出和记下的事一样的两个选择，不说成已撤回', () => {

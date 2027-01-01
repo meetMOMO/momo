@@ -198,7 +198,7 @@ pnpm server:local reset            # 删掉试跑用的数据库
 
 ### 部署到服务器
 
-[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 的部署和回退。服务器上只要有 Docker，不需要仓库和 Node。准备邀请第一批真人时，照[开放清单](../docs/first-invitations.md)从头做，里面也写了服务器取不到数据库和千问的公开镜像时怎么办。
+[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 的部署和回退。服务器上只要有 Docker，不需要仓库和 Node。准备邀请第一批真人时，照[开放清单](../docs/first-invitations.md)从头做，里面也写了服务器取不到数据库和千问的公开镜像时怎么办。已经在运行的服务器，更新、换人、换域名和整台坏了以后怎么恢复，照[服务器手册](../docs/server-handbook.md)。
 
 **1. 在开发机上构建。** 先提交改动，再运行：
 
@@ -209,7 +209,16 @@ pnpm server:image     # 按提交号构建两个镜像，存成 dist/momo-server
 
 构建时会先打 [Mac 版桌宠](../docs/desktop-pet.md#发布安装包)的安装包，放进网页镜像，服务器上从宠物页下载。这一步要在 Mac 上做，装好 Rust 和 Xcode 命令行工具，再运行一次 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`。没有这些条件时加 `--no-desktop`，这个版本就不提供下载。
 
-**2. 传到服务器。** 第一次把 [`deploy/server`](../deploy/server/compose.yaml) 整个目录传过去，之后只传镜像文件。这个目录有改动的版本要连目录一起再传一次，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留。`momo.sh`、`backup.sh` 和 `renew.sh` 要一起换。**加上管理后台的这一版就是**，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。开发机上的 `deploy/server/.env` 是本机试跑用的，不要直接拿去用。
+**2. 传到服务器。** 每次都把 [`deploy/server`](../deploy/server/compose.yaml) 和镜像文件一起传过去，命令在 `server:image` 最后打印出来：
+
+```bash
+git archive HEAD:deploy/server | ssh <服务器> 'mkdir -p momo && tar -xf - -C momo'
+scp dist/momo-server-<版本>.tar.gz <服务器>:momo/
+```
+
+第一条可以重复运行，只换仓库里有的文件，服务器上的 `.env`、`state`、`backups`、`samples`、`duty` 和 `evidence` 保留，开发机上试跑用的 `.env` 也不会传过去。**只传镜像的话，新的设置到不了程序，新的命令也不存在。** 镜像里记着要配哪一份文件，不一样时 `deploy` 会停下，写明是哪几个。正在运行的版本再部署一次只提醒。2027-01-01 以前打的镜像没有记，只说没有核对。
+
+从加上管理后台以前的版本升级时，传完先运行 `./momo.sh secrets` 补上两个新的密钥，再部署。
 
 旧版本没有记下通过过上线检查。只通过过 `launch-check`、没打开过邀请注册的服务器，升级后运行一次 `touch state/public`，以后恢复时就不能用 `reopen debug` 跳过检查。打开过邀请注册的不用管，命令会从数据库里看出来。
 
@@ -259,10 +268,11 @@ docker load -i momo-server-<版本>.tar.gz
 - **千问也由这台服务器跑时**，在 `.env` 里填 `COMPOSE_PROFILES=gpu`（没有显卡填 `cpu`）和 `MOMO_SAFETY_BASE_URL=http://ollama:11434`。用显卡要先装好驱动和 `nvidia-container-toolkit`。用 CPU 一句话约 30 秒，只适合后台的人物和习惯识别。千问不对外开端口，自己也连不上外网。
 - **不用域名时**，`MOMO_DOMAIN` 填公网 IP。证书约 6 天到期，自动续期，80 端口要一直开着，IP 要固定。
 - 程序在容器里，`127.0.0.1` 指容器自己，不要用它填千问的地址。
+- **这个目录的命令只有两个账号能用**：放 `.env` 的那个和 root。`.env` 只有它们读得到，别的账号运行会停下，写明要用哪个。
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
 - **口令或密钥泄露了**，照[更换步骤](../docs/rotate-credentials.md)做，用上面的两条 `renew`。半路停了就再运行一次，会接着做完。供应商密钥、Apple 私钥和数据库口令没有命令，[那里也写了怎么换](../docs/rotate-credentials.md#别的密钥)。
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
-- **打开邀请注册**还要有值班表、值班群、送到过群里的测试通知、后台的网址、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。以后少一样，新的注册马上停下，部署结果和 `status` 会写明原因。只有后台的网址不再核对，去掉它以前先运行 `./momo.sh signup close`。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
+- **打开邀请注册**还要有值班表、值班群、送到过群里的测试通知、后台的网址、能登录后台的值班员或管理员、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。以后少一样，新的注册马上停下，部署结果和 `status` 会写明原因。只有后台的网址和能登录的账号不再核对，去掉它们以前先运行 `./momo.sh signup close`。没有人能登录后台时，`operator disable`、部署结果、`status` 和 `invite` 会提醒。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
 - **打开过注册的服务器**，从备份恢复以后要通过上线检查才能重新开放，不能再用 `reopen debug`。`signup open` 会列出照现在的设置到时会被哪些拦下，例如后台和聊天页共用一个网址、没有填 `MOMO_ADMIN_ALLOW`。这两条不影响打开注册，但要在需要恢复以前改好。
 - **调试时让谁都可以注册**，在 `.env` 里填 `MOMO_SIGNUP=open`，部署一次，再运行 `./momo.sh signup open`。只要账号名和口令，不看上面那些条件，见[决策 D-41](../requirements/decisions.md#d-41-调试服务器可以开放注册只要账号名和口令)。`./momo.sh signup close` 马上停。开放过以后从备份恢复，要通过上线检查才能重新开放。
 - **让 iPhone 能用 Apple 登录**，在 `.env` 里填 `MOMO_APPLE_TEAM_ID`、`MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，三项一起填，见[构建说明](../docs/mobile-app.md#用-apple-登录)。
@@ -278,7 +288,8 @@ docker load -i momo-server-<版本>.tar.gz
 - **升级和维护以前**运行 `./momo.sh alerts pause 60`。到时间还坏着的会马上通知。
 - **通知没有送到时**，后台的「服务状态」页会写明，地址好了以后补发一次。
 - 备份只看 `backup auto` 打开的定时。自己另外定时运行 `backup daily` 的，不会通知。
-- **整台服务器停了**，它自己发不出通知，后台程序停了也没有别的程序会发现。证书过期、域名或外面的网络不通，它在里面也看不出来。这些都要靠外面的检查。[`outside-check.sh`](outside-check.sh) 可以放到另一台机器上，用那里的 cron 每分钟运行一次，10 分钟内通知同一个群，还能算每周有多少时间连得上。它默认不启用，设置写在脚本开头。放在哪里、用谁的账号，由负责人定。在服务器上暂停时，它那边要另外写暂停到几点。那里只写**北京时间**，`./momo.sh` 显示的是服务器自己的时间。
+- **定时在打开它的那个账号里**，`status` 写明是谁。用 root 来帮忙时不能再开一个，也停不掉它。2027-01-01 以前打开的没有记下是谁，用 root 部署一次会让备份的通知停掉，所以用原来的账号再运行一次 `backup auto`。那以前两个账号各开过一个的，每天会备份两次，在多出来的那个账号里运行 `./momo.sh status` 看得到，再运行 `./momo.sh backup auto off` 停掉它，另一个不受影响。
+- **整台服务器停了**，它自己发不出通知，后台程序停了也没有别的程序会发现。域名或外面的网络不通，它在里面也看不出来。证书过期它也不会自己通知，要有人运行 `status` 才看得到，聊天页和后台的网址都会查。这些都要靠外面的检查，它会写明是连不上还是证书过期。[`outside-check.sh`](outside-check.sh) 可以放到另一台机器上，用那里的 cron 每分钟运行一次，10 分钟内通知同一个群，还能算每周有多少时间连得上。它默认不启用，设置写在脚本开头。放在哪里、用谁的账号，由负责人定。在服务器上暂停时，它那边要另外写暂停到几点。那里只写**北京时间**，`./momo.sh` 显示的是服务器自己的时间。
 
 #### 管理后台
 
@@ -294,7 +305,7 @@ docker load -i momo-server-<版本>.tar.gz
 
 改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来，邀请注册也打不开。
 
-- 从备份恢复后，后台账号全部停用，调试开关和邀请注册都关闭，要用命令重新打开。
+- 从备份恢复后，后台账号全部停用，调试开关和邀请注册都关闭，要用命令重新打开。`restore` 会列出备份那一刻能登录的账号和角色，由人决定启用谁，以前就停用的不列。至少有一个值班员或管理员能登录，`reopen`、`launch-check` 和 `signup open` 才通过。`reopen debug` 不看这一条。
 - 退回到没有后台的旧版本时，后台会停掉，聊天照常。退回到后台还在 8443 端口的版本时，后台打不开，聊天也照常。
 - 本机用 `pnpm server:local` 时，后台在 `http://127.0.0.1:5191/admin/`，用 `pnpm server:local operator <账号名>` 开账号。
 
@@ -320,7 +331,7 @@ docker load -i momo-server-<版本>.tar.gz
 - 开始配区域以后，只有服务器自己的区域还能用 `.env` 里的设置。别的区域没选回复供应商，就不回复，只给求助信息。
 - 有真实用户的区域，只能换成同一家公司、同样国家、[评测过](../requirements/stories/server/MOMO-US-409-external-eval.md)的模型。要换公司，先等[征得用户同意的功能](../requirements/stories/conversation/MOMO-US-020-provider-notice.md)做好。
 - 停用朗读的那家，用它的用户朗读会关掉。再启用也不会接着读，要用户自己重新打开，打开就是同意，音色还是原来的。
-- 从备份恢复以后，供应商全部停用，要逐个看过再启用。
+- 从备份恢复以后，供应商全部停用，区域也不再开放注册，要逐个看过再启用、再开放。后台要等服务重新开放才打得开，所以 `reopen` 不等这两样，开放以后由它和 `status` 写明哪些区域收不到回复。`launch-check` 和 `signup open` 照样会拦。
 - 从 `MOMO_PROVIDER_HOSTS` 里去掉域名以前，先把用它的区域换成别家，不然那些区域会停止回复。
 - 退回到没有这个功能的旧版本时，所有用户都改用 `.env` 里的设置。**有别的区域的用户时不要退回**，他们的话会发给 `.env` 里的那家。
 - 用了新模型，要在 `MOMO_ADMIN_PRICES` 里补单价，费用页才算得出钱。

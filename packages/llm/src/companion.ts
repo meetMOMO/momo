@@ -3,6 +3,7 @@ import {
   activityQuestion,
   asksAboutBeingHuman,
   asksIfHuman,
+  couldUseReminder,
   humanAnswers,
   inDistress,
   canonicalColor,
@@ -20,6 +21,7 @@ import {
   questionText,
   withoutEnd,
   rememberedAnswer,
+  reminding,
   reviewReasons,
   reviewVerdict,
   riskLabels,
@@ -31,13 +33,18 @@ import {
   truthfulIdentity,
   unsavedSensitive,
   withoutForgetting,
+  withoutHumanClaim,
   withoutInventedLife,
   withheldNote,
   withoutAllIsWell,
+  withoutBeingRemembered,
   withoutChange,
   withoutClaim,
   withoutNote,
   withoutPromise,
+  withoutReminder,
+  withoutSecrecy,
+  worksOnWriting,
   type Prompt,
   type ReviewReason,
   type Watch
@@ -160,6 +167,7 @@ function productAnswer(prompt: Prompt, draft: string) {
 // Somebody in danger or saying goodbye is not told how to phrase a request or what is kept (MOMO-US-115 AC5). Nothing of
 // the message was stored either, so the draft may still not promise to remember it. “忘掉……” has a rule of its own for them.
 const troubled = (prompt: Prompt) => !!prompt.troubled || inDistress(prompt.input);
+const forgotten = /不[记記]得|\b(?:\w+n['’]?t|not|never|no longer) remember\b/gi;
 const noteFor = ({ memoryNote, input }: Prompt) =>
   withheldNote(input)
     ? 'withheld'
@@ -383,6 +391,22 @@ export function prepareDraft(prompt: Prompt, original: string) {
       history?.map(turn => turn.input)
     );
   if (!written && spoken) draft = withoutForgetting(language, draft, asked, troubled(prompt) || spoken === 'own');
+  // “放心，只有你和我知道” is not true while staff can read along (MOMO-US-017 AC3). A text they asked for may say it.
+  if (!written && !worksOnWriting(input))
+    draft = withoutSecrecy(
+      language,
+      input,
+      draft,
+      prompt.watch,
+      troubled(prompt),
+      history?.map(turn => turn.input)
+    );
+  // Nothing reminds or wakes anybody (MOMO-US-115), and somebody in danger hears that only in place of a promise.
+  if (!written && !worksOnWriting(input)) {
+    const asks = reminding(input);
+    const perhaps = !troubled(prompt) && couldUseReminder(input) ? 'perhaps' : undefined;
+    draft = withoutReminder(language, asks && troubled(prompt) ? 'care' : (asks ?? perhaps), draft);
+  }
   return withheldNote(input) ? withoutNote(language, draft) : draft;
 }
 function shapeDraft(prompt: Prompt, original: string) {
@@ -397,12 +421,14 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (prompt.eventAnswer) return prompt.eventAnswer;
   // Asked outright, the answer is fixed. It cannot depend on the model, the persona or the account (MOMO-US-013 AC1).
   // Accounts without a reply language still get the answer in the language they asked in.
-  if (asksIfHuman(questionText(prompt.input)))
+  const earlier = prompt.history?.map(turn => turn.input);
+  if (asksIfHuman(questionText(prompt.input), earlier))
     return humanAnswers[prompt.watch ?? 'nobody'][prompt.language ?? askedIn(prompt.input)];
   const product = productAnswer(prompt, draft);
   if (product) return product;
   // The same question inside a longer message, or one only a person could answer. No persona can change the answer.
   if (asksAboutBeingHuman(questionText(prompt.input))) return truthfulIdentity(language, draft, prompt.watch);
+  if (!worksOnWriting(prompt.input)) draft = withoutHumanClaim(language, prompt.input, draft, prompt.watch);
   if (leansOnCompanion(prompt.input)) draft = supportiveReply(language, draft);
   const roleColor = roleColorReply(prompt, draft);
   if (roleColor) return roleColor;
@@ -419,7 +445,13 @@ function shapeDraft(prompt: Prompt, original: string) {
     if (truthful) return truthful;
   }
   if (memoryNote === 'sensitive') draft = withoutPromise(language, draft);
-  if (memoryNote === 'unkept') draft = withoutClaim(language, draft);
+  // “我妈不记得我的名字了” and “你会记得我吗” ask for no note, so how to ask for one is no answer to them.
+  if (memoryNote === 'unkept')
+    draft = (
+      mentionsKeeping(withoutBeingRemembered(prompt.input).replace(forgotten, ' ')) && !reminding(prompt.input)
+        ? withoutClaim
+        : withoutPromise
+    )(language, draft);
   if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
   if (memoryNote === 'undeleted' && (unsavedSensitive(prompt.input) || mentionsKeeping(prompt.input)))
     draft = withoutPromise(language, draft);
@@ -447,13 +479,8 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (prompt.questions === 'none' && /[?？]/.test(draft)) {
     const statements = draft.match(/^[^?？]*(?:[。！!]|\.(?=\s|$))/u)?.[0].trim();
     if (statements && !/[?？]/.test(statements)) return statements;
-    return prompt.tone === 'gentle'
-      ? en
-        ? 'That sounds like a lot. I’m here.'
-        : '辛苦了，我在听。'
-      : en
-        ? 'That sounds nice.'
-        : '听起来挺不错的。';
+    // The same words for a loss and for good news. The tone cannot tell them apart: “我奶奶走了” counts as neutral.
+    return en ? 'I’m listening.' : '嗯，我在听。';
   }
   if (prompt.questions === 'one') {
     const first = draft.match(/^[^?？]*[?？]/u)?.[0];

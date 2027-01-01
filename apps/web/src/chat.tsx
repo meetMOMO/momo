@@ -8,7 +8,18 @@ import {
   type SpeechMode,
   type SpeechState
 } from './channels';
-import { api, keepAsking, post, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
+import {
+  api,
+  keepAsking,
+  post,
+  RequestError,
+  localChat,
+  chatApi,
+  chatPath,
+  petPath,
+  accountChannel,
+  limit
+} from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
 import { Answering, OpeningCard, useQuietMoment, type Opening } from './opening';
@@ -74,7 +85,7 @@ import {
 } from 'lucide-react';
 import './chat.css';
 import './pet/pet.css';
-import { clearRest, ProtectionPanel, useRestReminder } from './protection';
+import { clearRest, ProtectionPanel, useRestReminder, type ComplaintDraft } from './protection';
 import { protectionCopy } from './protection-copy';
 import { fill, ProtectionNotice, StoppedNotice } from './protection-notice';
 import { accessErrors, newest } from '@meetmomo/momo-contract';
@@ -93,6 +104,7 @@ function Login({
   refresh,
   codeMissed,
   models,
+  watching,
   language,
   expired,
   restricted
@@ -101,6 +113,8 @@ function Login({
   // There may be a recovery code that nobody has seen (MOMO-US-509).
   codeMissed: (why: CodeMissed) => void;
   models: ModelSelection;
+  // Who can read along now (MOMO-US-503).
+  watching: string;
   language: UiLanguage;
   expired: boolean;
   // Logged in, but with a temporary password (MOMO-US-502).
@@ -199,6 +213,7 @@ function Login({
         ) : (
           <SignupForm
             signup={signup ?? 'invited'}
+            watching={watching}
             language={language}
             // A new account has no code but the one whose answer got lost.
             done={(user, answer, made) => void welcome(user, answer, made ? [{}, { password: made }] : undefined)}
@@ -495,6 +510,9 @@ function Transcript({
   const replaced = restoring ? undefined : saved?.replaced;
   const input = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
+  // What the box waits for, and the message that is refused since then while an earlier try of it is checked.
+  const underway = useRef<{ id: string; arrived: boolean; end: () => void }>(undefined);
+  const refused = useRef<{ id: string; since: number }>(undefined);
   const [submitting, setSubmitting] = useState(0);
   const [checkingTurn, setCheckingTurn] = useState(false);
   const turnRevision = useRef(0);
@@ -674,7 +692,9 @@ function Transcript({
           const epoch = historyEpoch;
           const readingRevision = turnRevision.current;
           const from = cursor ? `after=${cursor}` : `before=${newest}`;
-          const page = await api<History>(`${path}/turns?${from}`, 'GET', undefined, abort.signal);
+          // On a network that passes nothing this would be the last time the page reads.
+          const answer = limit(30_000, abort.signal);
+          const page = await api<History>(`${path}/turns?${from}`, 'GET', undefined, answer.signal).finally(answer.end);
           if (abort.signal.aborted) return;
           if (epoch !== historyEpoch) {
             queued = true;
@@ -731,8 +751,9 @@ function Transcript({
       goingBack = true;
       setReadingEarlier(true);
       const epoch = historyEpoch;
+      const answer = limit(20_000, abort.signal);
       try {
-        const page = await api<History>(`${path}/turns?before=${earlier}`, 'GET', undefined, abort.signal);
+        const page = await api<History>(`${path}/turns?before=${earlier}`, 'GET', undefined, answer.signal);
         if (abort.signal.aborted) return true;
         if (epoch !== historyEpoch || version !== page.dataVersion) {
           // Something was deleted meanwhile. The other read clears the page and starts again.
@@ -750,6 +771,7 @@ function Transcript({
         reset(e.status);
         return true;
       } finally {
+        answer.end();
         goingBack = false;
         if (!abort.signal.aborted) setReadingEarlier(false);
       }
@@ -809,10 +831,21 @@ function Transcript({
     if (answered) music.refresh();
   }, [history]);
   useLayoutEffect(() => {
-    if (!history || !saved || (sending && !restoring)) return;
+    if (!history || !saved) return;
     const next = reconcileDraft(saved, history);
     if (next !== saved) saveDraft(next);
-  }, [history, saved, sending, restoring, saveDraft]);
+  }, [history, saved, saveDraft]);
+  useLayoutEffect(() => {
+    const message = underway.current;
+    if (
+      !message ||
+      ![...(history?.pending ?? []), ...(history?.replies ?? [])].some(t => t.client_message_id === message.id)
+    )
+      return;
+    // It is in the conversation, so nothing is left to wait for.
+    message.arrived = true;
+    message.end();
+  }, [history]);
   const canSend = agreed && !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
   async function postTurn(
     message: ReturnType<typeof messageForDraft> & Pick<Transcript, 'mood'>,
@@ -893,27 +926,42 @@ function Transcript({
   }
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!canSend || !saved) return;
+    if (!canSend || !saved || !controller.current) return;
     const message = messageForDraft(saved);
     beginActivity(id);
     input.current?.focus({ preventScroll: true });
     saveDraft({ ...saved, retry: message });
     setSending(true);
     setError(undefined);
-    const signal = controller.current?.signal;
+    const { signal } = controller.current;
+    const answer = limit(20_000, signal);
+    const sent = { id: message.client_message_id, arrived: false, end: answer.end };
+    underway.current = sent;
+    const before = refused.current;
+    refused.current = undefined;
     try {
-      await postTurn(message, signal);
+      await postTurn(message, answer.signal);
       spoke(message.client_message_id);
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       saveDraft();
     } catch (e) {
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
+      if (sent.arrived) return spoke(message.client_message_id);
       if (e instanceof RequestError && [401, 404, 410].includes(e.status)) {
         if (e.status === 404) handleRemoved();
         else refresh(e.status);
         return;
       }
       if (localChat && e instanceof RequestError && e.status === 409) {
+        // A server refuses a number only while it checks an earlier try of it. Under a new one the message would be there
+        // twice. A check is over after 13 s at the latest, even if the server went down in the middle. What is refused
+        // for longer than that never got in, and never will under this number.
+        const { client_message_id: number } = message;
+        const since = before?.id === number ? before.since : performance.now();
+        if (serverBuild && performance.now() - since < 20_000) {
+          refused.current = { id: number, since };
+          return;
+        }
         submitted.current.delete(message.client_message_id);
         saveDraft({ ...saved, retry: undefined });
         setError('modelConflict');
@@ -928,7 +976,9 @@ function Transcript({
         return;
       }
     } finally {
-      if (!signal?.aborted) checkTurn();
+      answer.end();
+      underway.current = undefined;
+      if (!signal.aborted) checkTurn();
       setSending(false);
     }
   }
@@ -1263,6 +1313,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const petEntry = useRef<HTMLButtonElement>(null);
   // Keep unsent text in this tab only. Account changes and data deletion clear it.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // The same for a complaint that is not sent yet (MOMO-US-505). It is not about what is remembered, so it stays when one
+  // thing was forgotten in another window. Reading the account again shows whether anybody else is there now, or nobody.
+  const complaint = useRef<{ user: string; draft?: ComplaintDraft }>(undefined);
   // Kept here, so the guide stays open across conversations and a visit to the memory page.
   const [guide, setGuide] = useState(false);
   // First-run explanation (MOMO-US-112): saving, a failed save, a decision made in another window, and the one
@@ -1428,6 +1481,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         setCallThreads(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(id))));
         const draftKeys = new Set(data.conversations.map(item => `${data.user}/${item.id}`));
         setDrafts(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => draftKeys.has(key))));
+        if (complaint.current?.user !== data.user) complaint.current = undefined;
         setAccount(data);
         setError(undefined);
       })
@@ -1447,6 +1501,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         expiredUser.current = undefined;
         setExpired(false);
         setDrafts({});
+        complaint.current = undefined;
         if (!(e instanceof RequestError && e.status === 401)) setError('accountUnavailable');
       });
     return () => controller.abort();
@@ -1675,6 +1730,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
               refresh={reloadAccount}
               codeMissed={setCodeMissed}
               models={models}
+              watching={notice}
               language={language}
               expired={expired}
               restricted={restricted}
@@ -1874,6 +1930,10 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 key={account.user}
                 language={language}
                 stopped={account.stopped}
+                saved={complaint.current?.draft}
+                keep={draft => {
+                  complaint.current = { user: account.user, draft };
+                }}
                 expire={() => refresh(401)}
                 close={() => setProtectionOpen(false)}
                 logout={() => {

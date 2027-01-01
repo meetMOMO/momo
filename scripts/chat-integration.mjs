@@ -7,6 +7,9 @@ import { root } from './workspace.mjs';
 // Fresh database per run. Consumers are driven by the tests to make races reproducible.
 const name = 'momo-tests-' + randomUUID();
 const compose = (...args) => execFileSync('docker', ['compose', '-p', name, ...args], { cwd: root, stdio: 'inherit' });
+// What lies beside the images on a server is not in them.
+const beside = (...names) =>
+  names.flatMap(name => ['-v', `${join(root, 'deploy/server', name)}:/momo/deploy/server/${name}:ro`]);
 try {
   compose('up', '-d', '--wait', 'postgres', 'mock');
   compose('run', '--no-deps', '--rm', 'migrate');
@@ -68,11 +71,7 @@ try {
     'TEST_OPERATOR_URL=postgres://momo_migrate:local-migrate@postgres/momo',
     '-e',
     'TEST_WORKER_URL=postgres://momo_worker:local-worker@postgres/momo',
-    // The templates the owner fills in are not in the image.
-    ...['oncall', 'evaluation'].flatMap(name => [
-      '-v',
-      `${join(root, `deploy/server/${name}.example.json`)}:/momo/deploy/server/${name}.example.json:ro`
-    ]),
+    ...beside('oncall.example.json', 'evaluation.example.json'),
     'api',
     'node',
     '--test',
@@ -98,6 +97,7 @@ try {
       `TEST_CONSOLE_URL=${url('momo_console', 'local-console')}`,
       '-e',
       `TEST_WORKER_URL=${url('momo_worker', 'local-worker')}`,
+      ...beside('oncall.example.json', 'momo.sh'),
       'api',
       'node',
       '--test',

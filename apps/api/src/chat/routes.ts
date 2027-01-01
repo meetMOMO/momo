@@ -199,11 +199,39 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const app = new Hono<{ Variables: { session: Session } }>();
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
+  // Wrong tries by where they come from, whatever the name (MOMO-US-404). Every name has a budget of its own, and every
+  // try costs a password hash. A family or an office shares an address, so there is room for more than one of them. Only
+  // a server knows addresses: on a development machine one person's wrong tries would shut out everybody.
+  const sources = server && loginLimiter(() => engine.clock().getTime(), 60);
   const wrongCodes = loginLimiter(() => engine.clock().getTime());
   const passes = handoffs(() => engine.clock().getTime());
   const newcomers = loginLimiter(() => engine.clock().getTime(), 20, 60 * 60_000);
   // Only a server has a proxy in front that replaces the header. Elsewhere anyone could write it.
   const source = (c: Context) => (server ? sourceOf(c.req.header('X-Forwarded-For')) : 'local');
+  // One try at an account with a password or a recovery code. By the name the client typed and where it came from, so
+  // guesses against one account share a budget and nobody can lock the owner out from somewhere else, and by where it came
+  // from alone. Both are counted before any credential work.
+  const guess = (c: Context, user: unknown) => {
+    const from = source(c);
+    const name = `${from} ${typeof user === 'string' ? user.trim().toLowerCase().slice(0, 64) : ''}`;
+    attempts.take(name);
+    try {
+      sources?.take(from);
+    } catch (error) {
+      attempts.release(name);
+      throw error;
+    }
+    return {
+      right() {
+        attempts.clear(name);
+        sources?.release(from);
+      },
+      none() {
+        attempts.release(name);
+        sources?.release(from);
+      }
+    };
+  };
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof Refused) return c.json({ error: error.reason }, 403);
@@ -247,11 +275,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   app.post('/login', async c => {
     const { app: phone, ...body } = z.looseObject({ app: appClient.optional() }).parse(await c.req.json());
-    // Count by the name the client typed and where it came from, so guesses against one account share a budget and
-    // nobody can lock the owner out from somewhere else (MOMO-US-404).
-    const typed = typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : '';
-    const name = `${source(c)} ${typed}`;
-    attempts.take(name);
+    const tried = guess(c, body.user);
     let user: string;
     let timezone: string | undefined;
     let credential: number | undefined;
@@ -275,10 +299,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     } catch (error) {
       // A malformed request, an outage or asking to register where nobody can is not a password guess, and must not lock
       // the name for its owner.
-      if (!(error instanceof Denied) || error.status === 403) attempts.release(name);
+      if (!(error instanceof Denied) || error.status === 403) tried.none();
       throw error;
     }
-    attempts.clear(name);
+    tried.right();
     requireAdmission(engine, user);
     if (phone) return c.json((await keepPhone(phone, user, region, timezone, credential)) satisfies AppTokens);
     const { restricted } = await keepPage(c, user, region, timezone, credential);
@@ -334,16 +358,15 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   if (config.local)
     app.post('/recover', async c => {
       const body = z.looseObject({}).parse(await c.req.json());
-      const name = `${source(c)} ${typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : ''}`;
-      attempts.take(name);
+      const tried = guess(c, body.user);
       let code: string;
       try {
         code = await recoverAccount(db, body);
       } catch (error) {
-        if (!(error instanceof Denied)) attempts.release(name);
+        if (!(error instanceof Denied)) tried.none();
         throw error;
       }
-      attempts.clear(name);
+      tried.right();
       return c.json({ code } satisfies RecoveryCode);
     });
   if (server) {
@@ -578,32 +601,41 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.get('/channels', async c => {
     const place = await engineOf(engine, c.get('session').user);
     return c.json(
-      (await authorized(db, c.get('session'), async (tx, a) => {
-        const chosen = await chosenReader(place, tx, a.user_id);
-        const waiting = place.channels.greeting ? await waitingOpening(tx, a, engine.clock()) : undefined;
-        return {
-          user: a.user_id,
-          available: {
-            ...place.channels,
-            ...(config.local || place.transcribe || place.externalTranscription
-              ? { input: !!(place.transcribe || place.externalTranscription) }
-              : {}),
-            ...(place.externalTranscription ? { inputReceiver: place.externalTranscription.service } : {}),
-            ...(place.provider.external ? { replyService: place.provider.external.service } : {}),
-            ...(place.localSpeech ? { localSpeech: true } : {}),
-            ...(chosen.outside ? { speechReceiver: chosen.outside.target, speechService: chosen.outside.service } : {}),
-            ...(place.transcribe && place.speakerEmbedding && place.speakerModel ? { speaker: place.speakerModel } : {})
-          },
-          greeting: a.greeting && place.channels.greeting,
-          speech: speechOn(place, a, chosen),
-          paused: !!a.paused_at,
-          timezone: a.timezone,
-          inbox: waiting ? [waiting] : [],
-          ...(a.greeting_quieted_at ? { quieted: true } : {}),
-          // Only confirmed plans are asked about, and both switches have to be on for those.
-          ...(a.memory && a.events ? { plans: true } : {})
-        };
-      })) satisfies Channels
+      (await authorized(
+        db,
+        c.get('session'),
+        async (tx, a) => {
+          const chosen = await chosenReader(place, tx, a.user_id);
+          const waiting = place.channels.greeting ? await waitingOpening(tx, a, engine.clock()) : undefined;
+          return {
+            user: a.user_id,
+            available: {
+              ...place.channels,
+              ...(config.local || place.transcribe || place.externalTranscription
+                ? { input: !!(place.transcribe || place.externalTranscription) }
+                : {}),
+              ...(place.externalTranscription ? { inputReceiver: place.externalTranscription.service } : {}),
+              ...(place.provider.external ? { replyService: place.provider.external.service } : {}),
+              ...(place.localSpeech ? { localSpeech: true } : {}),
+              ...(chosen.outside
+                ? { speechReceiver: chosen.outside.target, speechService: chosen.outside.service }
+                : {}),
+              ...(place.transcribe && place.speakerEmbedding && place.speakerModel
+                ? { speaker: place.speakerModel }
+                : {})
+            },
+            greeting: a.greeting && place.channels.greeting,
+            speech: speechOn(place, a, chosen),
+            paused: !!a.paused_at,
+            timezone: a.timezone,
+            inbox: waiting ? [waiting] : [],
+            ...(a.greeting_quieted_at ? { quieted: true } : {}),
+            // Only confirmed plans are asked about, and both switches have to be on for those.
+            ...(a.memory && a.events ? { plans: true } : {})
+          };
+        },
+        'share'
+      )) satisfies Channels
     );
   });
   app.put('/greeting', async c => {
@@ -643,21 +675,28 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (!gone) throw new Denied(404);
     return c.body(null, 204);
   });
-  app.get('/memory', async c =>
+  // A page that shows it asks every few seconds, so it waits for a writer and never for another reader. It grows with
+  // every memory and repeats its field names.
+  app.get('/memory', compress(), async c =>
     c.json(
-      (await authorized(db, c.get('session'), async (tx, a) => ({
-        enabled: a.memory,
-        version: a.data_version,
-        reflection: a.reflection,
-        events: a.events,
-        people: a.people,
-        traits: a.traits,
-        timezone: a.timezone,
-        facts: await memoryList(tx, engine.clock()),
-        candidates: await candidateList(tx, a, engine.clock()),
-        about: await aboutMe(tx, engine.clock()),
-        notes: await noteList(tx)
-      }))) satisfies MemoryStatus
+      (await authorized(
+        db,
+        c.get('session'),
+        async (tx, a) => ({
+          enabled: a.memory,
+          version: a.data_version,
+          reflection: a.reflection,
+          events: a.events,
+          people: a.people,
+          traits: a.traits,
+          timezone: a.timezone,
+          facts: await memoryList(tx, engine.clock()),
+          candidates: await candidateList(tx, a, engine.clock()),
+          about: await aboutMe(tx, engine.clock()),
+          notes: await noteList(tx)
+        }),
+        'share'
+      )) satisfies MemoryStatus
     )
   );
   // Every switch needs long-term memory. Turning one off stops new proposals and drops undecided ones, including
@@ -752,7 +791,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   });
   app.post('/deletions/preview', async c => {
     const { key, extras, item } = deletionScope.parse(await c.req.json());
-    const plan = await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras, item));
+    const plan = await authorized(db, c.get('session'), (tx, a) => preview(tx, a, key, extras, item, engine.clock()));
     if (!plan) throw new Denied(404);
     return c.json(plan satisfies DeletionPlan);
   });
@@ -761,7 +800,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     let owner: string | undefined;
     const result = await authorized(db, c.get('session'), async (tx, a) => {
       if (key === 'all') owner = await appleSubject(tx, a.user_id);
-      return erase(tx, a, key, revision, extras, item);
+      return erase(tx, a, key, revision, extras, item, engine.clock());
     }).catch((error: unknown) => {
       // A server-side SQL error aborts the transaction. A lost COMMIT acknowledgement is ambiguous.
       if (

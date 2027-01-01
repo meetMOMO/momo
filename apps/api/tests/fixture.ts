@@ -49,11 +49,11 @@ export async function fixture(t: TestContext, options: Options = {}) {
     });
     assert.equal(login.status, 200);
     const cookie = login.headers.get('set-cookie').split(';')[0];
-    function request(path?, method = 'GET', body?, session = cookie) {
+    function request(path?, method = 'GET', body?, session = cookie, extra = {}) {
       return asTest(
         app.request(path, {
           method,
-          headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', cookie: session },
+          headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', cookie: session, ...extra },
           body: body && JSON.stringify(body)
         })
       );

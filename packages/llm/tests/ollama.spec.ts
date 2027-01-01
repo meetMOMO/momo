@@ -9,6 +9,7 @@ import {
   ollamaIntent,
   ollamaProvider as provider,
   origin,
+  prepareDraft,
   readKeepAlive
 } from '../dist/index.js';
 import type { Prompt } from '@meetmomo/momo-core';
@@ -448,6 +449,31 @@ test('107 · 确认的少追问只留问题前的陈述，邀请时只保留一�
   expect(systems[0]).toContain('不要用问题结尾');
   expect(systems[1]).toContain('只问一个');
   expect(systems[2]).toContain('Respond to one detail, then stop');
+});
+
+test('018 · 不想被问、草稿又只有一个问题时，回一句中性的话，难过的事不会得到高兴的回答', () => {
+  for (const tone of ['neutral', 'gentle', 'bright', 'warm']) {
+    for (const input of [
+      '我奶奶昨天走了，别问了',
+      '我流产了，别问了',
+      '我被他打了，别问我',
+      '我考上了！别问那么多',
+      '楼下的猫在晒太阳'
+    ])
+      expect(
+        prepareDraft({ ...prompt, tone, input, questions: 'none' }, '抱抱你，想说说奶奶吗？'),
+        `${tone} ${input}`
+      ).toBe('嗯，我在听。');
+    for (const input of ['My grandma passed yesterday. Don’t ask me about it', 'I got the job! No questions please'])
+      expect(
+        prepareDraft({ ...prompt, tone, input, questions: 'none', language: 'en' }, 'Do you want to talk about it?'),
+        `${tone} ${input}`
+      ).toBe('I’m listening.');
+  }
+  // What the draft says before its question still stands.
+  expect(
+    prepareDraft({ ...prompt, input: '我奶奶昨天走了，别问了', questions: 'none' }, '抱抱你。想说说奶奶吗？')
+  ).toBe('抱抱你。');
 });
 
 test('005.8 · 模型重复安慰或只追问时，不向用户重复交付同一句话', async () => {
