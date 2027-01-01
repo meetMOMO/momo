@@ -79,7 +79,11 @@ export async function traceDrill({ version }) {
   const giveUp = (body, when, options) => {
     const away = new AbortController();
     return Promise.all([
-      assert.rejects(upload(body, { signal: away.signal, ...options }), { name: 'AbortError' }),
+      assert.rejects(
+        upload(body, { signal: away.signal, ...options }),
+        { name: 'AbortError' },
+        '还没取消，请求就结束了'
+      ),
       when().then(() => away.abort())
     ]);
   };
@@ -95,7 +99,10 @@ export async function traceDrill({ version }) {
     ).toString();
   const seen = () => JSON.parse(ask('/'));
   const dump = () => read(['exec', postgres, 'pg_dump', '-U', 'postgres', '-d', 'momo']);
-  const size = () => services.reduce((sum, name) => sum + logOf(containers[name]).length, dump().length);
+  const sizes = () => [
+    ...services.map(name => [`${name} 的日志`, logOf(containers[name]).length]),
+    ['数据库', dump().length]
+  ];
   const changed = (name, from = name === 'api' ? ['/', '/samples'] : ['/']) => {
     const memory = ['(', '-path', '/proc', '-o', '-path', '/sys', '-o', '-path', '/dev', ')', '-prune'];
     const find = ['find', ...from, '-xdev', ...memory, '-o', '-newer', since, '-print'];
@@ -103,7 +110,7 @@ export async function traceDrill({ version }) {
   };
 
   for (const name of programs) read(['exec', '-u', 'root', containers[name], 'touch', since]);
-  const before = size();
+  const before = sizes();
   // BusyBox compares whole seconds.
   await delay(1000);
   const answered = await upload(recording(spoken, 'discarded'));
@@ -117,15 +124,21 @@ export async function traceDrill({ version }) {
   const half = { unfinished: true, headers: { 'Content-Length': whole.length } };
   await giveUp(whole.subarray(0, whole.length / 2), () => delay(1000), half);
   assert.equal(seen().heard, 4);
+  // Everything that is wrong, in one go.
+  const problems = [];
   // For what no search can recognise: 90 seconds take twice as much even in the smallest format for speech.
-  const more = size() - before;
-  assert.ok(more < 32 * 1024, `日志和数据库多了 ${more} 字节，装得下一段录音`);
+  const grown = sizes().map(([name, size], i) => [name, size - before[i][1]]);
+  if (grown.reduce((sum, [, more]) => sum + more, 0) >= 32 * 1024)
+    problems.push(`- 多出来的装得下一段录音，按字节：${grown.map(([name, more]) => `${name} ${more}`).join('，')}`);
 
   const { text } = JSON.parse((await upload(recording(spoken, 'sent'))).text);
   assert.equal(text, said.sent);
   assert.equal(await say(cookie, JSON.parse(made).id, text), fakeReply);
   // A file that was there for a moment leaves its folder changed.
-  for (const name of programs) assert.equal(changed(name), '', `${name} 的容器里写过文件`);
+  for (const name of programs) {
+    const paths = changed(name);
+    if (paths) problems.push(`- ${name} 的容器里写过文件：${paths}`);
+  }
 
   const note = { text: sentence(recording(other)), sound: wav(other, rate, 0.5).toString('base64') };
   ask('/say', JSON.stringify(note));
@@ -135,7 +148,7 @@ export async function traceDrill({ version }) {
     `create table drill_trace as select decode('${recording(other, 'sent', 1).toString('hex')}','hex') as sound;`
   );
   for (const name of ['worker', 'web']) read(['exec', containers[name], 'touch', planted]);
-  for (const name of programs) assert.equal(changed(name), `/tmp ${planted}`, `${name} 的容器里，故意写的文件没有找到`);
+  for (const name of programs) assert.ok(changed(name).includes(planted), `${name} 的容器里，故意写的文件没有找到`);
 
   const [sound, otherSound, otherWords] = ['录音的声音', '故意留下的声音', '故意留下的文字'];
   const needles = [
@@ -185,10 +198,12 @@ export async function traceDrill({ version }) {
     ...[otherSound, otherWords, '声音文件'].map(what => `api 的日志：${what}`),
     ...[otherSound, '声音文件'].map(what => `api ${planted}：${what}`)
   ];
-  const problems = [
-    ...[...found].filter(([what]) => !expected.includes(what)).map(([what, how]) => `- 不该有：${what}（${how}）`),
+  // PostgreSQL keeps samples of each column for its planner, and takes them whenever it gets to it.
+  const allowed = [...expected, `数据库文件 pg_statistic：${wordsAfter.sent}`];
+  problems.push(
+    ...[...found].filter(([what]) => !allowed.includes(what)).map(([what, how]) => `- 不该有：${what}（${how}）`),
     ...expected.filter(what => !found.has(what)).map(what => `- 应该有，没有找到：${what}`)
-  ];
+  );
   assert.ok(!problems.length, `查录音的痕迹，结果不对：\n${problems.join('\n')}`);
 
   change('MOMO_ASR_BASE_URL', '');

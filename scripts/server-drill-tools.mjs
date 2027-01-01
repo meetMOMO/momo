@@ -144,7 +144,7 @@ export function layOut() {
 }
 export function cleanUp(failed) {
   // What is that long and has neither a space nor a quotation mark is no message. It may be sound.
-  const shown = text => text.replace(/[\w+/=-]{200,}/g, '…').slice(-6000);
+  const shown = text => text.replace(/[^\s"]{200,}/g, '…').slice(-6000);
   if (failed && existsSync(join(place, 'state/current'))) console.log(shown(momo('logs').output));
   if (process.env.MOMO_DRILL_KEEP === '1') return console.log(`${place} · ${project}`);
   spawnSync('docker', ['compose', '-p', project, 'down', '-v', '--remove-orphans'], {

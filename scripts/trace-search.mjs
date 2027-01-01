@@ -34,6 +34,7 @@ export function soundOf(unit, what) {
     // As JSON writes samples, or a buffer, and as Node prints one.
     { what, how: '写成小数', bytes: Buffer.from(String(noise[0])) },
     { what, how: '写成整数', bytes: Buffer.from(raw(noise).join(',')) },
+    { what, how: '16 位采样，写成整数', bytes: Buffer.from(whole.join(',')) },
     { what, how: '打印出来', bytes: Buffer.from(raw(noise).toString('hex').replace(/..\B/g, '$& ')) }
   ];
 }

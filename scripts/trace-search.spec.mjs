@@ -48,8 +48,10 @@ test('a recording is found as the page, a service or a file holds it', async () 
       for (const bytes of around(sound)) assert.ok(found(write(bytes)).includes('sound'), `${name}, ${way}`);
   for (const written of [
     JSON.stringify([...samples.subarray(0, 2000)]),
+    JSON.stringify([...Int16Array.from(samples.subarray(0, 2000), sample => Math.round(sample * 32_767))]),
     JSON.stringify({ body: pcm.subarray(0, 8000) }),
-    inspect(pcm)
+    inspect(pcm),
+    inspect(samples)
   ])
     assert.deepEqual(found(Buffer.from(written)), ['sound']);
 
