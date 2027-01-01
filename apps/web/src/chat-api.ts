@@ -33,6 +33,58 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
   const res = await request(path, method, body, signal);
   return res.status === 204 ? (undefined as T) : res.json();
 }
+// For what a person waits for, with the buttons shut. A network that passes nothing never says so, and after that there has
+// to be another try, as on the phone.
+export async function post<T = void>(path: string, body?: unknown): Promise<T> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), 20_000);
+  try {
+    return await api<T>(path, 'POST', body, limit.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+// Whether that was no clear answer: there is no network, or the server is busy or restarting. It says nothing about the
+// login, and what was asked may have happened all the same.
+export const unanswered = (error: unknown) => !(error instanceof RequestError && error.status < 500);
+// Ends after `ms`, with the page, or as soon as the network is back. By hand, because `AbortSignal.any` is missing in
+// browsers this page still has to open in, such as Safari before 17.4.
+function wait(page: AbortSignal, ms: number) {
+  const over = new AbortController();
+  const { signal } = over;
+  const end = () => {
+    clearTimeout(timer);
+    over.abort();
+  };
+  const timer = setTimeout(end, ms);
+  const waiting = { signal, end, online: false };
+  const online = () => {
+    waiting.online = true;
+    end();
+  };
+  page.addEventListener('abort', end, { signal });
+  window.addEventListener('online', online, { signal });
+  return waiting;
+}
+// For what a page cannot do without: asks until there is a clear answer. `missed` hears of every try without one.
+export async function keepAsking<T>(path: string, signal: AbortSignal, missed?: () => void): Promise<T> {
+  // The pauses grow and are never quite the same, so that open pages do not all press on a server that is starting.
+  for (let pause = 1000; ; pause = Math.min(pause * 2, 16_000)) {
+    signal.throwIfAborted();
+    const answer = wait(signal, 30_000);
+    try {
+      return await api<T>(path, 'GET', undefined, answer.signal);
+    } catch (error) {
+      if (signal.aborted || !unanswered(error)) throw error;
+    } finally {
+      answer.end();
+    }
+    if (answer.online) continue;
+    missed?.();
+    const rest = wait(signal, pause * (0.75 + Math.random() / 2));
+    await new Promise(resolve => rest.signal.addEventListener('abort', resolve));
+  }
+}
 // A sound file, played from memory.
 export const apiSound = async (path: string, method = 'GET', body?: unknown, signal?: AbortSignal) =>
   (await request(path, method, body, signal)).blob();

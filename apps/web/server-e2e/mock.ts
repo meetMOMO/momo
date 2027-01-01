@@ -24,6 +24,11 @@ export async function mockServer(page: Page) {
     signedIn: false,
     signupOpen: false as boolean | 'anyone',
     signups: [] as Record<string, unknown>[],
+    // The passwords of the accounts that were made or recovered here. Any other name logs in with whatever it says.
+    accounts: {} as Record<string, string>,
+    invitations: ['GOOD-CODE'],
+    // What is done as asked, but whose answer never arrives. Each counts once.
+    lost: [] as string[],
     onboarding: 'pending' as 'pending' | 'skipped' | 'done',
     conversations: [] as { id: string; created_at: string }[],
     replies: [] as Reply[],
@@ -50,6 +55,9 @@ export async function mockServer(page: Page) {
     filed: [] as Record<string, unknown>[],
     temporary: false,
     recoveryCode: undefined as string | undefined,
+    // The one that `POST /recover` takes.
+    keptCode: 'GOOD-CODE',
+    codeRequests: [] as Record<string, unknown>[],
     complaints: [] as Record<string, unknown>[],
     turns: [] as Record<string, unknown>[],
     unexpected: [] as string[]
@@ -74,7 +82,10 @@ export async function mockServer(page: Page) {
       const path = new URL(request.url()).pathname;
       const call = `${request.method()} ${path.replace(/^\/api\/local/, '')}`;
       state.requests.push(`${request.method()} ${path}`);
-      const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+      const lost = state.lost.indexOf(call);
+      if (lost >= 0) state.lost.splice(lost, 1);
+      const json = (body: unknown, status = 200) =>
+        lost >= 0 ? route.abort('connectionreset') : route.fulfill({ status, json: body });
       const unknown = () => {
         state.unexpected.push(`${request.method()} ${path}`);
         return route.fulfill({ status: 404 });
@@ -84,12 +95,16 @@ export async function mockServer(page: Page) {
         const body = request.postDataJSON();
         state.logins.push(body);
         if (body.register) return json({ error: 'unavailable' }, 403);
+        if ((state.accounts[body.user] ?? body.password) !== body.password) return json({ error: 'unavailable' }, 401);
         state.signedIn = true;
         return json(state.temporary ? { user, newPassword: true } : { user });
       }
       if (call === 'GET /notice') return json({ version: signupNoticeVersion, staff: state.staff });
       if (call === 'POST /recover') {
-        if (request.postDataJSON().code !== 'GOOD-CODE') return json({ error: 'unavailable' }, 401);
+        const body = request.postDataJSON();
+        if (body.code !== state.keptCode) return json({ error: 'unavailable' }, 401);
+        state.keptCode = 'NEXT-CODE';
+        state.accounts[body.user] = body.next;
         return json({ code: 'NEXT-CODE' });
       }
       if (call === 'GET /register')
@@ -101,9 +116,14 @@ export async function mockServer(page: Page) {
       if (call === 'POST /register') {
         const body = request.postDataJSON();
         state.signups.push(body);
-        if (state.signupOpen === 'anyone' && body.user === 'taken') return json({ error: 'unavailable' }, 409);
-        if (state.signupOpen !== 'anyone' && body.invitation !== 'GOOD-CODE') return json({ error: 'invitation' }, 403);
-        state.signedIn = true;
+        // Before the name, as on the server.
+        if (state.signupOpen !== 'anyone' && !state.invitations.includes(body.invitation))
+          return json({ error: 'invitation' }, 403);
+        if (body.user === 'taken' || body.user in state.accounts) return json({ error: 'unavailable' }, 409);
+        state.invitations = state.invitations.filter(code => code !== body.invitation);
+        state.accounts[body.user] = body.password;
+        // Without the answer there is no cookie either.
+        state.signedIn = lost < 0;
         return json({ user }, 201);
       }
       if (/^POST \/deletions\/[^/]+\/status$/.test(call))
@@ -117,13 +137,22 @@ export async function mockServer(page: Page) {
       if (state.temporary) {
         if (call !== 'POST /password') return json({ error: 'new_password_needed' }, 403);
         state.temporary = false;
-        return route.fulfill({ status: 204 });
+        return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
       }
-      // Given out once, right after a login.
+      // Any other password is changed with the current one.
+      if (call === 'POST /password' && !request.postDataJSON().current) return json({ error: 'unavailable' }, 403);
+      // Given out once, right after a login. With the password there is always another.
       if (call === 'POST /recovery-code') {
+        const body = request.postDataJSON();
+        state.codeRequests.push(body);
+        if (body.password) return json({ code: 'AGAIN-CODE' }, 201);
         const code = state.recoveryCode;
         state.recoveryCode = undefined;
         return code ? json({ code }, 201) : json({ error: 'unavailable' }, 409);
+      }
+      if (call === 'POST /logout') {
+        state.signedIn = false;
+        return route.fulfill({ status: 204 });
       }
       if (call === 'POST /notice') {
         state.agreed = true;

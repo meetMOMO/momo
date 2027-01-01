@@ -244,6 +244,130 @@ test('509.1 · 第一次登录显示恢复码，手机上不保存；已经有�
   expect(app.current().recoveryCode).toBeUndefined();
 });
 
+const lost = () => {
+  throw new TypeError('Network request failed');
+};
+// What the code was asked for with.
+const codes = (answers: (() => Response)[]) => {
+  const asked: object[] = [];
+  phone.answer = (path, body) => {
+    if (path !== '/recovery-code') return server(path, body);
+    asked.push(body);
+    return answers[asked.length - 1]!();
+  };
+  return asked;
+};
+const given = () => Response.json({ code: 'AAAA-BBBB' }, { status: 201 });
+const busy = () => Response.json({ error: 'busy', retry: true }, { status: 503 });
+
+test('509.6 · 注册后恢复码的答复丢了：用刚设的口令再要一次，换成新的并显示', async () => {
+  const app = await start();
+  const asked = codes([lost, given]);
+  await app.signUp('xiaoyu', 'secret-one', undefined, '手机');
+  expect(asked).toEqual([{}, { password: 'secret-one' }]);
+  expect(app.current()).toMatchObject({ stage: 'signed_in', recoveryCode: 'AAAA-BBBB' });
+  expect(app.current().codeMissed).toBeFalsy();
+});
+
+test('509.6 · 恢复码一直没有答复：照样进得去，写明没能显示。登录时不拿口令去换，免得抄下来的那个失效', async () => {
+  const app = await start();
+  const asked = codes([lost, busy, lost]);
+  await app.signUp('xiaoyu', 'secret-one', undefined, '手机');
+  expect(asked).toHaveLength(2);
+  expect(app.current()).toMatchObject({ stage: 'signed_in', recoveryCode: undefined, codeMissed: 'unseen' });
+  await app.signOut();
+  expect(app.current().codeMissed).toBeUndefined();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  expect(asked.slice(2)).toEqual([{}]);
+  expect(app.current()).toMatchObject({ stage: 'signed_in', codeMissed: 'unseen' });
+  app.codeKept();
+  expect(app.current().codeMissed).toBeUndefined();
+  // Whoever has one already is told so, and there is nothing to say.
+  phone.answer = server;
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  expect(app.current().codeMissed).toBeFalsy();
+});
+
+test('509.5 · 用恢复码设新口令，答复丢了：再点一次就用新口令登录，并拿到新的恢复码', async () => {
+  for (const first of [lost, () => new Response('{"code":'), busy]) {
+    vi.resetModules();
+    const app = await start();
+    const asked: [string, any][] = [];
+    phone.answer = first;
+    await expect(app.recover('xiaoyu', 'OLD-CODE', 'secret-two', '手机')).rejects.toThrow();
+    phone.answer = (path, body) => {
+      asked.push([path, body]);
+      if (path === '/recover') return no('wrong_password');
+      return path === '/recovery-code' ? given() : server(path, body);
+    };
+    expect(await app.recover('xiaoyu', 'OLD-CODE', 'secret-two', '手机')).toBeUndefined();
+    expect(asked.map(([path]) => path)).toEqual(['/recover', '/login', '/recovery-code']);
+    expect(asked[1]![1]).toMatchObject({ user: 'xiaoyu', password: 'secret-two' });
+    // The account has one that nobody has seen. Only with the password there is another.
+    expect(asked[2]![1]).toEqual({ password: 'secret-two' });
+    expect(app.current()).toMatchObject({ stage: 'signed_in', recoveryCode: 'AAAA-BBBB' });
+    expect([...phone.kept.values()].join()).not.toMatch(/OLD-CODE|secret-two|AAAA-BBBB/);
+  }
+});
+
+test('509.5 · 答复丢了以后直接去登录，或者新的恢复码一直没有答复：写明用过的那个可能已经失效，不替人换掉', async () => {
+  const app = await start();
+  const lose = async () => {
+    phone.answer = lost;
+    await expect(app.recover('xiaoyu', 'OLD-CODE', 'secret-two', '手机')).rejects.toMatchObject({ code: 'offline' });
+  };
+  await lose();
+  phone.answer = server;
+  // Nobody else hears of it.
+  await app.signIn('laowang', 'secret-one', '手机');
+  expect(app.current().codeMissed).toBeUndefined();
+  await app.signOut();
+  const asked = codes([() => no('changed', 409), lost, lost]);
+  await app.signIn('xiaoyu', 'secret-two', '手机');
+  expect(asked).toEqual([{}]);
+  expect(app.current()).toMatchObject({ stage: 'signed_in', codeMissed: 'used' });
+  // Said once.
+  phone.answer = server;
+  await app.signOut();
+  await app.signIn('xiaoyu', 'secret-two', '手机');
+  expect(app.current().codeMissed).toBeUndefined();
+  await app.signOut();
+  await lose();
+  phone.answer = (path, body) => {
+    if (path === '/recovery-code') return lost();
+    return path === '/recover' ? no('wrong_password') : server(path, body);
+  };
+  await app.recover('xiaoyu', 'OLD-CODE', 'secret-two', '手机');
+  expect(app.current()).toMatchObject({ stage: 'signed_in', recoveryCode: undefined, codeMissed: 'used' });
+});
+
+test('509.5 · 恢复码真的不对：没丢过答复就不试登录，丢过的每点一次最多试一次，登不上时还是说恢复码不对', async () => {
+  const app = await start();
+  const asked: string[] = [];
+  const refuse = (login: () => Response) => {
+    phone.answer = path => {
+      asked.push(path);
+      return path === '/recover' ? no('wrong_password') : login();
+    };
+  };
+  refuse(given);
+  await expect(app.recover('xiaoyu', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'wrong_password' });
+  phone.answer = lost;
+  await expect(app.recover('xiaoyu', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'offline' });
+  refuse(() => no('wrong_password'));
+  // Another name had no try that got lost.
+  await expect(app.recover('laowang', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'wrong_password' });
+  expect(asked).toEqual(['/recover', '/recover']);
+  await expect(app.recover('xiaoyu', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'wrong_password' });
+  expect(asked.slice(2)).toEqual(['/recover', '/login']);
+  await expect(app.recover('xiaoyu', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'wrong_password' });
+  expect(asked.slice(4)).toEqual(['/recover', '/login']);
+  // A login that fails for another reason says that one.
+  refuse(() => no('too_many', 429));
+  await expect(app.recover('xiaoyu', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'too_many' });
+  expect(app.current().stage).toBe('signed_out');
+});
+
 const vouched = { token: 'signed.by.apple', nonce: 'n'.repeat(64), at: 1 };
 const no = (error: string, status = 403) => Response.json({ error, retry: false }, { status });
 const state = (change = {}) =>

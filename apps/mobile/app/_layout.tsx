@@ -18,8 +18,8 @@ import {
 } from '../src/app.ts';
 import { access, fill, own, protection } from '../src/text.ts';
 import { Boundary, Broken } from '../src/boundary.tsx';
-import { CodeCard } from '../src/recovery.tsx';
-import { Button, Card, Page, useColors, Words } from '../src/ui.tsx';
+import { CodeCard, CodeMissed } from '../src/recovery.tsx';
+import { Button, Page, Standing, useColors, Words } from '../src/ui.tsx';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -108,13 +108,12 @@ export default function Layout() {
         </Stack.Protected>
       </Stack>
       {rest && stage === 'signed_in' && (
-        <View style={{ position: 'absolute', left: 16, right: 16, bottom: 110 }} accessibilityLiveRegion="polite">
-          <Card>
-            <Words>{fill(protection.rest.text, { hours: rest })}</Words>
-            <Button kind="plain" label={protection.rest.dismiss} onPress={rested} />
-          </Card>
-        </View>
+        <Standing>
+          <Words>{fill(protection.rest.text, { hours: rest })}</Words>
+          <Button kind="plain" label={protection.rest.dismiss} onPress={rested} />
+        </Standing>
       )}
+      <CodeMissed />
     </View>
   );
 }
