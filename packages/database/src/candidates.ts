@@ -74,7 +74,7 @@ async function upcomingEvents(tx: Transaction, at: Date, zone: string) {
   const today = localDate(at, zone);
   return (
     await tx.execute<Upcoming>(sql`select id,proposal->>'title' as title,proposal->>'date' as date from memory_items
-      where kind='event' and state='confirmed' and proposal->>'date'>=${today} order by proposal->>'date',created_at`)
+      where kind='event' and state='confirmed' and proposal->>'date'>=${today} order by proposal->>'date',source_no,id`)
   ).rows;
 }
 
@@ -456,7 +456,7 @@ export async function eventContext(
   const rows = (
     await tx.execute<Plan>(sql`select m.id,m.proposal->>'title' as title,m.proposal->>'date' as date,m.state,m.source_no
       from memory_items m where m.kind='event' and m.state in ('confirmed','ended','superseded') and m.proposal is not null
-      order by m.proposal->>'date',m.created_at`)
+      order by m.proposal->>'date',m.source_no,m.id`)
   ).rows;
   const coming = rows.filter(r => r.state === 'confirmed' && r.date >= today);
   const named = rows.filter(r => overlaps(r.title, input));

@@ -24,7 +24,7 @@ async function comingPlans(tx: Transaction, a: Account, at: Date): Promise<Plan[
   return (
     await tx.execute<Plan>(sql`select id,proposal->>'title' as title,proposal->>'date' as date,source_no from memory_items
       where kind='event' and state='confirmed' and proposal->>'date'>=${localDate(at, a.timezone)}
-      order by proposal->>'date',created_at`)
+      order by proposal->>'date',source_no,id`)
   ).rows;
 }
 const currentPeople = async (tx: Transaction) => (await confirmedPeople(tx)).filter(person => !person.ended);
