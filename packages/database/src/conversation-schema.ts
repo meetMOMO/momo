@@ -164,7 +164,12 @@ export const sessions = pgTable(
     // Opened with a temporary password: it may set a new password and nothing else (MOMO-US-502).
     restricted: boolean().notNull().default(false)
   },
-  t => [isolation(), check('valid_client', sql`${t.client} in ('web','ios','android','device')`)]
+  t => [
+    isolation(),
+    check('valid_client', sql`${t.client} in ('web','ios','android','device')`),
+    // What has expired comes first (MOMO-US-412).
+    index('login_expiry').on(t.expires)
+  ]
 ).enableRLS();
 
 export const conversations = pgTable(
@@ -717,7 +722,12 @@ export const exportsTable = pgTable(
     body: jsonb(),
     revoked: instant('revoked_at')
   },
-  () => [isolation()]
+  t => [
+    isolation(),
+    index('export_expiry')
+      .on(t.expires)
+      .where(sql`${t.revoked} is null`)
+  ]
 ).enableRLS();
 
 export const greetings = pgTable(

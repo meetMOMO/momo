@@ -609,13 +609,19 @@ test('506.1 · 取数不用读整张表，到期清理用索引找到期的消�
           name: string;
           n: number;
         }>(sql`select name,pg_stat_get_xact_numscans(name::regclass)::integer as n
-          from unnest(array['turns','outbox','call_attempts','turn_kept']) name`)
+          from unnest(array['turns','outbox','call_attempts','turn_kept','export_expiry','login_expiry']) name`)
       ).rows.map(row => row.n);
     const start = await scans();
     await tx.execute(sql`select queue_health(),screening_health(900),intent_health(900),latency_health(900)`);
     assert.deepEqual(await scans(), start);
     await tx.execute(sql`select maintain_retention()`);
-    assert.ok((await scans())[3]! > start[3]!);
+    const cleaned = await scans();
+    assert.ok(cleaned[3]! > start[3]!);
+    // Whether anything expired is left (MOMO-US-412) is one look at the start of each index.
+    await tx.execute(sql`select admin.overdue()`);
+    const looked = await scans();
+    assert.deepEqual(looked.slice(0, 3), cleaned.slice(0, 3));
+    assert.ok([3, 4, 5].every(index => looked[index]! > cleaned[index]!));
   });
 });
 

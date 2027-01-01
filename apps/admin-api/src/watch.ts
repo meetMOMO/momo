@@ -14,6 +14,7 @@ import {
   due,
   faultText,
   follow,
+  knownItems,
   numberReadings,
   type Fault,
   type Numbers,
@@ -113,7 +114,7 @@ export function watcher({ db, key, send, origin, programs, evidence, timeoutMs =
       up &&
       (await inTime(signal =>
         db.transaction(async tx => {
-          const rows = (await call<FaultRow[]>(tx, 'alert_state', key)).map(read);
+          const rows = (await call<FaultRow[]>(tx, 'alert_state', key, knownItems)).map(read);
           // Too late: this console has gone on without the database.
           signal.throwIfAborted();
           if (kept) from = rows;

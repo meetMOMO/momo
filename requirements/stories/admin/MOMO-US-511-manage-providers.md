@@ -5,7 +5,7 @@ status: In Progress
 priority: High
 epic: MOMO-EPIC-013
 created: 2026-12-26
-updated: 2026-12-31
+updated: 2027-01-01
 tags: [admin, model, speech, privacy]
 dependsOn: [MOMO-US-406, MOMO-US-408, MOMO-US-411, MOMO-US-414, MOMO-US-501, MOMO-US-507]
 signoff: [1, 2, 3, 4, 5, 6, 7, 8]
@@ -42,6 +42,7 @@ signoff: [1, 2, 3, 4, 5, 6, 7, 8]
 
 - **密钥用公钥加密。** 后台只有公钥，聊天服务有私钥，由 `./momo.sh secrets` 生成。「试一句」由聊天服务去调，后台只写一条请求、读结果。
 - **计算国家按型号登记，不按供应商。** 百炼北京的新型号[可能在内地以外算](../../plans/2026-12-26-regional-providers.md#现在就要处理的两件事)，同一个地址下的旧型号不会。
+- **换掉 `MOMO_PROVIDER_KEY`，在用的密钥就都解不开了**，这些区域停止回复、朗读和识别，要逐家重新填、试一句、启用，[步骤写在这里](../../../docs/rotate-credentials.md#换-momo_provider_key)。从 `MOMO_PROVIDER_HOSTS` 里去掉在用的域名也一样。2027-01-01 以前这时后台仍写「已启用」，也没有通知，现在[值班群会收到](../server/MOMO-US-412-fault-alerts.md#设计要点)，状态页也写明。重新填好以后，用户不用再同意一次朗读。
 - 规则都写在数据库的函数里，页面只负责解释为什么不行。直接调接口也绕不过去。
 - `.env` 里的供应商不导入。后台没选过的步骤继续用它，见 [414](../server/MOMO-US-414-region-stack.md)。
 - 单价仍在 `MOMO_ADMIN_PRICES` 里，加了新型号要在那里补，不然[费用页 507](MOMO-US-507-usage-reports.md) 只显示用量。

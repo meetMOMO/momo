@@ -1,6 +1,7 @@
 import {
   finishProviderCheck,
   providerConfig,
+  providerRevision,
   regionOf,
   takeProviderCheck,
   type Database,
@@ -11,6 +12,7 @@ import {
 import {
   managedProblem,
   mount,
+  serviceOf,
   tryOut,
   Unsent,
   type Adapter,
@@ -23,6 +25,7 @@ import {
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { unlock } from '@meetmomo/momo-probe/secret';
 import type { Engine } from './engine.js';
+import { noteUnusable } from './steps.js';
 
 // Who does what for an account, by the region it belongs to (MOMO-US-414, 511). One server and one database serve all
 // regions. What differs is who writes the replies, reads them aloud and listens, and which number people in danger get.
@@ -32,6 +35,8 @@ import type { Engine } from './engine.js';
 const nobody = () => Promise.reject(new Unsent());
 const closedProvider: Provider = { screen: nobody, generate: nobody, review: nobody, escalate: nobody };
 export const speechTimeoutMs = 30_000;
+// What the fault notices call these steps (MOMO-US-412).
+const watched = { reply: 'generation', speech: 'speech', hearing: 'transcription' } as const;
 
 type Region = ProviderConfig['regions'][number];
 type Usable = { id: string; settings: ProviderSettings; mounted: Mounted };
@@ -103,6 +108,11 @@ export function places(db: Database, base: Engine, { secret, hosts, home }: Plac
             .get(`${region.code}/${step}`)
             ?.flatMap(id => usable.get(id) ?? [])
             .filter(found => allowed(found, region));
+        // Still turned on in the console. One that somebody stopped is not in this list.
+        const unusable = config.providers
+          .filter(({ id, step }) => routes.get(`${region.code}/${step}`)?.includes(id))
+          .filter(({ id }) => !usable.has(id) || !allowed(usable.get(id)!, region))
+          .map(found => [watched[found.step as ManagedStep], serviceOf(managed(found))] as const);
         const reply = chosen('reply');
         const speech = chosen('speech')?.flatMap(({ mounted }) => mounted.speech ?? []);
         const hearing = chosen('hearing');
@@ -116,6 +126,7 @@ export function places(db: Database, base: Engine, { secret, hosts, home }: Plac
           {
             provider: provider ?? closedProvider,
             closed: !provider,
+            unusable,
             receivers,
             externalSpeech: readers.length ? (readers as [ExternalSpeech, ...ExternalSpeech[]]) : undefined,
             channels: { ...base.channels, speech: !!readers.length },
@@ -175,6 +186,15 @@ export function places(db: Database, base: Engine, { secret, hosts, home }: Plac
     async of(user: string) {
       const { revision, region } = await regionOf(db, user);
       return at(await current(revision), region);
+    },
+    // Nobody may be there to notice, and whoever changed the settings file has to know (MOMO-US-412).
+    async watch() {
+      try {
+        const { regions } = await current(await providerRevision(db));
+        for (const place of regions.values()) noteUnusable({ ...base, ...place });
+      } catch (error) {
+        logger.warn('providers_not_watched', { error: errorCode(error) });
+      }
     },
     // What each region runs with, for the checks before anyone signs up there.
     async all() {

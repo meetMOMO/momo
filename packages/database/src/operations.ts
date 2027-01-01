@@ -115,25 +115,59 @@ export async function latencyHealth(db: Database, windowSeconds = latencyLimits.
 export function latencyAlerts(stats: LatencyHealth, limits = latencyLimits) {
   return stats.count >= limits.minimum && stats.p95Ms > limits.p95Ms ? ['turn_latency'] : [];
 }
-// The steps of a chat that nothing above counts (MOMO-US-412): how often in a row each failed, per service. The API writes
-// it down after every call. `indeterminate`: the service broke down halfway. `error`: it refused, as with a wrong key.
+// The steps of a chat that nothing above counts (MOMO-US-412): how often in a row each failed, per region and service. The
+// API writes it down after every call. `indeterminate`: the service broke down halfway. `error`: it refused, as with a
+// wrong key.
 export const watchedSteps = ['generation', 'review', 'speech', 'transcription'] as const;
 export type WatchedStep = (typeof watchedSteps)[number];
 export type StepFault = 'unreachable' | 'timeout' | 'indeterminate' | 'error';
 export type StepHealth = {
   step: WatchedStep;
   service: string;
+  // Empty when the version before this wrote it.
+  region: string;
+  // Nothing was sent: the key does not open or the address is not allowed any more.
+  closed: boolean;
   failures: number;
   fault: StepFault | null;
   since: string | null;
   at: string;
 };
 export const stepLimits = { windowSeconds: 900 };
-export const noteStep = (db: Database, step: WatchedStep, service: string, fault?: StepFault) =>
-  db.execute(sql`select note_step(${step},${service},${fault ?? null})`);
-// Failing now, and not only once. A failure from hours ago that nobody tried again says nothing about now.
+// `used`: every service that does this step in this region now. Whatever else is written down for it is over.
+export const noteStep = (
+  db: Database,
+  step: WatchedStep,
+  service: string,
+  fault?: StepFault,
+  region = 'unknown',
+  used = [service]
+) =>
+  db.execute(
+    sql`select note_step(${step},${service},${fault ?? null},${region},array[${sql.join(
+      used.map(name => sql`${name}`),
+      sql`,`
+    )}]::text[])`
+  );
+// Everything in use in this region that cannot be used. What is no longer in the list works again.
+export const noteClosed = (
+  db: Database,
+  region: string,
+  found: { step: WatchedStep; service: string; used: string[] }[]
+) => db.execute(sql`select note_closed(${region},${JSON.stringify(found)})`);
+// Failing now, and not only once. A failure from hours ago that nobody tried again says nothing about now. All regions use
+// the same model of our own, and a success in one of them clears the others. So there the failures of all count together.
 export const failingSteps = (steps: StepHealth[], now = Date.now(), windowSeconds = stepLimits.windowSeconds) =>
-  steps.filter(({ failures, at }) => failures >= brokenChecks && now - Date.parse(at) <= windowSeconds * 1000);
+  steps.filter(row => {
+    if (!row.failures) return false;
+    const together =
+      row.service === 'own'
+        ? steps.filter(({ step, service, failures }) => step === row.step && service === 'own' && failures)
+        : [row];
+    const failures = together.reduce((sum, { failures }) => sum + failures, 0);
+    const last = Math.max(...together.map(({ at }) => Date.parse(at)));
+    return failures >= brokenChecks && now - last <= windowSeconds * 1000;
+  });
 export const stepAlerts = (steps: StepHealth[], now = Date.now()) => [
   ...new Set(failingSteps(steps, now).map(({ step }) => `step_${step}`))
 ];

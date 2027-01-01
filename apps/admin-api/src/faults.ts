@@ -51,20 +51,32 @@ const items: Record<string, Item> = {
   // a queue that was short in between.
   backlog: { name: '排队的任务', lastsMs: 15 * minute, calmMs: 0 },
   online: { name: '删除请求' },
+  retention: { name: '到期清理' },
   answers: { name: '投诉和申诉', at: 'answers' }
 };
+export const knownItems = Object.keys(items);
 const faultNames: Record<StepFault, string> = {
   unreachable: '连不上',
   timeout: '超时',
   indeterminate: '对方出故障，没有答完',
   error: '对方返回错误，先看密钥和余额'
 };
+const closedName = '密钥解不开，或者域名不再允许';
 
 // `fine` needs a sign of life. An item without a reading was not used lately: nobody knows, so nothing changes. `off`
 // means that nobody wants to know any more.
 export type Reading = { says: string; since?: number } | 'fine' | 'off';
 export type Readings = Map<string, Reading>;
-export type Numbers = { queue: QueueHealth; screening: ScreeningHealth; steps: StepHealth[]; answers: number };
+export type Numbers = {
+  queue: QueueHealth;
+  screening: ScreeningHealth;
+  steps: StepHealth[];
+  // How many there are, with the server's own.
+  regions: number;
+  // Something that expired over an hour ago is still there.
+  overdue: boolean;
+  answers: number;
+};
 
 export const away = (ok: boolean): Reading => (ok ? 'fine' : { says: '停了，或者没有就绪' });
 // `stuck`: it answers, but what the console asked for or wanted to keep did not go through in time.
@@ -78,13 +90,18 @@ export const databaseReading = (state: 'fine' | 'stuck' | 'away'): Reading =>
             : '连得上，但是太慢，或者读不出、存不进。先看磁盘是不是满了'
       };
 
-export function numberReadings({ queue, screening, steps, answers }: Numbers, now: number, limits = limitsFrom()) {
+export function numberReadings(
+  { queue, screening, steps, regions, overdue, answers }: Numbers,
+  now: number,
+  limits = limitsFrom()
+) {
   const found: Readings = new Map();
   const set = (item: string, bad: boolean, says: string) => found.set(item, bad ? { says } : 'fine');
   const active = alerts(queue);
   set('failed', active.includes('failed'), `有 ${queue.failed} 个，不会自己重试`);
   set('backlog', active.includes('backlog'), `有 ${queue.waiting} 个，一直没有减下来`);
   set('online', active.includes('online'), `有 ${queue.online} 条超过 24 小时还没有清完`);
+  set('retention', overdue, '有内容过期超过 1 小时还没有清掉，用 ./momo.sh logs worker 看原因');
   set('answers', answers > 0, `有 ${answers} 条离答复期限不到 1 天，或者已经过期`);
   const checks = screeningAlerts(screening, limits);
   for (const [item, says] of [
@@ -99,15 +116,19 @@ export function numberReadings({ queue, screening, steps, answers }: Numbers, no
     const own = steps.filter(row => row.step === step);
     const failing = failingSteps(own, now);
     if (failing.length) {
-      const kinds = [...new Set(failing.map(({ fault }) => faultNames[fault!]))];
+      const kinds = [...new Set(failing.map(row => (row.closed ? closedName : faultNames[row.fault!])))];
       const since = Math.min(...failing.map(row => Date.parse(row.since!)));
-      found.set(`step_${step}`, { says: `连续失败（${kinds.join('；')}）`, since });
+      const places = [...new Set(failing.flatMap(({ region }) => region || []))].sort();
+      const where = places.map(code => (code === 'unknown' ? '服务器自己的' : code)).join('、');
+      const says = `连续失败（${kinds.join('；')}）${regions > 1 && where ? `，区域：${where}` : ''}`;
+      found.set(`step_${step}`, { says, since });
       continue;
     }
-    // The last call of all went well. One that failed a while ago is no news either way, and neither is another service that
-    // works: some people have to use the one that broke.
+    // The last call of all went well. One that failed a while ago is no news either way, and neither is another service or
+    // region that works: some people have to use the one that broke. Nobody at all is there once it was stopped on purpose.
     const [last] = own.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    if (last && !last.failures && !failingSteps(own, now, forgottenSeconds).length) found.set(`step_${step}`, 'fine');
+    if (!last) found.set(`step_${step}`, 'off');
+    else if (!last.failures && !failingSteps(own, now, forgottenSeconds).length) found.set(`step_${step}`, 'fine');
   }
   return found;
 }
@@ -146,6 +167,9 @@ export type Fault = {
   item: string;
   says: string;
   since: number;
+  // When the failures that `says` names began. That is later if another region or service broke first. The database does
+  // not keep it.
+  began?: number;
   cleared: number | null;
   // How long it was gone in between, before anyone was told.
   calm: number;
@@ -169,6 +193,7 @@ export function follow(faults: Fault[], readings: Readings, now: number): Fault[
         item,
         says: reading.says,
         since: known?.since ?? Math.min(reading.since ?? now, now),
+        began: reading.since,
         cleared: null,
         calm: (known?.calm ?? 0) + (known?.cleared ? now - known.cleared : 0),
         told: known?.told ?? null,
@@ -208,7 +233,8 @@ export function faultText(faults: Fault[], origin?: string) {
   const over = faults.filter(fault => fault.cleared !== null);
   const open = faults.filter(fault => fault.cleared === null);
   const part = (title: string, lines: string[]) => (lines.length ? [title, ...lines] : []);
-  const line = (fault: Fault) => `- ${nameOf(fault.item)}：${fault.says}。从 ${from(fault)} 开始`;
+  const line = ({ item, says, since, began = since }: Fault) =>
+    `- ${nameOf(item)}：${says}。从 ${time.format(began)} 开始${began - since < minute ? '' : `，这一项最早从 ${time.format(since)} 开始`}`;
   const places = new Set(open.map(({ item }) => items[item]?.at ?? 'status'));
   const page = (place: Place, path: string) => (origin && places.has(place) ? [`后台：${origin}/admin/${path}`] : []);
   return [

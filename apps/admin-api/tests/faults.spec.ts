@@ -49,11 +49,15 @@ const quiet: Numbers = {
     failing: 0
   },
   steps: [],
+  regions: 1,
+  overdue: false,
   answers: 0
 };
 const step = (failures: number, more: Partial<StepHealth> = {}): StepHealth => ({
   step: 'generation',
   service: 'aliyun',
+  region: 'CN',
+  closed: false,
   failures,
   fault: failures ? 'timeout' : null,
   since: failures ? new Date(at(-2)).toISOString() : null,
@@ -183,6 +187,90 @@ describe('412 · 从数字看出故障', () => {
     expect(later(21, speech('aliyun', 1, 5), speech('minimax', 0, 20))).toBe('fine');
     expect(later(1500, speech('aliyun', 3, 5), speech('minimax', 0, 1499))).toBe('fine');
     expect(later(1500, speech('aliyun', 3, 5), speech('minimax', 0, 1))).toBeUndefined();
+  });
+  it('412.4、414 · 有几个区域时写明是哪几个，一个区域好着不算别的区域恢复；只有一个区域时不写', () => {
+    const steps = [
+      step(5, { region: 'SG', fault: 'error' }),
+      step(4, { region: 'CN' }),
+      step(0, { region: 'JP', at: new Date(at(1)).toISOString() })
+    ];
+    expect(found({ steps, regions: 3 }).get('step_generation')).toMatchObject({
+      says: '连续失败（对方返回错误，先看密钥和余额；超时），区域：CN、SG'
+    });
+    expect(found({ steps: steps.slice(1), regions: 3 }).get('step_generation')).toMatchObject({
+      says: '连续失败（超时），区域：CN'
+    });
+    expect(found({ steps: steps.slice(1) }).get('step_generation')).toMatchObject({ says: '连续失败（超时）' });
+    // The region of the server was never set, or the version before this wrote the row.
+    for (const [region, says] of [
+      ['unknown', '连续失败（超时），区域：服务器自己的'],
+      ['', '连续失败（超时）']
+    ])
+      expect(found({ steps: [step(3, { region })], regions: 2 }).get('step_generation')).toMatchObject({ says });
+    // Twenty minutes later the region that works is no news about the others.
+    const now = new Date(at(20)).toISOString();
+    const later = [...steps.slice(0, 2), step(0, { region: 'JP', at: now })];
+    expect(found({ steps: later, regions: 3 }, at(20)).has('step_generation')).toBe(false);
+    // The database keeps 200 characters of it.
+    const faults = ['unreachable', 'timeout', 'indeterminate', 'error'] as const;
+    const many = Array.from({ length: 26 }, (_, i) =>
+      step(3, { region: `A${String.fromCharCode(65 + i)}`, fault: faults[i % 4], closed: i === 4 })
+    );
+    const { says } = found({ steps: many, regions: 26 }).get('step_generation') as { says: string };
+    expect(says.length).toBeLessThanOrEqual(200);
+  });
+  it('412.2、414 · 一个区域坏了没人再试，后来另一个也坏了：写明这个区域自己从什么时候开始，恢复要等都好了', () => {
+    // Nobody in SG tries again after minute 4 until minute 420. CN breaks at minute 300 for ten minutes.
+    const row = (region: string, failures: number, since: number, last: number, fault: StepHealth['fault']) =>
+      step(failures, {
+        region,
+        fault: failures ? fault : null,
+        since: failures ? new Date(at(since)).toISOString() : null,
+        at: new Date(at(last)).toISOString()
+      });
+    const { sent } = run(430, minute => {
+      const sg = minute < 420 ? row('SG', 5, 0, Math.min(minute, 4), 'error') : row('SG', 0, 0, minute, null);
+      const broken = minute >= 300 && minute < 310;
+      return found({ steps: [sg, row('CN', broken ? 4 : 0, 300, minute, 'timeout')], regions: 2 }, at(minute));
+    });
+    expect(sent.map(({ text }) => text.split('\n').slice(0, 2))).toEqual([
+      ['Momo 故障通知', '- 生成回复：连续失败（对方返回错误，先看密钥和余额），区域：SG。从 2026/12/31 10:00:00 开始'],
+      [
+        'Momo 故障提醒，还没有恢复',
+        '- 生成回复：连续失败（超时），区域：CN。从 2026/12/31 15:00:00 开始，这一项最早从 2026/12/31 10:00:00 开始'
+      ],
+      ['Momo 恢复通知', '- 生成回复：恢复了，持续了 7 小时。从 2026/12/31 10:00:00 开始']
+    ]);
+  });
+  it('412.4 · 我们自己的模型各个区域的失败加在一起算，别家的各算各的', () => {
+    const own = (region: string, failures: number, minute = 0) =>
+      step(failures, { region, service: 'own', at: new Date(at(minute)).toISOString() });
+    const says = '连续失败（超时），区域：CN、JP';
+    expect(found({ steps: [own('CN', 1), own('JP', 1)], regions: 2 }).has('step_generation')).toBe(false);
+    expect(found({ steps: [own('CN', 2), own('JP', 1)], regions: 2 }).get('step_generation')).toMatchObject({ says });
+    // The last of them counts, whichever region it was in.
+    expect(found({ steps: [own('CN', 2), own('JP', 1, 20)], regions: 2 }, at(20)).get('step_generation')).toMatchObject(
+      { says }
+    );
+    for (const other of [step(1, { region: 'JP' }), own('JP', 0), step(1, { step: 'review', service: 'own' })])
+      expect(found({ steps: [own('CN', 2), other], regions: 2 }).has('step_generation')).toBe(false);
+  });
+  it('412.4 · 根本没有发出去的写明是密钥或者域名', () => {
+    const steps = [step(3, { fault: 'error', closed: true })];
+    expect(found({ steps }).get('step_generation')).toMatchObject({
+      says: '连续失败（密钥解不开，或者域名不再允许）'
+    });
+  });
+  it('412.4、511 · 有意停用的环节没有记录了，已经通知过的故障就不再提', () => {
+    const open = follow([], found({ steps: [step(3)] }), start);
+    expect(open).toHaveLength(1);
+    expect(follow(answered(open, due(open, found({}), at(4)), true, at(4)), found({}), at(5))).toEqual([]);
+  });
+  it('412 · 过期的内容没有清掉，写明去哪里看原因；清掉了就好', () => {
+    expect(found({}).get('retention')).toBe('fine');
+    const text = faultText(follow([], found({ overdue: true }), start), origin);
+    expect(text).toContain('到期清理：有内容过期超过 1 小时还没有清掉，用 ./momo.sh logs worker 看原因');
+    expect(text).toContain('/admin/status');
   });
   it('412.4 · 人少的时候输入检查次次超时也算，不用凑够 20 次；偶尔超时不算', () => {
     const checks = (total: number, timeout: number, failing: number) =>

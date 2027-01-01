@@ -72,6 +72,7 @@ export const alertNames: Record<string, string> = {
   unknown: '有外部调用不知道结果，可能已经扣费',
   escalations: '有危机个案等人处理',
   backlog: '任务在堆积',
+  retention: '有过期的内容没有清掉',
   screen_timeouts: '输入检查经常超时',
   screen_errors: '输入检查连不上、密钥失效，或内容被对方拦截',
   step_generation: '生成回复连续失败',

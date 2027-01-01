@@ -34,7 +34,8 @@ import {
   type NotePlan,
   type Purpose,
   type Transaction,
-  type Outcome
+  type Outcome,
+  type WatchedStep
 } from '@meetmomo/momo-database';
 import {
   Blocked,
@@ -130,7 +131,7 @@ import { defaultAgent, localPersona, type AgentRow } from './agent.js';
 import { defaultCompanionFavoriteColor } from '@meetmomo/momo-core';
 import type { Prompt, StoredAgent } from '@meetmomo/momo-core';
 import { engineOf } from './places.js';
-import { noteCall } from './steps.js';
+import { noteCall, noteUnusable } from './steps.js';
 import { watchClaim } from './watchdog.js';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
@@ -198,6 +199,9 @@ export interface Engine {
   places?: { of: (user: string) => Promise<Partial<Engine> | undefined> };
   // Nobody may write replies for this region now.
   closed?: boolean;
+  // In use in this region, but the key does not open or the address is not allowed any more: the step and the service
+  // (MOMO-US-412). One that somebody stopped is not in here.
+  unusable?: readonly (readonly [WatchedStep, string])[];
   // Who accepted messages may still be answered by, after the region changed to somebody else (MOMO-US-512).
   receivers?: ReadonlyMap<string, Provider>;
   // What Momo can do besides talking (MOMO-US-701), and the music that one of these abilities plays.
@@ -691,6 +695,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   };
   if (engine.closed || t.external_target !== (engine.provider.external?.target ?? null)) {
     await checked(engine, t, halted);
+    if (engine.closed) noteUnusable(engine);
     return { kind: 'safe', text: messages[current][engine.hosted ? 'unavailable' : 'changed'] };
   }
   const personal = engine.provider.localModel || engine.provider.external;

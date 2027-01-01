@@ -9,6 +9,7 @@ import {
   managedProblem,
   mount,
   readHosts,
+  serviceOf,
   tryOut,
   Unsent,
   type Adapter,
@@ -44,6 +45,26 @@ afterEach(() => {
   restore();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test('412.4 · 用不了的那家和真的调用时用同一个名字，地址坏了也有名字', () => {
+  const at = (baseUrl: string): Managed => ({ ...reply, baseUrl });
+  const hearing: Managed = { ...reply, step: 'hearing' };
+  const reader: Managed = {
+    ...speech,
+    adapter: 'bailian',
+    baseUrl: 'https://dashscope.aliyuncs.com',
+    model: 'qwen3-tts-flash'
+  };
+  for (const found of [
+    at('https://dashscope.aliyuncs.com/compatible-mode/v1'),
+    reply,
+    at('https://service.example/v1')
+  ])
+    expect(serviceOf(found)).toBe(mount(found, 'key-1').reply!.external!.service);
+  for (const found of [speech, reader]) expect(serviceOf(found)).toBe(mount(found, 'key-1').speech!.service);
+  expect(serviceOf(hearing)).toBe(mount(hearing, 'key-1').hearing!.service);
+  expect(serviceOf(at('not an address'))).toBe('external');
 });
 
 test.each([
