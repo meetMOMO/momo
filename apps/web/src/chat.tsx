@@ -1616,7 +1616,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
               expired={expired}
               restricted={restricted}
             />
-            <Filing filing={filing} />
+            {/* Around the chat in the pet's window there is only the desktop, and the site's first page has them. */}
+            {!pet && <Filing filing={filing} />}
           </>
         ) : (
           <div className="chat-frame" data-guide={guide ? 'open' : undefined}>

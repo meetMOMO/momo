@@ -156,7 +156,7 @@ for (const width of [320, 1440])
     };
     await open();
     await expect(filing).toHaveCount(0);
-    await expect(page.getByText('备案')).toHaveCount(0);
+    await expect(page.getByText(/ICP备|公网安备/)).toHaveCount(0);
 
     // Only one of the two numbers is there as long as the other is not.
     state.filing = { icp: '京ICP备00000000号-1' };

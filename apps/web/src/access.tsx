@@ -8,8 +8,8 @@ import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
 
-// Who can read along (MOMO-US-503), and the filing numbers of this server. Asked again now and then, because staff can be shut out or let in while a page is
-// open. Until the server has answered, and on a developer's machine, the fixed line stands.
+// Who can read along (MOMO-US-503), and the filing numbers of this server. Asked again now and then, because staff can be
+// shut out or let in while a page is open. Until the server has answered, and on a developer's machine, the fixed line stands.
 const askEvery = 5 * 60_000;
 export function useNotice(language: UiLanguage) {
   const [staff, setStaff] = useState<boolean>();
