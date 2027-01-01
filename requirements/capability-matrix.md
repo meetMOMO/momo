@@ -319,7 +319,7 @@
 | [MOMO-US-308 AC#5](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 说话之前一句都没有。7 天内不超过两句。连续两句没点「回复」，开关关掉，设置里写明原因，重新打开要用户自己来 | ⚠️（须签字） |
 | [MOMO-US-308 AC#6](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 问句不再出现。忘记时，用到它的回答也一起清。改期和结束不影响已经回复过的。数据库、日志和变化通知里没有问句 | ⚠️（须签字） |
 | [MOMO-US-308 AC#7](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 最多一句。关掉以后看不到没回复的。别人的编号不起作用，也看不到内容 | ⚠️（须签字） |
-| [MOMO-US-308 AC#8](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | Momo 知道说的是面试，也记得用户怎么答的，不编细节。会话里留着问句，刷新后还在。没点「回复」的新话题不提面试 | ⚠️ |
+| [MOMO-US-308 AC#8](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | Momo 知道说的是面试，也记得用户怎么答的，不编细节。会话里留着问句，刷新后还在。没点「回复」的新话题不提面试 | ✅ |
 | [MOMO-US-308 AC#9](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 不抢焦点，不动草稿，空下来才出现。两个按钮各停一件和全部，3 天没理自动收起 | ✅ |
 
 ## MOMO-EPIC-005
