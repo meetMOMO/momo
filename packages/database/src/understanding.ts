@@ -10,6 +10,7 @@ import {
   isParentTitle,
   mayTellDay,
   mentionedPeople,
+  mentions,
   overlaps,
   recalledPerReply,
   personLabelAllowed,
@@ -17,6 +18,7 @@ import {
   relationCues,
   relationEn,
   relationZh,
+  simplified,
   traitReady,
   traitUncertain,
   validateExtraction,
@@ -601,7 +603,7 @@ export async function peopleContext(
 ) {
   const none = { lines: [] as string[], used: [] as string[], sources: [] as number[] };
   if (!a.memory) return none;
-  const asksHistory = historyCue.test(input);
+  const asksHistory = historyCue.test(simplified(input));
   const people = (await confirmedPeople(tx)).filter(p => !p.ended || asksHistory);
   if (!people.length) return none;
   const { single, ambiguous } = mentionedPeople(input, people);
@@ -688,14 +690,14 @@ export async function usedItems(tx: Transaction, a: { events: boolean }, keys: r
         tells: ({ input, reply }, at) =>
           (!!date &&
             (givesDay(input, date) || mayTellDay(reply, Math.abs(Date.parse(date) - at.getTime()) < 4 * 86400000))) ||
-          (!!relation && !!relationCues[relation]?.test(reply)) ||
-          (!!color && [color.replace(/(?<=.)色$/, ''), englishPreference(color)].some(shade => reply.includes(shade)))
+          (!!relation && !!relationCues[relation]?.test(simplified(reply))) ||
+          (!!color && [color.replace(/(?<=.)色$/, ''), englishPreference(color)].some(shade => mentions(reply, shade)))
       }
     ])
   );
 }
 const says = (names: readonly string[], text: string) =>
-  names.some(name => text.includes(name) || overlaps(name, text));
+  names.some(name => mentions(text, name) || overlaps(name, text));
 export const namesItem = ({ names }: UsedItem, { input, reply }: Pair) => says(names, `${input}\n${reply}`);
 // A reply that only follows from what was said before about such a thing. The plain key lets a deletion of the thing find
 // it. `person:<id>@` sets it apart from a reply that used the thing or names it. The revision is there when the message
@@ -759,8 +761,8 @@ export async function toldOf(tx: Transaction, rows: readonly (Pair & { source_no
         else if (source || (before && named && mayTellDay(text, true))) told.outdated = true;
       } else if (state === 'confirmed') {
         // The page keeps the old name as another way to say who it is. 我姐 is right whatever her name turns out to be.
-        const called = names.some(label => text.includes(label) && relationCues[relation!]?.test(label));
-        if (source && (name ? text.includes(name) || called : named)) {
+        const called = names.some(label => mentions(text, label) && relationCues[relation!]?.test(simplified(label)));
+        if (source && (name ? mentions(text, name) || called : named)) {
           told.right.add(`person:${id}`);
           told.tells.push(`person:${id}`);
         } else if (source) told.outdated = true;
@@ -825,7 +827,8 @@ export function traitLines(rows: readonly TraitRow[], at: Date, language: 'zh-CN
     habits: fresh.length
       ? {
           lateSleeper: fresh.some(
-            ({ proposal }) => proposal.category === 'routine' && /^(?:夜猫子|晚睡|night owl\b)/i.test(proposal.value)
+            ({ proposal }) =>
+              proposal.category === 'routine' && /^(?:夜猫子|晚睡|night owl\b)/i.test(simplified(proposal.value))
           )
         }
       : undefined,

@@ -14,6 +14,7 @@ import {
   recalledPerReply,
   reflectionRules,
   relativeDay,
+  simplified,
   valid,
   type CandidateKind,
   type Days,
@@ -305,7 +306,7 @@ export async function decide(
     if (
       title.length < 2 ||
       title.length > 24 ||
-      excluded.test(title) ||
+      excluded.test(simplified(title)) ||
       !valid(date) ||
       date < localDate(at, a.timezone)
     )
@@ -481,9 +482,10 @@ export async function eventContext(
       sources: used.map(r => r.source_no)
     };
   }
-  const asksHistory = historyCue.test(input);
+  const text = simplified(input);
+  const asksHistory = historyCue.test(text);
   // “以前” selects the time, not the topic. A question about a former city or color needs no past plans.
-  if (!named.length && !(asksHistory ? pastPlanCue : progressCue).test(input)) {
+  if (!named.length && !(asksHistory ? pastPlanCue : progressCue).test(text)) {
     // “明天好紧张” does not say about what. The only plan of that day may be it, and two are not guessed between.
     const day = a.room ? undefined : dayAhead(input, at, a.timezone);
     const [plan, ...others] = coming.filter(r => r.date === day);
@@ -503,8 +505,8 @@ export async function eventContext(
     const past = asksHistory || r!.date < today || r!.state !== 'confirmed';
     // A direct progress question has a known date, but no confirmed progress. Keep the
     // answer separate from instructions. Mixed requests and ambiguous names stay conversational.
-    const subject = input.trim().match(/^(.{2,24}?)(?:的)?(?:准备得?|进展)(?:怎么样|如何)了?[？?。]*$/)?.[1];
-    const direct = !past && subject && r!.title.includes(subject);
+    const subject = text.trim().match(/^(.{2,24}?)(?:的)?(?:准备得?|进展)(?:怎么样|如何)了?[？?。]*$/)?.[1];
+    const direct = !past && subject && simplified(r!.title).includes(subject);
     return {
       ...none,
       answer: direct

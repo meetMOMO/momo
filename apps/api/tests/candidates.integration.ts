@@ -168,6 +168,22 @@ test('106.3 · 改期替换原安排，明确结束和自然到期后只在问�
   assert.equal((await memory()).find(c => c.proposal?.title === '参加读书会').expired, true);
 });
 
+test('106.3 · 用繁体字说的安排，标题照原来的字留下，换一种写法也接得上，问以前办过的也认得出来', async t => {
+  const { a, send, work, memory, act, prompts } = await setup(t);
+  await work((await send('下週六要辦攝影展')).job);
+  const [plan] = await memory();
+  assert.equal(plan.proposal.title, '辦攝影展');
+  await act(plan, 'confirm');
+  for (const text of ['攝影展的場地終於定了', '摄影展的场地终于定了']) {
+    await send(text, await a.create());
+    assert.match(prompts.at(-1).context.join(''), /近期安排：.*辦攝影展/, text);
+  }
+  const confirmed = (await memory()).find(c => c.state === 'confirmed');
+  assert.equal((await act(confirmed, 'end')).status, 200);
+  await send('我以前辦過什麼攝影展', await a.create());
+  assert.match(prompts.at(-1).context.join(''), /之前确认过的安排：.*辦攝影展/);
+});
+
 test('106.4, 107.5 · 假设、转述、敏感、危机和改写边界的内容不产生候选', async t => {
   const { a, send, work, memory } = await setup(t);
   for (const input of [

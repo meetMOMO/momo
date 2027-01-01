@@ -87,6 +87,7 @@ import {
   minorNotice,
   nowLine,
   gapMarks,
+  mentions,
   noteLine,
   openingLine,
   amendReply,
@@ -676,7 +677,7 @@ async function localHistory(
       continue;
     // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
     if (source_no <= lastCityCorrection && used_keys.includes('city')) continue;
-    if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
+    if (retracted.some(value => mentions(`${input}\n${reply}`, value))) continue;
     // What was said about a plan until the user withdrew it would carry it along. The words that find a plan in use tell
     // what that was. Brought up again later, it is a new matter (MOMO-US-016).
     if (
@@ -688,7 +689,7 @@ async function localHistory(
       continue;
     // “放首歌” and its written answer are no example of how to talk (MOMO-US-701).
     if (await skills?.about(input, t.user_id)) continue;
-    if (wrongUntil.some(w => source_no <= w.source && (input.includes(w.value) || reply.includes(w.value)))) continue;
+    if (wrongUntil.some(w => source_no <= w.source && mentions(`${input}\n${reply}`, w.value))) continue;
     remaining -= input.length + reply.length;
     if (remaining < 0) break;
     history.push({ input, reply });

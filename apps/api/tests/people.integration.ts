@@ -617,3 +617,22 @@ test('说法指南 · 直接介绍同事、宠物和家人，无抽取模型也�
   assert.equal(changes[0].subject_id, pending[1].id);
   assert.equal(changes[0].proposal.action, 'end');
 });
+
+test('110 · 用繁体字介绍的人，名字照原来的字留下，换一种写法也认得是同一个人', async t => {
+  const { a, worker, clock, send, candidates, confirmAll } = await understandingSetup(t);
+  const introduce = async (text: string) => {
+    const job = await takeJob(worker, 3000, (await send(text)).job);
+    assert.ok(job);
+    assert.equal(await processJob(worker, job, clock, async () => '', localExtractor), true);
+  };
+  await introduce('我同事劉洋今天請我喝奶茶');
+  await introduce('我男朋友叫陳傑');
+  assert.deepEqual((await candidates()).map(c => c.proposal.name).sort(), ['劉洋', '陳傑'].sort());
+  await confirmAll();
+  for (const text of ['劉洋週末要來找我', '刘洋周末要来找我'])
+    assert.match((await send(text, await a.create())).prompt.context.join(''), /劉洋.*同事/, text);
+  await introduce('我和陈杰分手了');
+  const change = (await candidates()).find(c => c.state === 'proposed');
+  assert.equal(change.proposal.action, 'end');
+  assert.equal((await candidates()).find(c => c.id === change.subject_id).proposal.name, '陳傑');
+});

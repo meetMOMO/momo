@@ -1,3 +1,4 @@
+import { simplified } from '@meetmomo/momo-core';
 import type { DeviceControl } from './xiaozhi.js';
 
 // The only things a voice may change on the device itself: its volume and its screen's brightness (MOMO-US-625). Fixed
@@ -64,8 +65,7 @@ const others =
 
 // The whole sentence has to be the order. “声音大一点我会害怕” is something to talk about.
 export function order(input: string): Order | undefined {
-  const text = input
-    .normalize('NFKC')
+  const text = simplified(input.normalize('NFKC'))
     .trim()
     .toLowerCase()
     .replace(/[。．.!！?？~～]+$/u, '')
