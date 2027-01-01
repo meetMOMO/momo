@@ -105,11 +105,12 @@ const { default: Password } = await import('../app/settings/password.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { default: Settings } = await import('../app/settings/index.tsx');
 const { default: Momo } = await import('../app/settings/momo.tsx');
+const { default: DevicesPage, Link, Login } = await import('../app/settings/devices.tsx');
 const { default: VoicePage } = await import('../app/settings/voice.tsx');
 const { Choices } = await import('../src/choices.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
-const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
-const { agent: agentText, failed, ui } = await import('../src/text.ts');
+const { Button, Field, Problem, Toggle, Words } = await import('../src/ui.tsx');
+const { agent: agentText, devices: devicesText, failed, ui } = await import('../src/text.ts');
 const { FlatList, Pressable } = await import('react-native');
 const { appCopy } = await import('../src/copy.ts');
 
@@ -616,6 +617,59 @@ test('611.8 · 声音没换成：说明原因，原来的还是原来的', async
   await settled();
   expect(texts()).toContain(own.failures.offline);
   expect(rows().map(({ accessibilityState }) => accessibilityState.checked)).toEqual([true, false]);
+});
+
+test('613.6 · 设备与登录：每一种没做成都说自己的原因，已经停掉的再停算做成，列表都重新读', async () => {
+  const { errors } = devicesText;
+  const login = { id: 'login-1', client: 'device', name: '客厅', current: false, last_used: new Date().toISOString() };
+  const device = { id: 'login-1', recall: false, remember: false, outdated: true };
+  const state = { devices: [device], memory: true, address: 'wss://momo.test/xiaozhi', receiver: 'https://asr.test' };
+  let refusal = '';
+  let reads = 0;
+  phone.call = async (method, path) => {
+    if (method === 'GET') return ((reads += 1), path === '/sessions' ? [login] : state);
+    throw new Failure(refusal, false);
+  };
+  page = show(DevicesPage);
+  await settled();
+  const row = () => show(() => Login(page.all(Login)[0]!.props));
+  const press = (shown: typeof page, label: string) =>
+    shown
+      .all(Button)
+      .find(({ props }) => props.label === label)!
+      .props.onPress();
+  const refused = async (code: string, ask: () => void) => {
+    const before = reads;
+    refusal = code;
+    ask();
+    await settled();
+    expect(reads).toBe(before + 2);
+    return texts().filter(said => Object.values(errors).includes(said));
+  };
+  const recall = () => row().all(Toggle)[0]!.props.onChange(true);
+  expect(await refused('changed', recall)).toEqual([errors.memory]);
+  expect(await refused('not_found', recall)).toEqual([errors.unavailable]);
+  expect(await refused('changed', () => press(row(), devicesText.agree))).toEqual([errors.receiver]);
+  const rename = () => {
+    const open = row();
+    press(open, devicesText.rename);
+    press(open, devicesText.save);
+  };
+  expect(await refused('not_found', rename)).toEqual([errors.unavailable]);
+  const stop = () => {
+    const open = row();
+    press(open, devicesText.unlink);
+    press(open, devicesText.confirmUnlink);
+  };
+  expect(await refused('not_found', stop)).toEqual([]);
+  expect(await refused('offline', stop)).toEqual([errors.unavailable]);
+  const link = () =>
+    show(() => Link(page.all(Link)[0]!.props))
+      .all(Button)[0]!
+      .props.onPress();
+  expect(await refused('not_found', link)).toEqual([errors.code]);
+  expect(await refused('changed', link)).toEqual([errors.receiver]);
+  expect(await refused('too_many', link)).toEqual([errors.limited]);
 });
 
 test('503 · App 里的说明旧了，同意不了时说明要更新 App，不让人来回转', async () => {
