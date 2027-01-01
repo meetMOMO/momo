@@ -1,7 +1,7 @@
 import { monitor, type Database } from '@meetmomo/momo-database';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import { expect, test, vi } from 'vitest';
-import { poll, upkeep } from '../dist/index.js';
+import { poll } from '../dist/index.js';
 
 test('checks readiness before resuming and stops polling on shutdown', async () => {
   vi.useFakeTimers();
@@ -53,7 +53,7 @@ async function watched(run: (at: (seconds: number) => void, stop: AbortControlle
 
 test('101.2 · 清理和检查队列的查询一直失败时，任务照常处理，日志写明原因', async () => {
   const execute = vi.fn(timedOut);
-  const inspect = upkeep(monitor({ execute } as unknown as Database));
+  const inspect = monitor({ execute } as unknown as Database);
   let jobs = 0;
   const logged = await watched((at, stop) => {
     const next = async () => {
@@ -65,9 +65,10 @@ test('101.2 · 清理和检查队列的查询一直失败时，任务照常处�
     return poll(async () => {}, next, stop.signal);
   });
   expect(jobs).toBe(40);
-  // Each try may take two seconds, so it is not made before every job.
-  expect(execute).toHaveBeenCalledTimes(2);
-  expect(logged).toEqual(Array(2).fill(['upkeep_failed', 'Error:57014']));
+  // Each try may take two seconds, so it is not made before every job: all five at once, and after 30 seconds the four
+  // that are due more than once a minute.
+  expect(execute).toHaveBeenCalledTimes(9);
+  expect(logged).toEqual(Array(9).fill(['monitor_failed', 'Error:57014']));
 });
 
 test('101.2 · 取任务一直失败时，日志马上写明原因，之后每分钟一次', async () => {

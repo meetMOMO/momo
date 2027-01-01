@@ -34,21 +34,6 @@ export async function poll(ready: () => Promise<void>, next: () => Promise<boole
   }
 }
 
-// Clearing old data and measuring the queue come before the jobs, and must not keep them waiting. A query at its time
-// limit takes seconds, so after a failure the jobs go first for a while.
-export function upkeep(inspect: () => Promise<void>, pauseMs = 30_000) {
-  let next = 0;
-  return async () => {
-    if (Date.now() < next) return;
-    try {
-      await inspect();
-    } catch (error) {
-      next = Date.now() + pauseMs;
-      logger.warn('upkeep_failed', { error: reason(error) });
-    }
-  };
-}
-
 if (import.meta.main) {
   let hosted = false;
   const extraction = orExit(() => {
@@ -85,7 +70,7 @@ if (import.meta.main) {
           yieldToChat: extraction.model === extraction.chatModel
         }
       : undefined;
-  const inspectQueue = upkeep(monitor(db));
+  const inspectQueue = monitor(db);
   const controller = new AbortController();
   const server = serve({
     fetch: health(ready).fetch,
