@@ -304,9 +304,12 @@ export default function Memory() {
             <PersonCard
               key={`${person.id}/${person.revision}`}
               person={person}
+              // Somebody added by hand has no messages (source 0). Who was noted keeps theirs, so only the other way round.
               others={people.filter(
-                ({ id, proposal }) =>
-                  id !== person.id && (proposal.relation === 'pet') === (person.proposal.relation === 'pet')
+                ({ id, proposal, source_no }) =>
+                  id !== person.id &&
+                  (proposal.relation === 'pet') === (person.proposal.relation === 'pet') &&
+                  (!person.source_no || source_no)
               )}
               busy={busy}
               act={act}

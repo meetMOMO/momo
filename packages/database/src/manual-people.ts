@@ -3,6 +3,7 @@ import { personLabelAllowed, personProfileAllowed } from '@meetmomo/momo-core';
 import type { PersonEdit, PersonRecord, RelationType } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
 import { iso } from './time.js';
+import { dropWaiting } from './understanding.js';
 
 type ManualRow = {
   id: string;
@@ -75,6 +76,53 @@ function withAlias(row: ManualRow, alias: string) {
   return { ...row, aliases: [...row.aliases, alias] };
 }
 
+// Into another one added by hand, or into one Momo noted. Never the other way round: the page offers only these, because
+// what was noted keeps its sources and a person added by hand has none.
+async function merge(
+  tx: Transaction,
+  user: string,
+  person: ManualRow,
+  { into, intoRevision }: Extract<PersonEdit, { action: 'merge' }>
+) {
+  if (into === person.id) return;
+  const [byHand] = (
+    await tx.execute<{ id: string; state: string; proposal: PersonRecord; revision: number }>(
+      sql`select id,state,revision,jsonb_strip_nulls(jsonb_build_object('name',name,'relation',relation,'aliases',aliases,'profile',profile)) as proposal
+        from manual_people where user_id=${user} and id=${into} for update`
+    )
+  ).rows;
+  const target =
+    byHand ??
+    (
+      await tx.execute<{ id: string; state: string; proposal: PersonRecord; revision: number }>(
+        sql`select id,state,proposal,revision from memory_items where user_id=${user} and id=${into} and kind='person' and subject_id is null and state in ('confirmed','ended') and proposal is not null for update`
+      )
+    ).rows[0];
+  if (!target || target.revision !== intoRevision) return;
+  const aliases = [...target.proposal.aliases];
+  for (const alias of [person.name, ...person.aliases])
+    if (alias && alias !== target.proposal.name && !aliases.includes(alias)) aliases.push(alias);
+  const profile = target.proposal.profile ?? person.profile ?? undefined;
+  const proposal: PersonRecord = { ...target.proposal, aliases, ...(profile ? { profile } : {}) };
+  if (byHand)
+    await tx.execute(
+      sql`update manual_people set aliases=${sql.param(aliases)},profile=${profile ? JSON.stringify(profile) : null},revision=revision+1,updated_at=clock_timestamp() where user_id=${user} and id=${into}`
+    );
+  else {
+    // What waits for an answer says how this one was before.
+    await dropWaiting(tx, [into]);
+    await tx.execute(
+      sql`update memory_items set proposal=${JSON.stringify(proposal)}::jsonb,revision=revision+1 where user_id=${user} and id=${into}`
+    );
+  }
+  // A reply that used the merged one goes when the other one is forgotten (MOMO-US-103).
+  await tx.execute(
+    sql`update turns set used_keys=array_replace(used_keys,${`person:${person.id}`},${`person:${into}`}) where user_id=${user} and ${`person:${person.id}`}=any(used_keys)`
+  );
+  await tx.execute(sql`delete from manual_people where user_id=${user} and id=${person.id}`);
+  return { id: into, state: target.state, proposal, revision: target.revision + 1 };
+}
+
 export async function editManualPerson(
   tx: Transaction,
   account: { user_id: string; memory: boolean },
@@ -103,51 +151,9 @@ export async function editManualPerson(
     const color = edit.profile.favoriteColor?.trim();
     if (color && !personProfileAllowed(color)) return;
     next = { ...person, profile: color ? { favoriteColor: color } : null };
-  } else {
-    if (edit.into === id) return;
-    const [manualTarget] = (
-      await tx.execute<ManualRow>(sql`select id,name,relation,aliases,profile,state,revision,created_at,updated_at
-        from manual_people where user_id=${account.user_id} and id=${edit.into} for update`)
-    ).rows;
-    if (manualTarget && manualTarget.revision === edit.intoRevision) {
-      const aliases = [...manualTarget.aliases];
-      for (const alias of [person.name, ...person.aliases])
-        if (alias && alias !== manualTarget.name && !aliases.includes(alias)) aliases.push(alias);
-      const profile = manualTarget.profile ?? person.profile;
-      await tx.execute(
-        sql`update manual_people set aliases=${aliases},profile=${profile ? JSON.stringify(profile) : null},revision=revision+1,updated_at=clock_timestamp() where user_id=${account.user_id} and id=${manualTarget.id}`
-      );
-      await tx.execute(sql`delete from manual_people where user_id=${account.user_id} and id=${id}`);
-      return {
-        id: manualTarget.id,
-        state: manualTarget.state,
-        proposal: record({ ...manualTarget, aliases, profile }),
-        revision: manualTarget.revision + 1
-      };
-    }
-    const [memoryTarget] = (
-      await tx.execute<{ id: string; state: string; proposal: PersonRecord; revision: number }>(
-        sql`select id,state,proposal,revision from memory_items where user_id=${account.user_id} and id=${edit.into} and kind='person' and subject_id is null and state in ('confirmed','ended') and proposal is not null for update`
-      )
-    ).rows;
-    if (!memoryTarget || memoryTarget.revision !== edit.intoRevision) return;
-    const target = memoryTarget.proposal;
-    const aliases = [...target.aliases];
-    for (const alias of [person.name, ...person.aliases])
-      if (alias && alias !== target.name && !aliases.includes(alias)) aliases.push(alias);
-    await tx.execute(
-      sql`update memory_items set proposal=${JSON.stringify({ ...target, aliases })}::jsonb,revision=revision+1 where user_id=${account.user_id} and id=${memoryTarget.id}`
-    );
-    await tx.execute(sql`delete from manual_people where user_id=${account.user_id} and id=${id}`);
-    return {
-      id: memoryTarget.id,
-      state: memoryTarget.state,
-      proposal: { ...target, aliases },
-      revision: memoryTarget.revision + 1
-    };
-  }
+  } else return merge(tx, account.user_id, person, edit);
   await tx.execute(
-    sql`update manual_people set name=${next.name},aliases=${next.aliases},profile=${next.profile ? JSON.stringify(next.profile) : null},revision=revision+1,updated_at=clock_timestamp() where user_id=${account.user_id} and id=${id}`
+    sql`update manual_people set name=${next.name},aliases=${sql.param(next.aliases)},profile=${next.profile ? JSON.stringify(next.profile) : null},revision=revision+1,updated_at=clock_timestamp() where user_id=${account.user_id} and id=${id}`
   );
   return { id, state: next.state, proposal: record(next), revision: next.revision + 1 };
 }

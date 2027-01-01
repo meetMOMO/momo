@@ -147,7 +147,9 @@ function PersonRow({
   const [alias, setAlias] = useState('');
   const [favoriteColor, setFavoriteColor] = useState(p.proposal.profile?.favoriteColor ?? '');
   const [into, setInto] = useState('');
-  const target = others.find(o => o.id === into);
+  // Somebody added by hand has no messages (source 0). Who was noted keeps theirs, so only the other way round.
+  const targets = others.filter(o => o.id !== p.id && (!p.source_no || o.source_no));
+  const target = targets.find(o => o.id === into);
   const label = (x: Person) =>
     `${x.proposal.name ?? x.proposal.aliases[0] ?? text.unnamed}（${text.relations[x.proposal.relation]}）`;
   return (
@@ -226,7 +228,7 @@ function PersonRow({
             </button>
           )}
         </div>
-        {others.length > 1 && (
+        {targets.length > 0 && (
           <div className="candidate-edit">
             <select
               className="ui-select"
@@ -235,13 +237,11 @@ function PersonRow({
               onChange={e => setInto(e.target.value)}
             >
               <option value="">{text.mergeInto}</option>
-              {others
-                .filter(o => o.id !== p.id)
-                .map(o => (
-                  <option key={o.id} value={o.id}>
-                    {label(o)}
-                  </option>
-                ))}
+              {targets.map(o => (
+                <option key={o.id} value={o.id}>
+                  {label(o)}
+                </option>
+              ))}
             </select>
             {target && (
               <button

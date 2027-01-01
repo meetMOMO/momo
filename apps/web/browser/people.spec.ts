@@ -104,7 +104,7 @@ const about = {
   traits: [{ id: night.id, state: 'confirmed', proposal: night.proposal, sources: night.sources }]
 };
 
-async function mock(page, conversations: string[] = []) {
+async function mock(page, conversations: string[] = [], more: object[] = []) {
   const state = { requests: [] as { method: string; path: string; body: any }[] };
   const memory = {
     enabled: true,
@@ -115,7 +115,7 @@ async function mock(page, conversations: string[] = []) {
     traits: false,
     timezone: 'Asia/Shanghai',
     facts: [],
-    candidates: [pendingAlias, pendingTrait, sister, colleague, classmate, cat, night],
+    candidates: [pendingAlias, pendingTrait, sister, colleague, classmate, cat, night, ...more],
     about
   };
   await page.route('**/api/chat/**', async route => {
@@ -235,6 +235,23 @@ test('110.7, 111.5 · 身边的人可改名、增删称呼、合并、结束和�
   await expect(aboutMe.getByText('来源消息 #9、#12')).toBeVisible();
   await aboutMe.locator('details[open]').getByRole('link', { name: '去修改' }).click();
   await expect(page).toHaveURL(/#memory-traits$/);
+});
+
+test('110.7 · 手动加的人可以并进 Momo 记下的人，反过来不列出来', async ({ page }) => {
+  // As the server lists somebody added by hand: no message and no conversation.
+  const proposal = { name: '小周', relation: 'friend', aliases: [] };
+  const added = { ...sister, id: 'person-9', source_no: 0, sources: [], conversation_id: '', revision: 0, proposal };
+  const state = await mock(page, [], [added]);
+  await page.goto('/chat');
+  const people = page.locator('#memory-people');
+  const choices = (id: string) => people.locator(`[data-person="${id}"]`).getByLabel('合并到…');
+  await expect(choices('person-9').locator('option')).toHaveText(['合并到…', /林悦/, /小王/, /小王/]);
+  await expect(choices('person-1').locator('option')).toHaveText(['合并到…', /小王/, /小王/]);
+  await choices('person-9').selectOption('person-1');
+  await people.locator('[data-person="person-9"]').getByRole('button', { name: '合并' }).click();
+  await expect
+    .poll(() => state.requests.find(r => r.body?.action === 'merge'))
+    .toMatchObject({ path: '/people/person-9', body: { into: 'person-1', intoRevision: 2 } });
 });
 
 test('014.1 · 从身边的人和生活习惯去看来源会话再回来，没发出的草稿还在', async ({ page }) => {

@@ -429,6 +429,54 @@ test('110.7 · 改名、增删别名、合并、结束和删除都带版本号�
   assert.equal((await people(b))[0].proposal.name, '林悦');
 });
 
+test('110.7 · 手动加的人也能改名、增删别名、改颜色、合并和结束，合并以后删得掉用过他的回复', async t => {
+  const { a, script, say, send, confirmAll, people, edit, act } = await understandingSetup(t);
+  const add = async (name: string, relation = 'friend') => {
+    assert.equal((await a.request('/people', 'POST', { name, relation })).status, 201);
+    return await named(name);
+  };
+  const named = async (name: string) => (await people()).find(p => p.proposal.name === name);
+  const change = async (name: string, body: object, status = 200) => {
+    const { id, revision } = await named(name);
+    assert.equal((await edit(id, { revision, ...body })).status, status, JSON.stringify(body));
+  };
+  script.set(sister, sisterClaim);
+  await say(sister);
+  await a.query(sql`update accounts set people=true where user_id=${a.user}`);
+  await confirmAll();
+  await add('小周');
+  await change('小周', { action: 'rename', name: '周航' });
+  for (const alias of ['阿航', '航哥']) await change('周航', { action: 'add_alias', alias });
+  assert.deepEqual((await named('周航')).proposal.aliases, ['阿航', '航哥']);
+  await change('周航', { action: 'remove_alias', alias: '航哥' });
+  await change('周航', { action: 'update_profile', profile: { favoriteColor: '绿色' } });
+  await change('周航', { action: 'add_alias', alias: '电话13800000000' }, 409);
+  const { proposal } = await named('周航');
+  assert.deepEqual([proposal.aliases, proposal.profile], [['阿航'], { favoriteColor: '绿色' }]);
+
+  // Two added by hand, and then that one into the one Momo noted.
+  const twice = await add('小航');
+  const talked = await send('阿航今天请我吃饭', await a.create());
+  assert.match(talked.prompt.context.join(), /周航/);
+  const kept = await named('周航');
+  await change('周航', { action: 'merge', into: twice.id, intoRevision: twice.revision });
+  const merged = await named('小航');
+  assert.deepEqual([merged.proposal.aliases, merged.proposal.profile], [['周航', '阿航'], { favoriteColor: '绿色' }]);
+  assert.equal(await named('周航'), undefined);
+  const noted = await named('林悦');
+  await change('小航', { action: 'merge', into: noted.id, intoRevision: noted.revision });
+  const last = await named('林悦');
+  assert.deepEqual(last.proposal.aliases, [...noted.proposal.aliases, '小航', '周航', '阿航']);
+  assert.deepEqual(last.proposal.profile, { favoriteColor: '绿色' });
+  assert.equal((await people()).length, 1);
+  // The reply that used him belongs to the one he is now.
+  const plan = await (await a.request('/deletions/preview', 'POST', { key: 'people', item: last.id })).json();
+  assert.ok(plan.turns.includes(talked.row.source_no), `${kept.id} is lost`);
+
+  await add('老陈', 'colleague');
+  assert.equal((await act(await named('老陈'), 'end')).status, 200);
+  assert.equal((await named('老陈')).state, 'ended');
+});
 test('110.8 · 后台整理在途时关开关、关记忆、删来源或全删，迟到结果都不写入', async t => {
   const { a, b, script, send, say, work, confirmAll, people, candidates, act, asked } = await understandingSetup(t);
   script.set(sister, sisterClaim);
