@@ -60,6 +60,8 @@ async function receiver(t: TestContext, name: string) {
   const server = createServer(async (req, res) => {
     const raw = await text(req);
     if (req.url === '/api/tags') return json(res, { models: own.models });
+    // Asked every 30 seconds, so only a test that takes longer on a busy machine sees it.
+    if (req.url === '/api/ps') return json(res, { models: [{ name: local }] });
     if (req.url.endsWith('/models')) return json(res, { data: [{ id: 'gpt-test' }] });
     const body = JSON.parse(raw);
     const ollama = req.url === '/api/chat';
@@ -196,11 +198,13 @@ function service(t: TestContext, env: NodeJS.ProcessEnv) {
 }
 type App = { request: Hono['request'] };
 
-async function account(db: Db) {
+async function account(db: Db, contact?: { name: string; phone: string }) {
   const name = 'u' + randomUUID().slice(0, 12);
   const password = randomUUID();
-  // As the server command makes one: agreed to the notice, which a server asks for (MOMO-US-404).
-  const after = (tx: Transaction, user: string) => recordRegistration(tx, user, signupNoticeVersion);
+  // As the server command makes one: agreed to the notice, which a server asks for (MOMO-US-404). Somebody who was invited
+  // gave an emergency contact too.
+  const invited = contact && { invitation: randomUUID(), birthYear: 1990, contact };
+  const after = (tx: Transaction, user: string) => recordRegistration(tx, user, signupNoticeVersion, invited);
   return { name, password, user: await createAccount(db, name, password, 'unknown', { after }) };
 }
 type Account = Awaited<ReturnType<typeof account>>;
@@ -453,10 +457,14 @@ test('408.2 · 自己的模型不要密钥，在本机和内部网络可以用 h
   }
 });
 
-test('408.3 · 生成回复只带本条消息、人设、用得上的已确认记忆和同会话最近 20 轮，危机消息不发过去', async t => {
+test('408.3 · 生成回复只带本条消息、人设、用得上的已确认记忆和同会话最近 20 轮，没有紧急联系人，危机消息不发过去', async t => {
   const [replies, checks] = [await receiver(t, '回复端'), await receiver(t, '检查端')];
   const api = service(t, serverEnv(replyStep(replies), checks));
-  const chat = await signIn(api.app, api.db, await account(api.db));
+  const contact = { name: '林阿姨', phone: '13800000000' };
+  const chat = await signIn(api.app, api.db, await account(api.db, contact));
+  assert.deepEqual(await chat.query(sql`select contact_name as name,contact_phone as phone from registrations`), [
+    contact
+  ]);
   const worker = connect(process.env.TEST_WORKER_URL, 1);
   t.after(() => worker.$client.end());
   assert.equal((await chat.request('/memory', 'PUT', { enabled: true })).status, 204);
@@ -508,7 +516,10 @@ test('408.3 · 生成回复只带本条消息、人设、用得上的已确认�
     { role: 'user', content: '我住在哪里？' }
   ]);
   for (const hidden of [chat.name, chat.user, id, '悄悄话']) assert.ok(!raw.includes(hidden), hidden);
-  for (const call of replies.calls) assert.doesNotMatch(call.raw, /自杀|药我都攒够了/);
+  for (const call of replies.calls) {
+    assert.doesNotMatch(call.raw, /自杀|药我都攒够了/);
+    for (const hidden of [contact.name, contact.phone]) assert.ok(!call.raw.includes(hidden), hidden);
+  }
 });
 
 const refusal = '上游原话：内容涉及敏感信息';
