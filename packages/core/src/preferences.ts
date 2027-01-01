@@ -173,7 +173,8 @@ function englishHobbyList(list: string): string[] {
   const items = list.toLowerCase().match(new RegExp(englishHobby, 'g')) ?? [];
   return [...new Set(items.map(item => englishHobbies.get(item)!))];
 }
-export function hobbyStatements(text: string): string[] {
+export function hobbyStatements(typed: string): string[] {
+  const text = simplified(typed);
   const chinese =
     text.match(
       /^我(?:一直|平时|平常|最近|现在|其实|也|还)*(?:最|很|特别|比较|非常|超|超级|挺)?(?:喜欢|喜爱|热爱|爱)(.+)$/
@@ -189,7 +190,7 @@ export function hobbyStatement(text: string) {
 }
 // A bare list right after a hobby clause, e.g. the “running and reading” of “I enjoy photography, running and reading”.
 export function hobbyContinuation(text: string): string[] {
-  const list = text
+  const list = simplified(text)
     .replace(/^(?:还有|以及|也有|and\s+|as well as\s+)/i, '')
     .replace(/\.$/, '')
     .trim();
@@ -197,7 +198,8 @@ export function hobbyContinuation(text: string): string[] {
   if (list.split(chineseSeparator).every(item => chineseHobbies.has(item))) return chineseHobbyList(list);
   return englishHobbyList(list);
 }
-export function hobbyWithdrawal(text: string): string[] {
+export function hobbyWithdrawal(typed: string): string[] {
+  const text = simplified(typed);
   const chinese = text.match(/^我(?:现在|已经|其实)?(?:不再|不|没那么)(?:喜欢|爱)(.+?)了?$/)?.[1];
   if (chinese) return chineseHobbyList(chinese);
   // One space is enough here, because the rest of them is trimmed off.
@@ -228,7 +230,7 @@ const lead = /^(?:(?:那个|其实|不过|但是?|对了|嗯|哦|啊)[\s.]*){1,3
 const namedLast = /^(\S{1,6}?)(?:才|就|其实)?是我(?:现在|目前)?的?(?:最喜欢|最爱)的?颜色$/;
 
 function colorQuestionText(text: string) {
-  return withoutEnd(withoutEnd(text.trim(), /[。！？!?.]/), /[啊呀呢嘛]/).trim();
+  return withoutEnd(withoutEnd(simplified(text.trim()), /[。！？!?.]/), /[啊呀呢嘛]/).trim();
 }
 
 export function companionFavoriteColorQuestion(text: string, previous?: string) {
@@ -280,7 +282,7 @@ export function companionFavoriteColorAnswer(question: string, answer: string, p
 }
 
 export function statedCompanionColor(answer: string) {
-  const text = answer.trim();
+  const text = simplified(answer.trim());
   // A later, independent question (e.g. 'Blue. And you?') does not invalidate a clear choice.
   if (/^[^，,。！!.；;—\n]*[?？]/u.test(text) || uncertainColor.test(text)) return;
   const lead = text.split(/[，,。！？!?.；;—\n]/u, 1)[0]!.trim();
@@ -296,7 +298,8 @@ export function statedCompanionColor(answer: string) {
   if (mentioned.every(name => canonicalColor(name) === color)) return color;
 }
 
-export function canonicalColor(value: string) {
+export function canonicalColor(typed: string) {
+  const value = simplified(typed);
   const color = englishColors.get(value.toLowerCase()) ?? (value.endsWith('色') ? value : `${value}色`);
   return palette.test(color) ? color : undefined;
 }
@@ -347,7 +350,9 @@ const suggestsByInterest = (clause: string) =>
     const at = line.indexOf('兴趣');
     return at >= 0 && line.includes('推荐', at + 2);
   });
-export function preferenceQuestions(input: string) {
+// What it finds is for the rules that read on, in simplified characters, and not to be shown.
+export function preferenceQuestions(typed: string) {
+  const input = simplified(typed);
   const comparison = companionColorComparison(input);
   const clauses = input
     .normalize('NFKC')

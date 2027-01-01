@@ -11,7 +11,7 @@ import {
   valid
 } from './events.js';
 import { proposals } from './facts.js';
-import { simplified, type ReplyLanguage } from './language.js';
+import { asWritten, simplified, type ReplyLanguage } from './language.js';
 import { noteProblem, noteRequest } from './notes.js';
 import { canonicalColor, colorMention, colorStatement, englishPreference } from './preferences.js';
 import { personLabelAllowed, relationCues, relationEn, relationZh } from './understanding.js';
@@ -38,8 +38,7 @@ export type Amendment =
 const most = 5;
 // “1 月 9 号” is one word, although a space before a Chinese character usually ends a clause. “哦不对，” is “不对，”.
 const plainText = (input: string) =>
-  input
-    .normalize('NFKC')
+  simplified(input.normalize('NFKC'))
     .trim()
     .replace(/^(?:(?:哦|噢|喔|啊|呀|呃|额|诶|欸|哎|唉|嗯|等等|等一下)[,\s]*)+(?=不对)/, '')
     .replace(/(?<=\d)\s+(?=[年月日号点岁楼层班次个排座室])|(?<=\d\s*[年月])\s+(?=\d)/g, '');
@@ -476,7 +475,8 @@ function dates(
 // Why a new value cannot be kept. Checked when it is offered, and once more before it is written.
 export function changeProblem({ field, before, after }: Pick<Change, 'field' | 'before' | 'after'>) {
   if (field === 'text') return noteProblem(after);
-  if (field === 'title' && (excluded.test(after) || (unsavedKind(after) && !unsavedKind(before)))) return 'sensitive';
+  if (field === 'title' && (excluded.test(simplified(after)) || (unsavedKind(after) && !unsavedKind(before))))
+    return 'sensitive';
   if (field === 'name' && unsavedKind(after)) return 'sensitive';
 }
 // Whether a message can correct something at all, before anything saved is read for it.
@@ -491,6 +491,36 @@ export function amendment(
   at: Date,
   zone: string | null
 ): Amendment | undefined {
+  const read = saved.map((item): Saved => {
+    if (item.kind === 'note') return { ...item, text: simplified(item.text) };
+    if (item.kind === 'event') return { ...item, title: simplified(item.title) };
+    return { ...item, name: item.name && simplified(item.name), aliases: item.aliases.map(simplified) };
+  });
+  const found = amended(input, read, at, zone);
+  if (!found) return;
+  // What is saved keeps its characters, and the new words come the way they were typed.
+  const typed = input.normalize('NFKC');
+  const written = <T extends { target: Change['target']; before: string; after?: string }>(change: T): T => {
+    const item = saved.find(({ kind, id }) => kind === change.target.kind && id === change.target.id)!;
+    const whole = item.kind === 'note' ? item.text : item.kind === 'event' ? item.title : (item.name ?? '');
+    const own = [whole, ...(item.kind === 'person' ? item.aliases : [])].find(
+      text => simplified(text) === change.before
+    );
+    const before = own ?? change.before;
+    if (change.after === undefined) return { ...change, before };
+    const after = change.after;
+    let [from, left] = [0, 0];
+    while (from < Math.min(before.length, after.length) && change.before[from] === after[from]) from++;
+    while (left < Math.min(before.length, after.length) - from && change.before.at(-1 - left) === after.at(-1 - left))
+      left++;
+    const said = asWritten(`${before}\n${typed}`, after.slice(from, after.length - left));
+    return { ...change, before, after: before.slice(0, from) + said + before.slice(before.length - left) };
+  };
+  if (found.kind === 'change') return { ...found, change: written(found.change) };
+  if (found.kind === 'which') return { ...found, changes: found.changes.map(written) };
+  return found.kind === 'sensitive' ? written(found) : { ...found, things: found.things.map(written) };
+}
+function amended(input: string, saved: readonly Saved[], at: Date, zone: string | null): Amendment | undefined {
   if (!mayAmend(input)) return;
   const text = plainText(input);
   const slipped = slip.test(text);
@@ -637,8 +667,7 @@ export function amendment(
 
 // The answer to “要改成……吗”, and nothing longer: a sentence about something else leaves the question open.
 export function amendAnswer(input: string): 'yes' | 'no' | undefined {
-  const text = input
-    .normalize('NFKC')
+  const text = simplified(input.normalize('NFKC'))
     .trim()
     .replace(/[,，。.!！~～\s]+/g, ' ')
     .trim();
@@ -670,9 +699,7 @@ export function amendAnswer(input: string): 'yes' | 'no' | undefined {
 const ownColor = /(?:喜欢|爱)的?颜色|\bmy fav(?:ou?rite)? colou?r\b/i;
 export function misstatement(input: string) {
   const typed = input.normalize('NFKC').trim();
-  const plain = simplified(typed);
-  // A name is kept in the characters it was given in.
-  const text = /[叫名姓]/.test(plain) ? typed : plain;
+  const text = simplified(typed);
   const about = ownColor.test(text);
   if (text.length > 200 || notMine.test(text) || (changed.test(text) && !about)) return;
   const denied: string[] = [];
@@ -705,7 +732,8 @@ export function misstatement(input: string) {
   // Whoever names the topic means the color, whatever is on record.
   const slipped = slip.test(text) || (about && denied.length > 0);
   const moved = changed.test(text) || (about && /不是[^,，。;；!！]{1,8}色了/.test(text));
-  return slipped || denied.length ? { text: stated, denied, slipped, about, moved } : undefined;
+  // A name is kept in the characters it was given in.
+  return slipped || denied.length ? { text: asWritten(typed, stated), denied, slipped, about, moved } : undefined;
 }
 // “说错了，是蓝色” and “不是紫色，是蓝色” do not say what is blue. Right after their favorite color came up it is that one, and
 // this is the message with that in it. Besides the colors nothing may be left that says something, or a thing is meant.
@@ -755,7 +783,8 @@ const ownSlip =
   /(?:说|讲|打|写)(?:错|反)|口误|手滑|嘴瓢|\b(?:i (?:misspoke|mistyped|mea?nt)|typo|my (?:mistake|bad)|mea?nt to)\b/i;
 // Whether the bare correction can only be about the favorite color: the user has just given it, or asked for it, and no
 // thing and nobody else came up in between. In doubt it is not, and the model answers.
-export function spokeOfColor(said: string, { input, reply, gave }: ColorBefore, stored: string, at: Date) {
+export function spokeOfColor(typed: string, { input, reply, gave }: ColorBefore, stored: string, at: Date) {
+  const said = simplified(typed);
   const mark = (text: string) =>
     simplified(text.normalize('NFKC')).replace(colorMention, word => (canonicalColor(word) === stored ? '◆' : word));
   const before = simplified(input.normalize('NFKC'));
@@ -809,10 +838,11 @@ export function withSubject(input: string, stored: string) {
     : input;
 }
 // Whether it says that this saved value was wrong. “紫” and “purple” name the same color as “紫色”, and “photography” is 摄影.
+// What was denied is in simplified characters already.
 export const denies = ({ denied }: { denied: readonly string[] }, value: string) =>
   denied.some(
     wrong =>
-      wrong === value ||
+      wrong === simplified(value) ||
       wrong.toLowerCase() === englishPreference(value) ||
       (value.endsWith('色') && canonicalColor(wrong) === value)
   );
@@ -829,7 +859,10 @@ const asksForText = (text: string) =>
     const found = writing.exec(clause);
     return !!found && !ownWork.test(clause.slice(0, found.index));
   });
-export const worksOnWriting = (text: string) => editing.test(text) || asksForText(text);
+export function worksOnWriting(input: string) {
+  const text = simplified(input);
+  return editing.test(text) || asksForText(text);
+}
 // “翻译一下，我最喜欢的颜色其实是蓝色” gives a text, and says nothing about the user. “翻译作业终于写完了” and “我妈是翻译” ask for
 // nothing, and the color after them is the user's.
 function asksToEdit(clause: string) {

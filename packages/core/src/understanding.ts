@@ -362,7 +362,7 @@ const normalize = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').
 const sameWords = (a: string | null | undefined, b: string | null | undefined) =>
   !!a && !!b && simplified(a) === simplified(b);
 const parentTitle = /^(?:我的?(?:爸爸?|妈妈?|老爸|老妈|父亲|母亲)|爸爸|妈妈|老爸|老妈|父亲|母亲)/;
-const parentRelation = (title: string) => (/爸|父/.test(simplified(title)) ? 'father' : 'mother');
+const parentRelation = (title: string) => (/爸|父/.test(title) ? 'father' : 'mother');
 const parentOf = (text: string) => {
   const size = simplified(text).match(parentTitle)?.[0].length;
   return size ? text.slice(0, size) : undefined;

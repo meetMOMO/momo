@@ -81,6 +81,8 @@ const same = '乾(?=[隆坤])|(?<=[名原巨專专顯显])著|著(?=名[的演�
 const traditional = new RegExp(`(${same})|(${another})|[${[...simple.keys()].join('')}]`, 'gu');
 export const simplified = (text: string) =>
   text.replace(traditional, (char: string, as?: string, word?: string) => as ?? (word ? inWords : simple).get(char)!);
+// Something on record may be written the other way in a message: 苏州 and 蘇州.
+export const mentions = (text: string, words: string) => simplified(text).includes(simplified(words));
 // Takes `pattern` out of a text as it reads in simplified characters, and leaves the rest the way it was written.
 export function replaceRead(text: string, pattern: RegExp, as: (found: string) => string) {
   let kept = '';

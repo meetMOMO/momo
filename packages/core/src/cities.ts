@@ -1,4 +1,4 @@
-import { simplified, withoutEnd } from './language.js';
+import { withoutEnd } from './language.js';
 
 // Cities by name. A home is saved without asking and ends the one on record, so only what stands here counts as one:
 // “北京比较冷” is Beijing and a remark, and “出租屋” is no city. A town or a district that is missing is not saved.
@@ -142,12 +142,12 @@ const notItself = new RegExp(
     '^是|^比(?!较)|其实|^(?:就|才能|会|要|得|能|可以|应该|也许|大概|肯定|一定|吧)|[吗么]$|吧$|怎么|什么|[好行是]不[好行是]|多好|才怪|假的|骗|玩笑|梦'
   ].join('|')
 );
+// What these read is in simplified characters already.
 // The city that a phrase begins with, and what follows it. “吉林市” is no city behind the name of its province.
 export function cityAt(phrase: string) {
-  const text = simplified(phrase);
-  const before = region.exec(text)?.[0] ?? '';
-  const inside = text.slice(before.length);
-  const found = (before && (leading(inside) ?? leading(inside, '市'))) || leading(text);
+  const before = region.exec(phrase)?.[0] ?? '';
+  const inside = phrase.slice(before.length);
+  const found = (before && (leading(inside) ?? leading(inside, '市'))) || leading(phrase);
   // “浦东新区” is still a part of 上海, and “新北区” is not the city 新北.
   return found && { ...found, rest: found.rest.replace(found.name === found.city ? /^市(?!区)/ : /^新?区/, '') };
 }
@@ -172,7 +172,7 @@ export function cityNamed(phrase: string, alone = false) {
 const awayEnglish =
   /^(?:abroad|overseas|another (?:city|country)|(?:the )?(?:us|usa|united states|states|uk|united kingdom|netherlands|philippines|countryside)|canada|mexico|brazil|england|scotland|wales|ireland|france|germany|italy|spain|portugal|switzerland|austria|sweden|norway|denmark|finland|poland|greece|turkey|japan|south korea|korea|thailand|vietnam|malaysia|indonesia|india|china|taiwan|australia|new zealand|egypt|south africa|california|texas|florida|new jersey|illinois|ohio|georgia|michigan|virginia|arizona|colorado|oregon|utah|nevada|hawaii|alaska|minnesota|wisconsin|pennsylvania|massachusetts|maryland|tennessee|(?:north|south) carolina|connecticut|new england|ontario|british columbia|quebec|alberta|queensland)(?= |$)/;
 export const isAway = (phrase: string) => {
-  const text = withoutEnd(simplified(phrase), /[了啦呀啊哦噢喔咯\s~!.]/);
+  const text = withoutEnd(phrase, /[了啦呀啊哦噢喔咯\s~!.]/);
   const abroad = awayEnglish.exec(text.toLowerCase())?.[0];
   return away.test(text) || (!!abroad && afterCity.test(text.slice(abroad.length)));
 };
@@ -184,7 +184,7 @@ const notPlace =
   /^(?:mac|linux|windows|android|iphone|ios|slack|notion|spotify|teams|marketing|sales|hr|finance|plan|\w+days?)\b/i;
 // In English a capital is no proof: “I moved to Google”. `english` says that the user came from a city.
 export function namesUnlisted(phrase: string, english = false) {
-  const text = withoutEnd(simplified(phrase), /[了啦呀啊哦噢喔咯\s~!.]/);
+  const text = withoutEnd(phrase, /[了啦呀啊哦噢喔咯\s~!.]/);
   if (/^\p{Script=Han}{2,4}$/u.test(text)) return !leading(text) && !noPlaceName.test(text);
   const name = english && /^[A-Z][A-Za-z.'’-]{1,15}(?: [A-Z][A-Za-z.'’-]{1,15}){0,2}/.exec(text)?.[0];
   return !!name && afterCity.test(text.slice(name.length)) && !spoken.has(plain(name)) && !notPlace.test(name);

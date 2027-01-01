@@ -1,4 +1,4 @@
-import { simplified } from './language.js';
+import { asWritten, simplified } from './language.js';
 
 // What the user says their name is. A name is saved without asking and ends the old one, so what could be either a name
 // or something else is left out: they can always say “我的名字是…”.
@@ -191,9 +191,11 @@ function declaredEnglish(input: string): string | undefined {
 }
 
 // Only an explicit introduction can set the name. A question mark is optional in chat.
-export function declaredName(input: string, afterOthers = false) {
+export function declaredName(typed: string, afterOthers = false) {
+  // The rules know simplified characters. The name stays as it was written.
+  const input = simplified(typed);
   const short = input.match(nickname)?.[1];
-  if (short) return short;
+  if (short) return asWritten(typed, short);
   const english = declaredEnglish(input);
   if (english) return english;
   // “我叫王磊～”, “我叫王磊，你呢” without the pause. “俺叫” and “我個名叫” are 我叫.
@@ -223,24 +225,22 @@ export function declaredName(input: string, afterOthers = false) {
   // “我现在叫老王了” is a change of name. “我叫外卖了” says that something was done.
   if (/现在|改|以后/.test(lead)) name = name.replace(/[了啦]$/, '');
   if (!name || name.length > 24 || /^[了字声法]|[了·]$/.test(name)) return;
-  // The rules know simplified characters. The name stays as it was written.
-  const read = simplified(name);
   if (
     /秘密|保密|[起取改写念读]的$|什么|怎么|怎样|哪(?!吒)|为啥|啥|谁|几岁|多少|是不是|对不对|记得|知道|名字|称呼|姓名|或|还是|很高兴|认识[你大]|^(?:你|他|她|它|我|不(?!凡)|没|别|让|请|要(?!强)|来(?![喜顺弟娣福])|去(?!病)|陪|帮|给|起床|起来|吃饭|睡觉|回家|回去|过去|出去|出门|上班|加班|一声|一下)|(?:吗|嘛|呢|么|吧|啊|呀|对吗|对吧|好不好)$|^(?:what|who|how)\b/i.test(
-      read
+      name
     )
   )
     return;
   // “我全名三个字” and “我大名鼎鼎” say no name.
-  if (/[全大本真]名$/.test(lead) && !fullName.test(read)) return;
+  if (/[全大本真]名$/.test(lead) && !fullName.test(name)) return;
   if (calls) {
     // “称呼我为夜雨” is never about something to do.
-    if (/称呼我/.test(lead)) return read.length > 4 && !called.test(read) ? undefined : name;
-    if (knownChore.test(read) || (chore.test(read) && !(allowed && givenEnd.test(read)))) return;
-    if (read.length > (allowed ? 4 : 3) && !called.test(read)) return;
+    if (/称呼我/.test(lead)) return name.length > 4 && !called.test(name) ? undefined : asWritten(typed, name);
+    if (knownChore.test(name) || (chore.test(name) && !(allowed && givenEnd.test(name)))) return;
+    if (name.length > (allowed ? 4 : 3) && !called.test(name)) return;
   }
   // “我的名字是” and “叫我” are followed by a name. After the others the rest of the sentence can come without a pause.
-  else if (!/^[^改换]*(?:名字|姓名|昵称)/.test(lead) && sentFor.test(read)) return;
-  if (/[改换]/.test(lead) && /^[中英日韩外][文语]$|^(?:拼音|繁体|简体|大写|小写)|名$/.test(read)) return;
-  return name;
+  else if (!/^[^改换]*(?:名字|姓名|昵称)/.test(lead) && sentFor.test(name)) return;
+  if (/[改换]/.test(lead) && /^[中英日韩外][文语]$|^(?:拼音|繁体|简体|大写|小写)|名$/.test(name)) return;
+  return asWritten(typed, name);
 }
