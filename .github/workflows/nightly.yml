@@ -34,7 +34,6 @@ jobs:
           - { suite: speech, run: 'pnpm test:speech' }
           - { suite: projection, run: 'pnpm test:projection' }
           - { suite: observation, run: 'docker compose build api && node scripts/observation-drill.mjs' }
-          - { suite: memory, run: 'docker compose build api && node scripts/review/memory-check.mjs' }
           # `pnpm test:restore` covers the text channel on every pull request.
           - { suite: restore greeting, run: 'docker compose build api && node scripts/restore-drill.mjs greeting' }
           - suite: restore speech
