@@ -274,7 +274,10 @@ test('502.4 · 重置口令的回音丢了，写明可能已经重置，账号�
   await expect(dialog.getByRole('alert')).toContainText('没有得到答复，可能已经重置了。');
   await expect(dialog.getByRole('alert')).toContainText('再重置一次会生成一个新的，前一个就不能用了。');
   await dialog.getByRole('button', { name: '取消' }).click();
-  await expect(page.getByRole('row').filter({ hasText: 'chen' })).toContainText('有一个临时口令还没有用');
+  // The one who sees this may not be the one who made it, and the person may have been told.
+  await expect(page.getByRole('row').filter({ hasText: 'chen' })).toContainText(
+    '有一个临时口令还没有用过。要是重置时没有显示出来，就再重置一次，前一个会作废'
+  );
   await page.getByRole('button', { name: '重置口令' }).click();
   await dialog.getByLabel('原因').fill('上一次没有看到');
   table[reset] = { status: 201, body: { password: 'sample-password' } };
@@ -1144,7 +1147,7 @@ test('412.9、506.1 · 状态页写明有几条消息在等回复、最久等了
   await expect(page.getByLabel('告警')).toContainText('有消息出错以后没能回复');
   await expect(page.getByLabel('告警')).toContainText('有危机个案过了 1 分钟还没有人认领');
   await expect(page.getByRole('definition').nth(4)).toHaveText('1');
-  await expect(page.getByRole('term').nth(4)).toHaveText('没有人认领的危机个案');
+  await expect(page.getByRole('term').nth(4)).toHaveText('过了 1 分钟还没有人认领的危机个案');
   await expect(page.getByRole('term').nth(1)).toHaveText('出错以后没能回复的消息（15 分钟）');
   await expect(page.getByRole('definition').nth(1)).toHaveText('2');
   table['GET /status'] = { body: status };

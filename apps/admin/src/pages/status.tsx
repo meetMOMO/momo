@@ -120,7 +120,7 @@ export function StatusPage({ me }: { me: Me }) {
               </dd>
               <dt>失败的任务</dt>
               <dd>{count(queue.failed)}</dd>
-              <dt>没有人认领的危机个案</dt>
+              <dt>过了 1 分钟还没有人认领的危机个案</dt>
               <dd>{count(queue.escalations)}</dd>
               <dt>结果不明的外部调用</dt>
               <dd>

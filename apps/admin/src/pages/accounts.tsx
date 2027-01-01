@@ -93,7 +93,9 @@ export function Accounts({ me }: { me: Me }) {
                       <Tag tone="good">正常</Tag>
                     )}
                     {!item.deleted && !item.agreed && <small>还没同意现在的说明</small>}
-                    {!item.deleted && item.temporary && <small>有一个临时口令还没有用。没看到就再重置一次</small>}
+                    {!item.deleted && item.temporary && (
+                      <small>有一个临时口令还没有用过。要是重置时没有显示出来，就再重置一次，前一个会作废</small>
+                    )}
                     {!item.deleted && item.apple && <small>用 Apple 登录，没有口令</small>}
                   </td>
                   <td>{item.deleted ? '—' : count(item.logins)}</td>
