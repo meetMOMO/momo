@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
-import { api, chatApi, chatPath, RequestError } from './chat-api';
+import { api, chatApi, RequestError } from './chat-api';
 import { deletedNames, memoryCopy, takesOthers } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
@@ -16,7 +16,7 @@ import type {
   SpeakerModel,
   PersonEdit
 } from '@meetmomo/momo-contract';
-import { AboutMe, PeopleSection, describeUnderstanding, useUnderstandingText } from './people-panel';
+import { AboutMe, PeopleSection, SourceLink, describeUnderstanding, useUnderstandingText } from './people-panel';
 import { Modal, notify, StandingNotice } from './overlays';
 import { candidateElementId } from './pending-notice';
 import { StoredVoiceReview } from './channels';
@@ -320,7 +320,16 @@ export function MemoryPanel({
     setExporting('cancelled');
   }
   return (
-    <section ref={panel} className="memory-panel" lang={language} aria-labelledby="memory-title">
+    <section
+      ref={panel}
+      className="memory-panel"
+      lang={language}
+      aria-labelledby="memory-title"
+      // On a phone it covers the conversation a source link leads to.
+      onClick={e => {
+        if ((e.target as Element).closest('[data-source]')) close();
+      }}
+    >
       <div className="memory-title">
         <h2 id="memory-title">{text.title}</h2>
         <button aria-label={text.refreshMemory} title={text.refreshMemory} onClick={() => reload(n => n + 1)}>
@@ -452,7 +461,7 @@ export function MemoryPanel({
                   </p>
                 </div>
                 <div className="record-actions">
-                  <a href={`${chatPath}/${f.conversation_id}`}>{text.viewConversation}</a>
+                  <SourceLink conversation={f.conversation_id} />
                   <div>
                     <button className="forget" onClick={() => preview(f.fact_key)}>
                       {text.forget(text.names[f.fact_key])}
@@ -607,7 +616,7 @@ export function Candidates({
             </p>
           </div>
           <div className="record-actions">
-            <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+            <SourceLink conversation={c.conversation_id} />
             {c.state === 'confirmed' && (
               <div>
                 {c.kind === 'event' && !c.expired && <button onClick={() => act(c, 'end')}>{text.endCandidate}</button>}
@@ -665,7 +674,7 @@ function Note({
         </p>
       </div>
       <div className="record-actions">
-        <a href={`${chatPath}/${note.conversation_id}`}>{text.viewConversation}</a>
+        <SourceLink conversation={note.conversation_id} />
         <div>
           {words === undefined ? (
             <>
@@ -744,7 +753,7 @@ function PendingCandidate({
         <p>{(c.sources ?? [c.source_no]).map(n => text.sourceMessage(n)).join(' · ')}</p>
       </div>
       <div className="record-actions">
-        <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+        <SourceLink conversation={c.conversation_id} />
         <div>
           {changed ? (
             <button className="confirm" onClick={() => act(c, 'edit', { title, date })}>

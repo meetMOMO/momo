@@ -104,7 +104,7 @@ const about = {
   traits: [{ id: night.id, state: 'confirmed', proposal: night.proposal, sources: night.sources }]
 };
 
-async function mock(page) {
+async function mock(page, conversations: string[] = []) {
   const state = { requests: [] as { method: string; path: string; body: any }[] };
   const memory = {
     enabled: true,
@@ -126,7 +126,13 @@ async function mock(page) {
     if (method !== 'GET') state.requests.push({ method, path, body });
     const json = (value, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
-    if (method === 'GET' && path === '/conversations') return json({ user: 'synthetic-a', conversations: [] });
+    if (method === 'GET' && path === '/conversations')
+      return json({
+        user: 'synthetic-a',
+        conversations: conversations.map(id => ({ id, created_at: '2026-12-17T00:00:00Z' }))
+      });
+    if (method === 'GET' && conversations.some(id => path === `/conversations/${id}/turns`))
+      return json({ replies: [], pending: [], cursor: 0, revision: 0, dataVersion: 3, more: false });
     if (method === 'GET' && path === '/channels')
       return json({
         user: 'synthetic-a',
@@ -229,4 +235,19 @@ test('110.7, 111.5 · 身边的人可改名、增删称呼、合并、结束和�
   await expect(aboutMe.getByText('来源消息 #9、#12')).toBeVisible();
   await aboutMe.locator('details[open]').getByRole('link', { name: '去修改' }).click();
   await expect(page).toHaveURL(/#memory-traits$/);
+});
+
+test('014.1 · 从身边的人和生活习惯去看来源会话再回来，没发出的草稿还在', async ({ page }) => {
+  await mock(page, ['conversation-0', 'conversation-1']);
+  await page.goto('/chat/conversation-0');
+  const message = page.getByRole('textbox', { name: '消息', exact: true });
+  await message.fill('这句还没发出去');
+  const people = page.locator('#memory-people');
+  for (const row of [people.locator('[data-person="person-1"]'), people.locator('.fact-row', { hasText: '作息' })]) {
+    await row.getByRole('link', { name: '查看来源会话' }).click();
+    await expect(page).toHaveURL(/\/chat\/conversation-1$/);
+    await expect(message).toHaveValue('');
+    await page.goBack();
+    await expect(message).toHaveValue('这句还没发出去');
+  }
 });

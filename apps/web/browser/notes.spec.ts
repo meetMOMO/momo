@@ -41,7 +41,10 @@ async function mock(page: Page) {
     const json = (value: unknown, status = 200) => route.fulfill({ status, json: value as object });
     if (body) server.requests.push({ path, body });
     if (path === '/conversations')
-      return json({ user: 'synthetic-a', conversations: [{ id: 'c1', created_at: '2026-12-21T00:00:00Z' }] });
+      return json({
+        user: 'synthetic-a',
+        conversations: ['c1', 'c2'].map(id => ({ id, created_at: '2026-12-21T00:00:00Z' }))
+      });
     if (path === '/channels')
       return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
     if (path === '/memory' && server.down) return json({ error: 'unavailable' }, 503);
@@ -134,10 +137,18 @@ async function mock(page: Page) {
         ...{ replies: server.replies, pending: [], more: false },
         ...{ cursor: server.replies.length, revision: server.replies.length, dataVersion: 1 }
       });
+    if (path === '/conversations/c2/turns')
+      return json({
+        ...{ replies: [earlier], pending: [], more: false, cursor: 1, revision: 1, dataVersion: 1 }
+      });
     return route.fulfill({ status: 404, json: { error: `unmocked ${method} ${path}` } });
   });
   return server;
 }
+const earlier = {
+  ...{ client_message_id: 'm1', reply_id: 'r1', input: '记住我养了两盆茉莉' },
+  ...{ reply: '记下了：「我养了两盆茉莉」。', kind: 'normal' }
+};
 const panel = (page: Page) => page.locator('section.memory-panel');
 const say = async (page: Page, text: string) => {
   const message = page.getByRole('textbox', { name: '消息', exact: true });
@@ -296,6 +307,40 @@ test('115.7 · 记忆有一次没读到，正在改写的那条和安排的新�
   await expect(unread).toHaveCount(0);
   await expect(words).toHaveValue('我周末常去公园');
   await expect(title).toHaveValue('陪妈妈看牙');
+});
+
+test('014.1 · 去看一眼来源会话再回来，没发出的草稿还在；手机上面板自己关上，看得到那段对话', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  const server = await mock(page);
+  const from = { source_no: 1, conversation_id: 'c2' };
+  server.notes = [kept('n1', '我养了两盆茉莉', from)];
+  server.facts = [
+    {
+      ...{ fact_key: 'name', item: '', value: '小雨', turn_id: 't1', state: 'confirmed', ...from },
+      ...{ valid_from: '2026-12-24T08:00:00.000Z', valid_until: null },
+      ...{ overdue: false, active: true, uncertain: false, latest: true }
+    }
+  ];
+  const plan = (id: string, state: string, title: string) => ({
+    ...{ id, kind: 'event', state, proposal: { title, date: '2027-01-09' }, revision: 0, ...from },
+    ...{ created_at: '2026-12-21T00:00:00Z', decided_at: null, expired: false }
+  });
+  server.candidates = [plan('e1', 'proposed', '看牙'), plan('e2', 'confirmed', '参加面试')];
+  await page.goto('/chat/c1');
+  const message = page.getByRole('textbox', { name: '消息', exact: true });
+  await message.fill('这句还没发出去');
+  for (const row of ['我养了两盆茉莉', '小雨', '看牙', '参加面试']) {
+    await page.getByRole('button', { name: '会话与设置', exact: true }).click();
+    await page.getByRole('button', { name: '记忆与数据' }).click();
+    await page.locator('.fact-row', { hasText: row }).getByRole('link', { name: '查看来源会话' }).click();
+    await expect(page).toHaveURL(/\/chat\/c2$/);
+    await expect(panel(page)).not.toBeInViewport();
+    await expect(page.getByRole('log').getByText('记下了：「我养了两盆茉莉」')).toBeInViewport();
+    await expect(message).toHaveValue('');
+    await page.goBack();
+    await expect(page).toHaveURL(/\/chat\/c1$/);
+    await expect(message).toHaveValue('这句还没发出去');
+  }
 });
 
 test('103.1 · 忘记称呼以前，先看到会一起删掉的安排和人叫什么，也说明为什么，手机宽度也放得下', async ({ page }) => {

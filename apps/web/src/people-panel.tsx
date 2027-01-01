@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { describeUnderstanding, peopleCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage } from './i18n';
 import { chatPath } from './chat-api';
@@ -17,6 +18,16 @@ export { peopleCopy, describeUnderstanding };
 export type CandidateAction = 'confirm' | 'reject' | 'edit' | 'end' | 'withdraw';
 
 export const useUnderstandingText = () => peopleCopy[useUiLanguage()];
+
+// To the conversation something was said in. A plain link would load the page again and lose what is not sent yet
+// (MOMO-US-014). The panel closes when one is followed.
+export function SourceLink({ conversation }: { conversation: string }) {
+  return (
+    <Link data-source to={`${chatPath}/${conversation}`}>
+      {useUnderstandingText().viewConversation}
+    </Link>
+  );
+}
 
 type Person = MemoryProposal & { kind: 'person'; proposal: PersonRecord };
 export function PeopleSection({
@@ -102,7 +113,7 @@ export function PeopleSection({
             </p>
           </div>
           <div className="record-actions">
-            <a href={`${chatPath}/${c.conversation_id}`}>{text.viewConversation}</a>
+            <SourceLink conversation={c.conversation_id} />
             <div>
               <button onClick={() => act(c, 'withdraw')}>{text.withdraw}</button>
               <button className="forget" onClick={() => forget('traits', c.id)}>
@@ -245,7 +256,7 @@ function PersonRow({
         )}
       </div>
       <div className="record-actions">
-        {p.conversation_id && <a href={`${chatPath}/${p.conversation_id}`}>{text.viewConversation}</a>}
+        {p.conversation_id && <SourceLink conversation={p.conversation_id} />}
         <div>
           {p.state === 'confirmed' && <button onClick={() => act(p, 'end')}>{text.end}</button>}
           {p.state === 'confirmed' && <button onClick={() => act(p, 'withdraw')}>{text.withdraw}</button>}
