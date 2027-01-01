@@ -9,7 +9,7 @@ import { openLine, type Dial, type Line } from '../../src/line.ts';
 import { serviceName } from '../../src/receivers.tsx';
 import { microphone, phoneSound } from '../../src/sound.ts';
 import { noticeFor, own, ui } from '../../src/text.ts';
-import { Button, Problem, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
+import { BelowClock, Button, Problem, useColors, useLoaded, Waiting, Words } from '../../src/ui.tsx';
 
 const text = own.call;
 // React Native's WebSocket takes headers as a third argument, which its types do not show.
@@ -178,17 +178,19 @@ const Leave = () => {
 };
 function Sheet({ children }: { children: React.ReactNode }) {
   const colors = useColors();
-  const { top, bottom } = useSafeAreaInsets();
+  const { bottom } = useSafeAreaInsets();
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.page }}
-      contentContainerStyle={[styles.sheet, { paddingTop: top + 24, paddingBottom: bottom + 24 }]}
-    >
-      {children}
-    </ScrollView>
+    <BelowClock>
+      <ScrollView
+        style={{ backgroundColor: colors.page }}
+        contentContainerStyle={[styles.sheet, { paddingBottom: bottom + 24 }]}
+      >
+        {children}
+      </ScrollView>
+    </BelowClock>
   );
 }
 const styles = StyleSheet.create({
-  sheet: { flexGrow: 1, paddingHorizontal: 20, gap: 16 },
+  sheet: { flexGrow: 1, paddingTop: 24, paddingHorizontal: 20, gap: 16 },
   actions: { marginTop: 'auto', gap: 12, paddingTop: 24 }
 });

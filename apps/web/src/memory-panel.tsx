@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, RequestError, unanswered } from './chat-api';
-import { deletedNames, memoryCopy } from '@meetmomo/momo-wording';
+import { day, deletedNames, memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
 import type {
@@ -479,8 +479,7 @@ export const MemoryPanel = memo(function MemoryPanel({
                         : f.state === 'pending'
                           ? text.pendingFact
                           : text.currentFact}{' '}
-                    · {text.sourceMessage(f.source_no)} ·{' '}
-                    {new Date(f.valid_from).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN')}
+                    · {text.sourceMessage(f.source_no)} · {day(language, f.valid_from)}
                   </p>
                 </div>
                 <div className="record-actions">
@@ -702,8 +701,7 @@ function Note({
         {refused && <p role="alert">{text.notes.refused[refused]}</p>}
         {note.held && <p>{text.notes.held}</p>}
         <p>
-          {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')} ·{' '}
-          {new Date(note.created_at).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN')}
+          {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')} · {day(language, note.created_at)}
           {note.edited_at && ` · ${text.notes.reworded}`}
         </p>
       </div>

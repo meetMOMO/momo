@@ -11,11 +11,10 @@ import {
 import { client, signOut, useApp } from '../../src/app.ts';
 import { Choices } from '../../src/choices.tsx';
 import type { Failure } from '../../src/client.ts';
-import { fill, language, own, protection } from '../../src/text.ts';
+import { day, fill, own, protection } from '../../src/text.ts';
 import { Button, Card, Field, Page, Problem, useLoaded, useWork, Words } from '../../src/ui.tsx';
 
 const { panel: text } = protection;
-const day = (time: string) => new Date(time).toLocaleDateString(language);
 const explain = ({ code }: Failure) =>
   code === 'limit_reached'
     ? fill(text.errors.limited, { limit: rules.complaintDailyLimit })

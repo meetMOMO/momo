@@ -1,6 +1,6 @@
 import { Redirect, Stack, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
-import { Alert, AppState, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, AppState, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { signupNoticeVersion, type ConversationRecord } from '@meetmomo/momo-contract';
 import { client, drafts, reloadAccount, useApp, visited } from '../src/app.ts';
 import { follow, type Marks } from '../src/events.ts';
@@ -11,6 +11,7 @@ import { Button, Card, inPlace, Problem, useColors, useInFront, useWork, Waiting
 export default function Conversations() {
   const router = useRouter();
   const colors = useColors();
+  const { fontScale } = useWindowDimensions();
   const { account, last, staff } = useApp();
   const { busy, error, run } = useWork();
   const seen = useRef<Marks>(undefined);
@@ -139,7 +140,13 @@ export default function Conversations() {
           </View>
         }
         renderItem={({ item }) => (
-          <View style={[styles.row, { backgroundColor: colors.surface, borderColor: colors.line }]}>
+          <View
+            style={[
+              styles.row,
+              fontScale > 1.5 && styles.stacked,
+              { backgroundColor: colors.surface, borderColor: colors.line }
+            ]}
+          >
             <Pressable accessibilityRole="button" style={styles.open} onPress={() => router.push(`/chat/${item.id}`)}>
               <Words>{when(item.created_at)}</Words>
               {origin(item) && <Words kind="note">{own.from(origin(item)!)}</Words>}
@@ -166,6 +173,8 @@ const styles = StyleSheet.create({
   list: { padding: 16, gap: 10 },
   top: { gap: 14, marginBottom: 6 },
   row: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 14 },
-  open: { flex: 1, padding: 14, gap: 2, minHeight: 48 },
+  // With large letters “Delete” beside it leaves too little room for a word.
+  stacked: { flexDirection: 'column', alignItems: 'stretch' },
+  open: { flexGrow: 1, flexShrink: 1, padding: 14, gap: 2, minHeight: 48 },
   remove: { padding: 14, minHeight: 48, justifyContent: 'center' }
 });

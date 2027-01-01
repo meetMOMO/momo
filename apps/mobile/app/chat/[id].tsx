@@ -186,7 +186,11 @@ export default function Chat() {
           </Words>
         )}
         {waiting > 0 && (
-          <Pressable accessibilityRole="button" style={styles.waiting} onPress={() => router.push('/settings/memory')}>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.waiting}
+            onPress={() => router.push({ pathname: '/settings/memory', params: { waiting: 'first' } })}
+          >
             <Words {...inPlace} kind="note" style={{ color: colors.accent }}>
               {review.summary(waiting)}
             </Words>

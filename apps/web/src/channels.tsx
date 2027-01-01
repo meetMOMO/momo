@@ -4,7 +4,7 @@ import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { notify } from './overlays';
 import { localSpeakerEmbedding } from './voice-input';
-import { openingCopy } from '@meetmomo/momo-wording';
+import { openingCopy, when } from '@meetmomo/momo-wording';
 import type { Opening } from './opening';
 import type { Channels, MemoryStatus, RelationType, SpeakerModel, VoiceService } from '@meetmomo/momo-contract';
 import { usableSpeakerAudio, SpeakerVerifier } from './speaker-verification';
@@ -925,7 +925,7 @@ function SpeakerVerificationPanel({
                     {text.speakerCandidate(candidate.count)} ·{' '}
                     {candidate.expiresAt === 0
                       ? text.speakerAfterHangup
-                      : `${text.speakerExpiry} ${new Date(candidate.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-CN')}`}
+                      : `${text.speakerExpiry} ${when(language, new Date(candidate.expiresAt).toISOString())}`}
                   </span>
                   {!later.includes(candidate.id) && <strong>{text.speakerNew}</strong>}
                   <button

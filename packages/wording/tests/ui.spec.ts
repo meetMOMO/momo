@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { when } from '../src/index.ts';
+import { day, when } from '../src/index.ts';
 
 // The list of conversations is drawn again with each letter somebody types (MOMO-US-001): with 200 of them that was slow.
 test('001 · 会话的时间用同一个格式化工具写，跨年带年份，换了时区照样对', () => {
@@ -14,7 +14,13 @@ test('001 · 会话的时间用同一个格式化工具写，跨年带年份，�
     expect(made.mock.calls.length).toBeLessThanOrEqual(2);
     process.env.TZ = 'Europe/Berlin';
     expect(when('zh-CN', times[0]!)).toBe('1/1 02:00');
-    expect(when('en', times[1]!)).toBe('12/31/2026, 02:00 AM');
+    expect(when('en', times[1]!)).toBe('Dec 31, 2026, 02:00 AM');
+    // 1/2 would be January to some readers and February to others.
+    expect(when('en', '2027-01-02T12:00:00Z')).toBe('Jan 2, 01:00 PM');
+    expect(['zh-CN', 'en'].map(language => day(language as 'en', '2027-01-02T12:00:00Z'))).toEqual([
+      '2027/1/2',
+      'Jan 2, 2027'
+    ]);
   } finally {
     vi.useRealTimers();
     made.mockRestore();
