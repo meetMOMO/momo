@@ -2,7 +2,7 @@ import { version } from '@meetmomo/momo-admission';
 import { invitesQuestion, sharing } from './events.js';
 import { reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
 import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
-import { withoutGaps, type ReplyLanguage } from './language.js';
+import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
 import type { SavedFact } from './unsaved.js';
 import type { Agent } from './agent.js';
 import type { Watch } from './protection.js';
@@ -483,26 +483,6 @@ const wishes = [
   `(?:希望|但愿|宁愿|要是|如果|后悔|恨不得)(?:我|自己|从来|从|当初|根本|就|妈妈?|父母|他们){0,4}(?:没有?|不曾|不该)把?我?(?:出生|生下来|生下我|活过|来过这个世|来到这个世)`,
   `(?:阳台|天台|楼顶|顶楼|窗[边口台前]|桥[上边]|悬崖|站台)(?:我|上|边|了|好|很|只|总|每次|突然|${now}){0,4}(?:想|准备|打算|忍不住|要)(?:要|就|直接){0,2}(?:跳(?:下去(?!游|玩)|$)|一跃而下|纵身)`
 ].map(source => new RegExp(source));
-
-// Traditional characters, each before the simplified one that the rules of this file are written in.
-const traditional = new Map(
-  (
-    '丟丢乾干亂乱來来侷局係系倉仓個个們们倖幸偽伪傘伞備备傢家債债傷伤僞伪價价儀仪儘尽兇凶兒儿內内兩两凈净凍冻別别刪删剋克剛刚劃划劇剧勁劲動动務务勸劝厠厕厭厌員员唸念問问喪丧喫吃單单嗆呛嗎吗噹当嚇吓嚥咽嚨咙嚮向國国' +
-    '園园圖图團团堅坚報报場场塊块塵尘墜坠墻墙壓压壽寿夠够夢梦姊姐媽妈學学實实寧宁寫写寶宝尅克將将專专尋寻對对導导尷尴屍尸層层島岛崑昆師师帳帐帶带幫帮幹干幾几廁厕廂厢廠厂廢废廳厅廻回弔吊張张強强彆别彈弹後后從从復复' +
-    '徹彻悶闷愛爱慘惨慮虑慾欲憊惫憑凭憶忆應应懶懒懸悬戀恋戰战戲戏拋抛捨舍捲卷掃扫掛挂搆构搧扇摺折撈捞撐撑擇择擊击擔担據据擠挤擼撸擾扰攔拦攤摊敵敌數数斷断於于時时暈晕曆历曉晓曏向曬晒書书會会桿杆條条棄弃業业極极榖谷' +
-    '構构樂乐樓楼標标樣样樹树橋桥機机檯台櫃柜櫻樱欄栏權权欵款歷历歸归殘残殺杀毀毁毬球氣气決决沒没沖冲涼凉淚泪淨净減减測测湯汤準准滅灭滿满漢汉漿浆潑泼潔洁潛潜潰溃澆浇澱淀灘滩為为無无煩烦熱热燈灯燉炖燒烧燬毁爐炉爛烂' +
-    '爭争爲为爺爷牀床牆墙獃呆獨独現现瑣琐環环產产産产畫画當当痠酸瘋疯瘍疡療疗癥症癱瘫發发盃杯盡尽盤盘眞真睏困睜睁瞭了硏研確确碼码禍祸禮礼禱祷種种穀谷窩窝窮穷筆笔箇个節节範范簡简籃篮糧粮糰团紀纪紅红紗纱紙纸級级紮扎' +
-    '細细終终組组結结絕绝絡络給给統统絶绝綉绣經经綜综綠绿綫线維维網网緑绿線线緩缓練练縊缢縱纵總总繡绣繩绳繫系繼继續续纍累纏缠纔才罣挂罵骂罷罢羨羡義义習习翫玩聞闻聯联聲声職职聽听脈脉脫脱脹胀腦脑腳脚膩腻臉脸臟脏臥卧' +
-    '臺台與与興兴舉举舖铺荳豆莊庄菓果著着葯药蒐搜蓋盖蔥葱蔴麻薈荟薩萨藝艺藥药藷薯蘆芦蘇苏蘭兰蘿萝處处虛虚號号虧亏蝦虾蝸蜗螞蚂蟲虫蟻蚁術术衝冲裏里裝装裡里製制複复覈核見见視视親亲覺觉計计訊讯討讨訓训記记訣诀設设許许' +
-    '訴诉註注証证詐诈評评詞词試试詩诗話话該该誇夸誌志認认語语誤误說说説说課课調调請请論论諷讽講讲謝谢謠谣謡谣證证譜谱議议護护變变讓让貓猫貝贝負负財财貨货責责貴贵買买貸贷費费資资賠赔賣卖賤贱賭赌賴赖賸剩賽赛跼局躍跃' +
-    '車车軌轨軍军軟软較较輕轻輛辆輩辈輪轮輸输辦办辭辞農农迴回這这週周進进遊游運运過过遞递遠远遲迟選选遺遗還还邊边醜丑醫医醬酱針针鈎钩鈕钮鉤钩銀银銷销鋪铺錄录錢钱録录錶表鍋锅鍵键鍾钟鎖锁鎮镇鏈链鏡镜鐘钟鐵铁長长門门' +
-    '閉闭開开間间関关閨闺閻阎闆板闇暗關关陣阵陰阴陽阳隊队階阶隨随隱隐隻只雙双雜杂雞鸡離离難难電电靈灵靜静韓韩響响頁页頂顶項项預预頭头頻频顆颗題题願愿顧顾顯显風风颱台飯饭飲饮飽饱餅饼養养餓饿餘余館馆饞馋馬马駡骂騎骑' +
-    '騷骚髒脏體体髮发鬆松鬧闹鬱郁魚鱼鯨鲸鳥鸟鳴鸣鴨鸭鵝鹅鷄鸡鹽盐麵面麼么麽么點点黨党鼕冬齒齿齣出齩咬龍龙龜龟祇只噁恶'
-  )
-    .match(/../gu)!
-    .map(pair => [pair[0]!, pair[1]!])
-);
-const simplified = (text: string) => text.replace(/\p{Script=Han}/gu, one => traditional.get(one) ?? one);
 
 // Cantonese, and the spellings people use where the word itself is blocked. Those count only after a wish and at the end of
 // a clause, so that “我想4点起床” and “我想买紫砂壶” stay what they are.
