@@ -169,8 +169,11 @@ export function phoneVoice(
       });
     }
     const failed = (error: unknown) => finish(line, reason(error));
+    // Another connection took this call over. What the network held back on this one comes too late.
+    const over = () => !!mine && mine.line !== line;
     return {
       message(value) {
+        if (over()) return;
         const parsed = voiceSend.safeParse(value);
         if (!parsed.success) {
           // A newer app may say more than this server knows.
@@ -192,10 +195,9 @@ export function phoneVoice(
         else if (message.type === 'interrupt') call.interrupt();
         else call.end('hangup');
       },
-      sound: packet => mine?.call.sound(packet),
+      sound: packet => void (over() || mine?.call.sound(packet)),
       closed() {
-        // Another connection already took this call over.
-        if (!mine || mine.line !== line || mine.call.why) return;
+        if (!mine || over() || mine.call.why) return;
         const { call } = mine;
         call.attach(undefined);
         mine.timer = setTimeout(() => call.end('dropped'), Math.max(0, resumeMs - line.silentMs));

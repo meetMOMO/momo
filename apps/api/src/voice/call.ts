@@ -493,13 +493,13 @@ function startCall(
     sink?.speaking(message, text, tone);
     sink?.quiet(message, 'off', follows());
   }
-  // The next sentence takes the place of this one on the screen. Help that may have gone to a connection that was already
-  // dead stays the latest until there is a sign of life, or another connection.
+  // Help that may have gone to a connection that was already dead is not over, and nothing takes its place on the screen,
+  // until there is a sign of life, or another connection.
   async function arrived() {
     const at = performance.now();
     const before = connection;
     const heardFrom = () => sink?.silentMs === undefined || performance.now() - sink.silentMs > at;
-    await until(() => waiting < 2 || connection !== before || heardFrom());
+    await until(() => connection !== before || heardFrom());
   }
   async function speak(message: string, reply: Replied, brief: boolean, heardFirst: () => void) {
     // The song is the answer, or the silence is.

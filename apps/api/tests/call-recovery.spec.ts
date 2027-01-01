@@ -202,6 +202,45 @@ test('612.8, 605.3 · 求助提示发给了断掉的连接，后面还有一句�
   expect(stored.size).toBe(2);
 });
 
+test('612.8, 605.3 · 求助提示念给了断掉的连接，后面没有别的话：接回后也从头再念', async () => {
+  const { texts, phone, back } = await lab();
+  texts.push('我不想活了');
+  await phone.until(is('speaking'), phone.press(babble(400)));
+  (phone as any).socket.pause();
+  await delay(1500);
+  const again = await back();
+  microphone(again);
+  await again.until(is('quiet', { why: 'done' }), 0, 5000);
+  await again.until(listening);
+  expect(again.told.filter(is('speaking', { text: crisis }))).toHaveLength(1);
+  expect(again.sound.length).toBeGreaterThanOrEqual(5);
+  expect(stored.size).toBe(1);
+});
+
+test('612.8, 605.3 · 通话已经由新连接接走，旧连接上晚到的声音和消息都不算', async () => {
+  const { texts, phone, back } = await lab();
+  phone.listen('realtime');
+  // It does not learn that it was closed, and what it sends still arrives.
+  (phone as any).socket.pause();
+  const again = await back();
+  await again.until(listening);
+  const from = again.told.length;
+  texts.push('给妈妈打电话');
+  for (const late of [
+    () => phone.speak(join(babble(1200), silence(1100))),
+    () => phone.press(babble(400)),
+    () => phone.send({ type: 'end' })
+  ]) {
+    late();
+    await delay(400);
+    expect(again.told.slice(from)).toEqual([]);
+  }
+  // 新连接接着听，只存它说的一句。
+  again.speak(join(babble(1200), silence(1100)));
+  await again.until(is('reply', { text: '答：给妈妈打电话' }), from);
+  expect(stored.size).toBe(1);
+});
+
 test('612.8 · 连接好好的时候，求助提示念完马上轮到下一句，不多念', async () => {
   const { texts, phone } = await lab();
   texts.push('我不想活了', '算了');
