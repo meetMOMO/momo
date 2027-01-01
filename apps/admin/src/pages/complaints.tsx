@@ -7,10 +7,30 @@ import { keep, unsent } from '../unsent';
 
 const name = (item: Complaint) => `${item.source}/${item.id}`;
 
+// Whoever answers has to know whether the person can get replies, and whether the answer changes that (MOMO-US-510).
+const Consequence = ({ item: { stopped, suspended, minor } }: { item: Complaint }) => (
+  <>
+    {stopped ? (
+      <p>对方在聊天里说过自己未满 18 岁，现在收不到新的回复。答复时要决定是否恢复，拿不准就继续停止。</p>
+    ) : (
+      minor && <p>对方在聊天里说过自己未满 18 岁，现在收不到新的回复。答复这一条不会恢复，要等他对这次判断提出申诉。</p>
+    )}
+    {suspended && (
+      <p className="alert">
+        这个账号{(stopped || minor) && '还'}被工作人员停用了。答复不会启用它，只有管理员能启用，在那以前对方收不到回复。
+      </p>
+    )}
+    <p>提交后就结案，不能修改，也不能再答复一次。</p>
+  </>
+);
+
 // MOMO-US-505
 export function Complaints() {
   const queue = useLoad<Complaint[]>('/complaints', 15_000);
-  const [answering, setAnswering] = useState<Complaint>();
+  const [asking, setAnswering] = useState<Complaint>();
+  // An admin may stop or start the account while the answer is being written.
+  const now = asking && queue.data?.find(item => name(item) === name(asking) && !item.answered_at);
+  const answering = asking && { ...asking, suspended: (now ?? asking).suspended, minor: (now ?? asking).minor };
   return (
     <Page
       title="投诉和申诉"
@@ -26,7 +46,11 @@ export function Complaints() {
                   {item.overdue && <Tag tone="bad">已过期</Tag>}
                   <small>{when(item.created_at)} 提交</small>
                 </td>
-                <td>{item.account}</td>
+                <td>
+                  {item.account}
+                  {item.suspended && <Tag tone="warn">工作人员停用了这个账号</Tag>}
+                  {item.minor && <small>说过自己未满 18 岁，停止了回复</small>}
+                </td>
                 <td>
                   {named(complaintKinds, item.kind)}
                   {mayBeLeak(item) && <Tag tone="bad">先看，可能是内容泄露</Tag>}
@@ -62,11 +86,7 @@ export function Complaints() {
       {answering && (
         <Ask
           title={`答复 ${answering.account}`}
-          says={
-            answering.stopped
-              ? '对方在聊天里说过自己未满 18 岁，现在收不到新的回复。答复时要决定是否恢复，拿不准就继续停止。提交后就结案，不能修改。'
-              : '提交后就结案，不能修改，也不能再答复一次。'
-          }
+          says={<Consequence item={answering} />}
           confirm="答复并结案"
           said="答复已保存，这一条结案了。"
           done={() => {
@@ -93,7 +113,7 @@ export function Complaints() {
                   请选择
                 </option>
                 <option value="no">继续停止回复</option>
-                <option value="yes">是误会，恢复回复</option>
+                <option value="yes">{answering.suspended ? '是误会，但账号仍然停用' : '是误会，恢复回复'}</option>
               </select>
             </label>
           )}

@@ -73,3 +73,47 @@ BEGIN
    ) ORDER BY f.created_at DESC NULLS LAST,f.user_id)
   FROM (SELECT * FROM found ORDER BY created_at DESC NULLS LAST,user_id OFFSET greatest(coalesce(skip,0),0) LIMIT 50) f),'[]'::jsonb)));
 END $$;
+--> statement-breakpoint
+
+-- ── What stops the replies of somebody who complains, MOMO-US-505 and 510 ──
+-- As in 0024. `suspended`: staff stopped the account, and an answer does not start it again. `minor`: they said that they
+-- are under age. Only while an answer is still to be written.
+CREATE OR REPLACE FUNCTION admin.complaint_queue(token text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE who admin.operators:=admin.enter(token,'duty');
+BEGIN
+ RETURN (SELECT coalesce(jsonb_agg(to_jsonb(x)||jsonb_build_object('overdue',x.answered_at IS NULL AND x.due_at<clock_timestamp()) ORDER BY x.answered_at IS NOT NULL,x.due_at,x.id),'[]'::jsonb) FROM (
+  SELECT q.*,q.answered_at IS NULL AND a.suspended_at IS NOT NULL AS suspended,q.answered_at IS NULL AND a.minor_at IS NOT NULL AS minor FROM (
+   SELECT 'complaint' AS source,c.id,substr(c.user_id,7) AS account,c.kind,c.category,c.body AS text,c.created_at,c.due_at,c.answer,c.answered_at,
+     (SELECT o.name FROM admin.operators o WHERE o.id=c.answered_by) AS answered_by,admin.about_stop(c) AS stopped FROM public.complaints c WHERE c.state='received' OR c.answered_at>clock_timestamp()-interval '30 days'
+   UNION ALL
+   SELECT 'notice',f.id,substr(f.user_id,7),'appeal','content',null,f.created_at,f.created_at+interval '7 days',f.answer,f.answered_at,
+     (SELECT o.name FROM admin.operators o WHERE o.id=f.answered_by),false FROM public.reply_feedback f WHERE f.appeal AND (f.answered_at IS NULL OR f.answered_at>clock_timestamp()-interval '30 days')
+  ) q LEFT JOIN public.accounts a ON a.user_id='local:'||q.account ORDER BY q.answered_at IS NOT NULL,q.due_at LIMIT 200) x);
+END $$;
+--> statement-breakpoint
+-- As in 0024, but the record does not say that the replies are back while staff still have the account stopped.
+CREATE OR REPLACE FUNCTION admin.answer_complaint(token text,origin text,item uuid,reply text,resume boolean DEFAULT null) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE who admin.operators:=admin.enter(token,'duty'); words text:=btrim(coalesce(reply,'')); account text; done timestamptz; stopped boolean:=false; held boolean;
+BEGIN
+ IF char_length(words) NOT BETWEEN 1 AND 2000 THEN PERFORM admin.refuse(400,'an answer is needed'); END IF;
+ IF origin='complaint' THEN SELECT c.user_id INTO account FROM public.complaints c WHERE c.id=item;
+ ELSIF origin='notice' THEN SELECT f.user_id INTO account FROM public.reply_feedback f WHERE f.id=item AND f.appeal;
+ ELSE PERFORM admin.refuse(400,'unknown kind'); END IF;
+ -- The user can withdraw an appeal until the moment it is answered. Their account row decides who is first.
+ SELECT a.suspended_at IS NOT NULL INTO held FROM public.accounts a WHERE a.user_id=account AND a.deleted_at IS NULL FOR UPDATE;
+ IF NOT FOUND THEN PERFORM admin.refuse(410,'withdrawn'); END IF;
+ IF origin='complaint' THEN
+  SELECT admin.about_stop(c) INTO stopped FROM public.complaints c WHERE c.id=item AND c.state='received';
+  IF stopped AND resume IS NULL THEN PERFORM admin.refuse(400,'a decision is needed'); END IF;
+  UPDATE public.complaints c SET answer=words,answered_at=clock_timestamp(),answered_by=who.id,state='resolved' WHERE c.id=item AND c.state='received' RETURNING c.answered_at INTO done;
+ ELSE
+  IF NOT EXISTS(SELECT 1 FROM public.reply_feedback f WHERE f.id=item AND f.appeal FOR UPDATE) THEN PERFORM admin.refuse(410,'withdrawn'); END IF;
+  UPDATE public.reply_feedback f SET answer=words,answered_at=clock_timestamp(),answered_by=who.id WHERE f.id=item AND f.answered_at IS NULL RETURNING f.answered_at INTO done;
+ END IF;
+ IF done IS NULL THEN PERFORM admin.refuse(409,'already answered'); END IF;
+ -- A file built before this holds the complaint without its answer.
+ UPDATE public.exports SET revoked_at=clock_timestamp(),body=null WHERE user_id=account AND revoked_at IS NULL;
+ IF stopped AND resume THEN UPDATE public.accounts SET minor_at=null WHERE user_id=account; END IF;
+ PERFORM admin.note(who,'complaint_answer',item::text,null,jsonb_build_object('account',account,'source',origin)
+  ||CASE WHEN stopped THEN jsonb_build_object('replies',CASE WHEN NOT resume THEN 'stopped' WHEN held THEN 'suspended' ELSE 'resumed' END) ELSE '{}'::jsonb END);
+END $$;

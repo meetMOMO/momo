@@ -373,6 +373,7 @@ const values: Record<string, string> = {
   complaint: '投诉面板',
   notice: '安全提示',
   resumed: '恢复',
+  suspended: '不再当作未成年，仍被工作人员停用',
   hearing: '语音识别',
   reply: '生成回复',
   stopped: '继续停止'

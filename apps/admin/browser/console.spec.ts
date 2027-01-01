@@ -781,6 +781,64 @@ test('013.6 · 答复对未成年判断的申诉时，要先选恢复还是继�
   ]);
 });
 
+test('510.5、505 · 申诉的账号被工作人员停用时，队列和答复的窗口都写明，也不说已经恢复回复', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const one = {
+    source: 'complaint',
+    id: '00000000-0000-4000-8000-000000000009',
+    account: 'chen',
+    kind: 'appeal',
+    category: 'account',
+    text: '为什么不回复我',
+    created_at: '2026-12-24T10:00:00Z',
+    due_at: '2026-12-31T10:00:00Z',
+    answer: null,
+    answered_at: null,
+    answered_by: null,
+    overdue: false,
+    stopped: false,
+    suspended: true,
+    minor: false
+  };
+  const both = { ...one, id: one.id.replace(/9$/, '8'), account: 'zhou', category: 'age', stopped: true, minor: true };
+  const aged = { ...one, id: one.id.replace(/9$/, '7'), account: 'wu', suspended: false, minor: true };
+  const path = `POST /complaints/complaint/${both.id}/answer`;
+  const { sent, table } = await open(
+    page,
+    '/complaints',
+    { role: 'duty' },
+    { 'GET /complaints': { body: [one, both, aged] }, [path]: { status: 204 } }
+  );
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  const dialog = page.getByRole('dialog');
+  const choice = dialog.getByRole('combobox', { name: '处理结果' });
+  await expect(row('chen')).toContainText('工作人员停用了这个账号');
+  await expect(row('chen')).not.toContainText('未满 18 岁');
+  await expect(row('zhou')).toContainText('工作人员停用了这个账号');
+  await expect(row('zhou')).toContainText('说过自己未满 18 岁，停止了回复');
+  await expect(row('wu')).not.toContainText('工作人员停用');
+
+  await row('chen').getByRole('button', { name: '答复' }).click();
+  await expect(dialog).toContainText(
+    '这个账号被工作人员停用了。答复不会启用它，只有管理员能启用，在那以前对方收不到回复。'
+  );
+  await expect(choice).toHaveCount(0);
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await row('wu').getByRole('button', { name: '答复' }).click();
+  await expect(dialog).toContainText('答复这一条不会恢复，要等他对这次判断提出申诉。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+
+  await row('zhou').getByRole('button', { name: '答复' }).click();
+  await expect(dialog).toContainText('这个账号还被工作人员停用了。答复不会启用它，只有管理员能启用');
+  await expect(choice.getByRole('option')).toHaveText(['请选择', '继续停止回复', '是误会，但账号仍然停用']);
+  await choice.selectOption({ label: '是误会，但账号仍然停用' });
+  await dialog.getByRole('textbox', { name: '答复' }).fill('年龄是误会，账号还停用着。');
+  table['GET /complaints'] = { body: [one, aged] };
+  await dialog.getByRole('button', { name: '答复并结案' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([{ path, body: { answer: '年龄是误会，账号还停用着。', resume: true } }]);
+});
+
 test('510.5 · 停用回复写明用户还能做什么，全部停用写明只在泄露时用', async ({ page }) => {
   const { sent } = await open(
     page,
