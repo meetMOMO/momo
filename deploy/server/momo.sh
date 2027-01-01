@@ -729,16 +729,15 @@ status() {
   alerts_status "$now"
   say "试听录音：$(find samples -name '*.wav' 2>/dev/null | wc -l | tr -d ' ') 段，在 samples 目录"
   tell_disk
-  # From the proxy to the API, the way a visitor's request goes.
+  # From the proxy to the API, the way a visitor's request goes. All of it can be well inside while nobody gets in.
   if dc "$now" exec -T web wget -q -O /dev/null http://127.0.0.1:8080/ </dev/null 2>/dev/null &&
-    dc "$now" exec -T web wget -q -O /dev/null http://api:3000/health/ready </dev/null 2>/dev/null; then
+    dc "$now" exec -T web wget -q -O /dev/null http://api:3000/health/ready </dev/null 2>/dev/null &&
+    names "$now" 1; then
     say '就绪检查：通过'
   else
     say '就绪检查：没有通过'
     return 1
   fi
-  # All of it can be well inside while nobody gets in.
-  names "$now" 1
 }
 
 # A server in mainland China has to show its filing number (MOMO-US-404). Only a reminder: nobody can tell from here how far

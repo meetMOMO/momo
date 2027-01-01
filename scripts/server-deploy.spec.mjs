@@ -319,7 +319,7 @@ test('402、412.7 · 聊天页和后台的网址都查，证书过期写明是�
   const answers = (name, code) => program('curl', `case "$*" in *'https://${name}:'*) exit ${code} ;; esac\n`);
   const well = run('status');
   assert.equal(well.status, 0, well.output);
-  assert.match(well.stdout, /就绪检查：通过\n网页：https:\/\/momo\.example\n$/);
+  assert.match(well.stdout, /网页：https:\/\/momo\.example\n就绪检查：通过\n$/);
   for (const [name, code] of [
     ['momo.example', 60],
     ['admin.momo.example', 51]
@@ -330,6 +330,7 @@ test('402、412.7 · 聊天页和后台的网址都查，证书过期写明是�
     assert.equal(deploy.status, 0, deploy.output);
     const status = run('status');
     assert.equal(status.status, 1, name);
+    assert.match(status.stdout, /\n就绪检查：没有通过\n$/);
     for (const { stdout } of [deploy, status]) {
       assert.ok(stdout.includes(said), stdout);
       assert.equal(stdout.match(/^注意：https/gm).length, 1, stdout);
@@ -339,7 +340,7 @@ test('402、412.7 · 聊天页和后台的网址都查，证书过期写明是�
   }
   // Nobody there is another matter.
   answers('momo.example', 7);
-  assert.match(run('status').stdout, /https:\/\/momo\.example 还打不开[^\n]*\n$/);
+  assert.match(run('status').stdout, /https:\/\/momo\.example 还打不开[^\n]*\n就绪检查：没有通过\n$/);
   // One name for both is asked once.
   answer('console', 'momo.example');
   answers('momo.example', 60);
