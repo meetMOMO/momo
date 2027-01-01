@@ -2162,6 +2162,15 @@
           ],
           "using": "user_id = nullif(current_setting('momo.user_id', true), '')",
           "withCheck": "user_id = nullif(current_setting('momo.user_id', true), '')"
+        },
+        "worker_checks": {
+          "name": "worker_checks",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "momo_worker"
+          ],
+          "using": "user_id = nullif(current_setting('momo.user_id', true), '')"
         }
       },
       "checkConstraints": {

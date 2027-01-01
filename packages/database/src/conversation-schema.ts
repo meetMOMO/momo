@@ -81,7 +81,8 @@ export const accounts = pgTable(
   ]
 ).enableRLS();
 
-// Only the local API can read password verifiers. Neither the worker nor exports need them.
+// Only the local API can read password verifiers. Neither the worker nor exports need them. The worker sees whether an
+// account has a row at all, to check that a deletion is complete.
 export const localCredentials = pgTable(
   'local_credentials',
   {
@@ -100,6 +101,7 @@ export const localCredentials = pgTable(
   },
   t => [
     pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity }),
+    pgPolicy('worker_checks', { for: 'select', to: 'momo_worker', using: identity }),
     check('valid_temporary', sql`${t.temporary} is null or ${t.temporary} in ('issued','used')`)
   ]
 ).enableRLS();

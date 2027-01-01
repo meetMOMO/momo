@@ -1,5 +1,6 @@
 ALTER TABLE "registrations" ADD COLUMN "contact_changed_at" timestamp with time zone;--> statement-breakpoint
-ALTER TABLE "registrations" ADD COLUMN "contact_check" boolean DEFAULT false NOT NULL;
+ALTER TABLE "registrations" ADD COLUMN "contact_check" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE POLICY "worker_checks" ON "local_credentials" AS PERMISSIVE FOR SELECT TO "momo_worker" USING (user_id = nullif(current_setting('momo.user_id', true), ''));
 --> statement-breakpoint
 -- ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- Maintained by hand below. What the page promises about somebody's data holds, MOMO-US-103 and 404 (2027-01-01).
@@ -78,3 +79,12 @@ CREATE TRIGGER record_contact AFTER UPDATE OF contact_name,contact_phone ON regi
 -- backups and the copy away from this server. `cleaned` says why it no longer fits, see checkRegister in recovery.ts.
 UPDATE recovery.journal SET record=jsonb_build_object('op','agent-color','cleaned',true,'data',(record::jsonb->'data')-'profile')::text
  WHERE record::jsonb->>'op'='agent-color' AND record::jsonb->'data' ? 'profile';
+--> statement-breakpoint
+
+-- ── Nothing is left of an account that deleted everything, MOMO-US-103 ──
+-- The worker checks that. Of these it may see whether there is a row, and nothing in it.
+GRANT SELECT (user_id) ON local_credentials, emotion_changes, devices TO momo_worker;
+--> statement-breakpoint
+-- What Momo asked first was only hidden when everything was deleted, though without its words. It goes too, also for those
+-- who did so before this.
+DELETE FROM greetings g USING accounts a WHERE a.user_id=g.user_id AND a.deleted_at IS NOT NULL;

@@ -334,10 +334,7 @@ export async function erase(
   await dropSources(tx, a.user_id, plan.turns);
   await dropUndecided(tx, a.user_id);
   if (full) await clearComplaintText(tx, a.user_id);
-  if (full)
-    await tx.execute(sql`update relations set agent_profile=agent_profile-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
-      where user_id=${a.user_id} and agent_profile is not null`);
-  else if (plan.turns.length)
+  if (!full && plan.turns.length)
     await tx.execute(sql`update relations set agent_profile=agent_profile-'companionFavoriteColor'-'companionFavoriteColorSource',agent_version=agent_version+1
       where user_id=${a.user_id} and (agent_profile->>'companionFavoriteColorSource')::int=any(${numbers(plan.turns)})`);
   // Preserve an independently authorized clause with its precise source, never the mixed original.
@@ -353,7 +350,7 @@ export async function erase(
   // A question whose plan is gone finds no words any more. One that was about to appear goes whatever is deleted.
   await tx.execute(
     sql`update greetings set body=null,hidden_at=clock_timestamp(),result=case when sent_at is null then 'changed' else 'withdrawn' end
-      where user_id=${a.user_id} and hidden_at is null and (${full} or sent_at is null or item_id is null)`
+      where user_id=${a.user_id} and hidden_at is null and (sent_at is null or item_id is null)`
   );
   await tx.execute(
     sql`update conversations set revision=revision+1,revoked_at=case when ${full} then clock_timestamp() else revoked_at end where user_id=${a.user_id}`
@@ -370,7 +367,10 @@ export async function erase(
   for (const op of ['online', 'external', 'backup'])
     await tx.execute(sql`insert into outbox(user_id,operation,reference,data_version,consent_version)
     values(${a.user_id},${op},${id},${a.data_version + 1},${a.memory_version})`);
+  // What is not emptied or deleted here stays for good. The same list stands in recovery.ts for a backup that comes back,
+  // and what may be left is written down in apps/admin-api/tests/erase.operator.ts with the reasons.
   if (full) {
+    await tx.execute(sql`delete from greetings where user_id=${a.user_id}`);
     await tx.execute(sql`delete from login_sessions where user_id=${a.user_id}`);
     await tx.execute(sql`delete from local_credentials where user_id=${a.user_id}`);
     await tx.execute(sql`delete from apple_identities where user_id=${a.user_id}`);

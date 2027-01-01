@@ -220,7 +220,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await tx.execute(
           sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind in ('fact','habit') and d.id=${d.id} and f.source_no=any(d.sources)`
         );
-        await tx.execute(sql`update turns t set state='removed',used_keys='{}',input=null,reply=null,removed_at=now(),lease_until=null from deletions d
+        await tx.execute(sql`update turns t set state='removed',used_keys='{}',context_sources='{}',input=null,reply=null,removed_at=now(),lease_until=null from deletions d
        where t.user_id=${user} and d.id=${d.id} and t.source_no<=d.cutoff and (${full} or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys))`);
         await tx.execute(sql`insert into outbox(user_id,operation,reference,data_version,consent_version)
         select a.user_id,op,${d.id},${d.version},a.memory_version from accounts a cross join unnest(array['online','external','backup']) op where a.user_id=${user} on conflict do nothing`);
