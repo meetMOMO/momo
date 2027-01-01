@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, chatPath, RequestError } from './chat-api';
 import { deletedNames, memoryCopy, takesOthers } from '@meetmomo/momo-wording';
@@ -107,6 +107,22 @@ export function deletionSummary(result: Status | undefined, language: UiLanguage
   ];
 }
 
+const tabShown = (changed: () => void) => {
+  document.addEventListener('visibilitychange', changed);
+  return () => document.removeEventListener('visibilitychange', changed);
+};
+// Whether somebody can see it. On a phone the panel stands closed beside the chat, and a tab can be in the background.
+function useSeen(part: RefObject<HTMLElement | null>) {
+  const [onScreen, setOnScreen] = useState(false);
+  const shown = useSyncExternalStore(tabShown, () => !document.hidden);
+  useEffect(() => {
+    const observer = new IntersectionObserver(entries => setOnScreen(entries.at(-1)!.isIntersecting));
+    observer.observe(part.current!);
+    return () => observer.disconnect();
+  }, [part]);
+  return onScreen && shown;
+}
+
 export function MemoryPanel({
   user,
   deleted,
@@ -143,9 +159,13 @@ export function MemoryPanel({
   useEffect(() => () => waiting.current?.abort(), []);
   const [voices, setVoices] = useState<Awaited<ReturnType<typeof speakerSummary>>>();
   const [reviewVoices, setReviewVoices] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const seen = useSeen(panel);
+  const read = useRef({ at: 0, again: () => {} });
   useEffect(() => {
     const abort = new AbortController();
     async function load() {
+      read.current.at = Date.now();
       try {
         const result = await api<Partial<Settings> & Pick<Settings, 'enabled' | 'facts'>>(
           '/memory',
@@ -178,13 +198,17 @@ export function MemoryPanel({
         if (e instanceof RequestError && e.status < 500) setSettings(undefined);
       }
     }
+    read.current.again = () => void load();
     void load();
-    const timer = setInterval(load, 3000);
-    return () => {
-      clearInterval(timer);
-      abort.abort();
-    };
+    return () => abort.abort();
   }, [revision, user, speakerModel]);
+  // The list grows with every memory, so it is read often only while somebody looks at it, and at once when it comes into
+  // view. Otherwise now and then, for the notice in the chat that something waits (MOMO-US-113).
+  useEffect(() => {
+    if (seen && Date.now() - read.current.at > 1000) read.current.again();
+    const timer = setInterval(() => read.current.again(), seen ? 3000 : 40_000);
+    return () => clearInterval(timer);
+  }, [seen]);
   async function act(task: () => Promise<void>) {
     setBusy(true);
     try {
@@ -296,7 +320,7 @@ export function MemoryPanel({
     setExporting('cancelled');
   }
   return (
-    <section className="memory-panel" lang={language} aria-labelledby="memory-title">
+    <section ref={panel} className="memory-panel" lang={language} aria-labelledby="memory-title">
       <div className="memory-title">
         <h2 id="memory-title">{text.title}</h2>
         <button aria-label={text.refreshMemory} title={text.refreshMemory} onClick={() => reload(n => n + 1)}>

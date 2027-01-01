@@ -578,32 +578,41 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.get('/channels', async c => {
     const place = await engineOf(engine, c.get('session').user);
     return c.json(
-      (await authorized(db, c.get('session'), async (tx, a) => {
-        const chosen = await chosenReader(place, tx, a.user_id);
-        const waiting = place.channels.greeting ? await waitingOpening(tx, a, engine.clock()) : undefined;
-        return {
-          user: a.user_id,
-          available: {
-            ...place.channels,
-            ...(config.local || place.transcribe || place.externalTranscription
-              ? { input: !!(place.transcribe || place.externalTranscription) }
-              : {}),
-            ...(place.externalTranscription ? { inputReceiver: place.externalTranscription.service } : {}),
-            ...(place.provider.external ? { replyService: place.provider.external.service } : {}),
-            ...(place.localSpeech ? { localSpeech: true } : {}),
-            ...(chosen.outside ? { speechReceiver: chosen.outside.target, speechService: chosen.outside.service } : {}),
-            ...(place.transcribe && place.speakerEmbedding && place.speakerModel ? { speaker: place.speakerModel } : {})
-          },
-          greeting: a.greeting && place.channels.greeting,
-          speech: speechOn(place, a, chosen),
-          paused: !!a.paused_at,
-          timezone: a.timezone,
-          inbox: waiting ? [waiting] : [],
-          ...(a.greeting_quieted_at ? { quieted: true } : {}),
-          // Only confirmed plans are asked about, and both switches have to be on for those.
-          ...(a.memory && a.events ? { plans: true } : {})
-        };
-      })) satisfies Channels
+      (await authorized(
+        db,
+        c.get('session'),
+        async (tx, a) => {
+          const chosen = await chosenReader(place, tx, a.user_id);
+          const waiting = place.channels.greeting ? await waitingOpening(tx, a, engine.clock()) : undefined;
+          return {
+            user: a.user_id,
+            available: {
+              ...place.channels,
+              ...(config.local || place.transcribe || place.externalTranscription
+                ? { input: !!(place.transcribe || place.externalTranscription) }
+                : {}),
+              ...(place.externalTranscription ? { inputReceiver: place.externalTranscription.service } : {}),
+              ...(place.provider.external ? { replyService: place.provider.external.service } : {}),
+              ...(place.localSpeech ? { localSpeech: true } : {}),
+              ...(chosen.outside
+                ? { speechReceiver: chosen.outside.target, speechService: chosen.outside.service }
+                : {}),
+              ...(place.transcribe && place.speakerEmbedding && place.speakerModel
+                ? { speaker: place.speakerModel }
+                : {})
+            },
+            greeting: a.greeting && place.channels.greeting,
+            speech: speechOn(place, a, chosen),
+            paused: !!a.paused_at,
+            timezone: a.timezone,
+            inbox: waiting ? [waiting] : [],
+            ...(a.greeting_quieted_at ? { quieted: true } : {}),
+            // Only confirmed plans are asked about, and both switches have to be on for those.
+            ...(a.memory && a.events ? { plans: true } : {})
+          };
+        },
+        'share'
+      )) satisfies Channels
     );
   });
   app.put('/greeting', async c => {
@@ -643,21 +652,28 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (!gone) throw new Denied(404);
     return c.body(null, 204);
   });
-  app.get('/memory', async c =>
+  // A page that shows it asks every few seconds, so it waits for a writer and never for another reader. It grows with
+  // every memory and repeats its field names.
+  app.get('/memory', compress(), async c =>
     c.json(
-      (await authorized(db, c.get('session'), async (tx, a) => ({
-        enabled: a.memory,
-        version: a.data_version,
-        reflection: a.reflection,
-        events: a.events,
-        people: a.people,
-        traits: a.traits,
-        timezone: a.timezone,
-        facts: await memoryList(tx, engine.clock()),
-        candidates: await candidateList(tx, a, engine.clock()),
-        about: await aboutMe(tx, engine.clock()),
-        notes: await noteList(tx)
-      }))) satisfies MemoryStatus
+      (await authorized(
+        db,
+        c.get('session'),
+        async (tx, a) => ({
+          enabled: a.memory,
+          version: a.data_version,
+          reflection: a.reflection,
+          events: a.events,
+          people: a.people,
+          traits: a.traits,
+          timezone: a.timezone,
+          facts: await memoryList(tx, engine.clock()),
+          candidates: await candidateList(tx, a, engine.clock()),
+          about: await aboutMe(tx, engine.clock()),
+          notes: await noteList(tx)
+        }),
+        'share'
+      )) satisfies MemoryStatus
     )
   );
   // Every switch needs long-term memory. Turning one off stops new proposals and drops undecided ones, including

@@ -352,3 +352,50 @@ test('113.2 · 提示只占一行，不挤占对话区', async ({ page }) => {
   await expect(notice(page)).toBeVisible();
   expect((await notice(page).boundingBox())!.height).toBeLessThan(60);
 });
+
+test('113.1 · 手机上面板关着时一分钟最多读两次列表，提示照样出现，打开面板马上读一次', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.clock.install({ time: new Date('2026-12-21T09:00:00+08:00') });
+  const server = await mock(page);
+  server.candidates = [];
+  await page.goto('/chat/c1');
+  // The closed panel has no role to find it by.
+  await expect(page.locator('section.memory-panel').getByText('暂时没有待确认的变化。')).toBeAttached();
+  // From here on only the test moves the time, however slow the machine is.
+  await page.clock.pauseAt(new Date('2026-12-21T09:30:00+08:00'));
+  await expect.poll(() => server.memoryGets).toBeGreaterThan(1);
+  const start = server.memoryGets;
+  await page.clock.runFor(60_000);
+  expect(server.memoryGets - start).toBeLessThanOrEqual(2);
+  // Something to confirm turned up since.
+  server.candidates = initial();
+  await page.clock.runFor(40_000);
+  await expect(notice(page).getByText('有 5 项记忆等你确认')).toBeVisible();
+  const closed = server.memoryGets;
+  expect(closed - start).toBeLessThanOrEqual(3);
+
+  await notice(page).getByRole('button', { name: '生活习惯 1 项' }).click();
+  await expect.poll(() => server.memoryGets).toBe(closed + 1);
+  // Open, it follows what happens as before.
+  await page.clock.runFor(9_000);
+  await expect.poll(() => server.memoryGets).toBe(closed + 4);
+});
+
+test('113.1 · 标签页在后台时也少读，回到前台马上读一次', async ({ page }) => {
+  await page.clock.install();
+  const server = await mock(page);
+  await page.goto('/chat/c1');
+  await expect(notice(page)).toBeVisible();
+  const look = (hidden: boolean) =>
+    page.evaluate(hidden => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await look(true);
+  const away = server.memoryGets;
+  await page.clock.runFor(30_000);
+  expect(server.memoryGets - away).toBeLessThanOrEqual(1);
+  server.candidates = server.candidates.filter(c => c.kind !== 'event');
+  await look(false);
+  await expect(notice(page).getByText('有 3 项记忆等你确认')).toBeVisible();
+});
