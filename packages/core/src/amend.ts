@@ -764,9 +764,9 @@ const result = (change: NamedChange, language: ReplyLanguage) => {
       ? `「${change.label}」是你的${to}`
       : `「${to}」`;
 };
-const withheldZh = '新的内容没有存。健康、财务、证件、联系方式这类敏感信息我都不保存。';
+const withheldZh = '新的内容没有存。健康、财务、证件、联系方式、密码和开门的码这类敏感信息我都不保存。';
 const withheldEn =
-  'I did not keep the new version. Health, finances, identity numbers, contact details and other sensitive information are never kept.';
+  'I did not keep the new version. Health, finances, identity numbers, contact details, passwords, door codes and other sensitive information are never kept.';
 export function amendReply(language: ReplyLanguage, outcome: AmendOutcome) {
   const en = language === 'en';
   switch (outcome.kind) {

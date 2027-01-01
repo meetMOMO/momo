@@ -3,8 +3,8 @@
 // sensitive topic was mentioned, so there is nothing to export, summarise or delete afterwards.
 import { sharing } from './events.js';
 import type { FactKey } from './facts.js';
-import { withoutGaps, type ReplyLanguage } from './language.js';
-import { neverNoted } from './never-noted.js';
+import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
+import { harmless, neverNoted } from './never-noted.js';
 import type { Prompt } from './policy.js';
 import { englishPreference } from './preferences.js';
 
@@ -21,7 +21,7 @@ const notATopic =
 const disclosures: RegExp[] = [
   // health
   /过敏|失眠|抑郁|焦虑症?|癌症?|怀孕|流产|残疾|确诊|病情|病史|手术|住院|复查|做了?体检|看病|看医生|去(?:了)?医院|医生(?:说|让|建议|开)|生了?病|病了|得了.{0,6}病|患有?.{0,6}(?:病|症)|吃药(?!膳)|服药|在吃.{0,4}药|药物治疗|糖尿病|高血压|心脏病|哮喘|艾滋|乙肝|心理医生|心理咨询|精神科|双相|癫痫|痛风|结核|化疗|我(?:有(?!点)|得了|患了?)[^，。,.!?！？\s]{0,6}(?:病|症|炎)(?![毒态热结候状人])/,
-  /\b(?:allerg(?:y|ic|ies)|medications?|anxiety|depress(?:ed|ion)|insomnia|cancer|pregnan\w*|surgery|therap(?:y|ist)|diagnos(?:ed|is)|disabilit\w*|chronic (?:illness|pain|disease)|(?:in|to|at) (?:the )?hospital|my doctor|antidepressants?|diabetes|diabetic|asthma|hypertension|high blood pressure|hiv|adhd|ptsd|ocd|bipolar|epilepsy|lupus|migraines?|tumou?r|chemo(?:therapy)?|psychiatrist)\b/i,
+  /\b(?:allerg(?:y|ic|ies)|medications?|anxiety|depress(?:ed|ion)|insomnia|cancer|pregnan\w*|surgery|therap(?:y|ist)|diagnos(?:ed|is)|disabilit\w*|chronic (?:illness|pain|disease)|(?<!(?:work|volunteer)(?:s|ed|ing)? )(?:in|to|at) (?:the )?hospital|my doctor|antidepressants?|diabetes|diabetic|asthma|hypertension|high blood pressure|hiv|adhd|ptsd|ocd|bipolar|epilepsy|lupus|migraines?|tumou?r|chemo(?:therapy)?|psychiatrist)\b/i,
   // sexual orientation
   /同性恋|双性恋|性取向|出柜|跨性别|我是(?:gay|les|拉拉|同志)/i,
   /\b(?:gay|lesbian|bisexual|transgender|sexual orientation|came out|coming out)\b|\bi(?:['’]m| am) trans\b/i,
@@ -53,7 +53,7 @@ export function unsavedSensitive(input: string) {
 // “16 号楼” is “16号楼”, and a phone number stays one when it is written in groups.
 const inGroups = /(?:\d[ -]?){11,}|\b\d{3}[ -]\d{3}[ -]\d{4}\b/;
 export const unsavedKind = (input: string) => {
-  const text = input.normalize('NFKC');
+  const text = simplified(input.normalize('NFKC')).replace(harmless, ' ');
   const closed = withoutGaps(text);
   return (
     inGroups.test(text) ||
@@ -201,7 +201,7 @@ const clauses = (text: string) =>
 const withoutScope = (draft: string) =>
   [memoryScope('zh-CN'), memoryScope('en')].reduce((text, scope) => text.replace(scope, ''), draft);
 export const claimsRemembered = (draft: string) =>
-  clauses(withoutScope(draft)).some(
+  clauses(withoutScope(simplified(draft))).some(
     part => (claimsZh.test(part) && !deniesZh.test(part)) || (claimsEn.test(part) && !deniesEn.test(part))
   );
 // The draft says outright that it has nothing stored, so a remaining “我记得你刚才说过” cannot mislead.

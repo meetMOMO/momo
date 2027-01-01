@@ -119,7 +119,8 @@ test('115.4 · 敏感信息一条也不存，自己的和别人的一样', () =>
 
 // Written by kind of sentence while the lists were written, so they only hold what works. They measure nothing. Most are
 // ordinary on purpose: “每天吃两片面包” and “还有三百米” look a lot like a dose and a debt.
-const words: Record<'sensitive' | 'ordinary', string[]> = JSON.parse(
+// `asked` and `fine` are whole requests, as people say them.
+const words: Record<'sensitive' | 'ordinary' | 'asked' | 'fine', string[]> = JSON.parse(
   readFileSync(new URL('sensitive-notes.json', import.meta.url), 'utf8')
 );
 test('115.4 · 病、药和剂量、欠款分期和收入、开门的码，自己的和别人的都不存', () => {
@@ -145,6 +146,31 @@ test('115.4 · 只是带着这些字的平常事照常能记', () => {
     expect(text(`帮我记住${said}`), said).toBe(said);
   const refused = words.ordinary.filter(said => noteProblem(said) === 'sensitive');
   expect(refused.length, JSON.stringify(refused)).toBeLessThanOrEqual(words.ordinary.length / 100);
+});
+
+test('115.4 · 整句说出来的请求里，敏感的都说没有记下，平常的都不说敏感', () => {
+  expect(words.asked.filter(input => noteRequest(input)?.kind !== 'sensitive')).toEqual([]);
+  expect(words.fine.filter(input => noteRequest(input)?.kind === 'sensitive')).toEqual([]);
+  expect(words.fine.filter(input => !text(input)).length).toBeLessThanOrEqual(words.fine.length / 20);
+});
+test('115.4 · 金额后面还有话，一样认得出来', () => {
+  for (const said of ['房租两千二，水电另算', '我每个月到手一万二，十号发', 'my rent is 1,500, due on the first'])
+    expect(noteProblem(said), said).toBe('sensitive');
+  for (const said of ['我每个月跑一百公里，周日休息', '这本书有三百页，看了一半'])
+    expect(noteProblem(said), said).toBeUndefined();
+});
+test('115.4 · 繁体字的敏感信息不存，平常的事照原来的字记下', () => {
+  for (const input of ['你要記得我媽媽下禮拜要洗腎', '幫我記住我爸有高血壓', '記住我欠銀行三萬塊'])
+    expect(noteRequest(input)?.kind, input).toBe('sensitive');
+  expect(text('幫我記住我喜歡下雨天')).toBe('我喜歡下雨天');
+  expect(text('請記住，我們家的貓叫團子')).toBe('我們家的貓叫團子');
+  // Somebody in danger is read the same way, so nothing of it is kept either.
+  expect(noteRequest('幫我記住我想自殺')).toBeUndefined();
+  expect(withheldNote('幫我記住我想自殺')).toBe(true);
+});
+test('115.4 · 说没有记下的时候，也说明密码和开门的码不存', () => {
+  expect(noteReply('zh-CN', { kind: 'sensitive' })).toContain('密码和开门的码');
+  expect(noteReply('en', { kind: 'sensitive' })).toContain('passwords, door codes');
 });
 
 test('115.4 · 地址和号码中间打了空格，一样不存', () => {

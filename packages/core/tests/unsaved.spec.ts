@@ -156,7 +156,8 @@ test('114 · 草稿声称记住了且没有否定才算声称，否定或说明�
     '放心，我会一直记得。',
     '已经保存好了',
     "Got it, I'll remember that.",
-    'Noted!'
+    'Noted!',
+    '我會記住的。'
   ])
     expect(claimsRemembered(draft), draft).toBe(true);
   for (const draft of [

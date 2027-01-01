@@ -274,7 +274,7 @@ export const phraseGuide: Section[] = [
     id: 'notes',
     title: t('让它记住一件事', 'Asking it to remember something'),
     summary: t(
-      '说「帮我记住……」，它把你的原话记下来，不用再确认。健康、财务、证件、联系方式这类敏感信息不保存。',
+      '说「帮我记住……」，它把你的原话记下来，不用再确认。健康、财务、证件、联系方式、密码和开门的码这类敏感信息不保存。',
       'Say “remember that …” and it keeps your own words, with nothing to confirm. Health, finances, identity numbers and contact details are not kept.'
     ),
     needs: ['memory'],
