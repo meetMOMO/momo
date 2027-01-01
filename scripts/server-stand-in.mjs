@@ -15,10 +15,16 @@ import { join } from 'node:path';
 import { root } from './workspace.mjs';
 
 // As a program it is the database that new passwords go to (MOMO-US-413). `accounts` holds a line for each: name, origin,
-// salt and key. Without a `commit` at the end nothing changes. Whatever else it is told it only reads.
+// salt and key. Without a `commit` at the end nothing changes. `operators` holds name, role, and on or off for the accounts
+// of the console. Whatever else it is told it only reads.
 if (import.meta.main) {
   const { text } = await import('node:stream/consumers');
   const said = await text(process.stdin);
+  const [, operator, role] = /^select admin\.save_operator\('([^']+)','(\w+)',/.exec(said) ?? [];
+  if (operator) {
+    const known = readFileSync('operators', 'utf8');
+    if (!known.includes(`${operator} `)) writeFileSync('operators', `${known}${operator} ${role} on\n`);
+  }
   const fresh = [...said.matchAll(/^local:(\S+)\t(\w+)\t(\w+)$/gm)];
   if (!fresh.length) process.exit(0);
   if (!said.endsWith('commit;\n')) process.exit(1);
@@ -48,6 +54,8 @@ export function server(t, settings = {}) {
   };
   const answers = join(place, 'answers');
   mkdirSync(answers);
+  // One person who can open a case. After a restore nobody can, until the command for it is run.
+  writeFileSync(join(answers, 'operators'), 'lin duty on\n');
   // What the database says. A file with the name of the question replaces the answer. `spoil` is a program a sealed file
   // goes through on its way to the disk.
   program(
@@ -69,7 +77,23 @@ case "$all" in
     name=\${all#*drop database }; name=\${name#if exists }; name=\${name%% *}
     echo "$name" >>dropped
     if [ -e databases ]; then grep -vx "$name" databases >left; mv left databases; fi ;;
-  *'-d postgres -f -') cat >swap; if [ -e public-after ]; then mv public-after public; fi ;;
+  *'-d postgres -f -')
+    cat >swap
+    if [ -e public-after ]; then mv public-after public; fi
+    sed 's/ on$/ off/' operators >left; mv left operators ;;
+  *'from admin.operators where role in'*) awk '$2 != "ops" { print ($3 == "on" ? "t" : "f") "|" $1 }' operators ;;
+  *'from admin.operators where disabled_at is not null'*) sed -n 's/ .* off$//p' operators ;;
+  *"from admin.operators where name='"*)
+    name=\${all##*name=\\'}; name=\${name%\\'}
+    case "$all" in
+      *'count(*)'*) grep -c "^$name " operators || true ;;
+      *) grep "^$name " operators | grep -q ' on$' && echo t || echo f ;;
+    esac ;;
+  *"admin.set_operator('"*)
+    name=\${all##*operator(\\'}; name=\${name%%\\'*}
+    case "$all" in *true*) now=on ;; *) now=off ;; esac
+    if grep "^$name " operators | grep -q " $now$"; then echo f; else echo t; fi
+    sed "s/^\\($name .*\\) [a-z]*$/\\1 $now/" operators >left; mv left operators ;;
   *'from admin.invitations where used>0'*) cat public 2>/dev/null || echo f ;;
   *"admin.switch_on('registration')"*) cat registration 2>/dev/null || echo f ;;
   *"admin.switch_on('"*) cat debug 2>/dev/null || echo f ;;

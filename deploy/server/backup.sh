@@ -374,7 +374,7 @@ on_side() {
     dc "$(saved current)" run --rm --no-deps -T -e DATABASE_URL migrate "$@"
 }
 restore() {
-  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem old public='' still='服务照常'
+  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem old public='' still='服务照常' staff
   is_backup "$name" || fail '没有这份备份。用 ./momo.sh backup list 看有哪些，写文件名，不带目录。'
   file=backups/$name
   # The one before may have stopped halfway.
@@ -489,6 +489,10 @@ SQL
   fi
   [ -z "$lost" ] || say "注意：删除登记最后一次复制出来是 ${note%% *}（世界时间）。那以后到数据库坏掉之间的删除和撤权不在里面，要问清楚再补做。"
   say '备份以后的删除和撤权都已重放。所有登录都失效了，后台账号全部停用，调试开关和邀请注册都已关闭。'
+  # Who may come back is for a person to decide: somebody who was let go after the backup is in it as well.
+  staff=$(psql "$version" -c 'select name from admin.operators where disabled_at is not null order by name' </dev/null 2>/dev/null) || staff=''
+  [ -z "$staff" ] || say "备份里有这些后台账号。只启用现在还该进后台的人，备份以后才停用的也在里面：
+$(sed 's|^|  ./momo.sh operator enable |' <<<"$staff")"
   reopen ''
 }
 # Opens the service again after a restore. An old backup brings an old state along, so everything is looked at first
@@ -519,7 +523,7 @@ $problems
 服务仍然关着。"
     [ -z "$problems" ] || fail "服务仍然关着，没有对外开放，还差：
 $problems
-改好后运行 ./momo.sh deploy ${version}，再运行 ./momo.sh reopen。
+都补好以后再运行 ./momo.sh reopen。改了 .env 的话，要先运行 ./momo.sh deploy ${version}。
 只有虚构账号的调试服务器可以运行 ./momo.sh reopen debug，不看这些。"
   fi
   rm -f state/closed

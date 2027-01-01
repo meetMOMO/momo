@@ -168,7 +168,9 @@ case "$*" in
   'compose up '*' postgres') grep ^MOMO_DB_ .env >made ;;
   *' -v later=1 -f -') cat >/dev/null; { grep _MIGRATE_ made; grep -v _MIGRATE_ database; } >left; mv left database ;;
   *' -1 -f -') cat >/dev/null; cat made >database ;;
-  'compose exec -T postgres psql '*' -d momo') cat >key ;;
+  'compose exec -T postgres psql '*' -d momo')
+    cat >told
+    if grep -q set_service_key told; then mv told key; else cd - >/dev/null; exec '${it.place}/docker.behind' "$@" <'${it.place}/told'; fi ;;
   'compose run '*' migrate'*) fits _MIGRATE_ || exit 1; cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
   *' api node --input-type=module '*) grep -q '^MOMO_SESSION_KEY=.' .env || echo '- 缺 MOMO_SESSION_KEY（登录签名密钥）' ;;
   'compose up '*' api '*)
@@ -325,7 +327,8 @@ test('402.4 · 改了口令和密钥以后部署被拒绝，或者没做完又�
   const restored = world();
   restored.free(4);
   assert.equal(restored.run('deploy', 'v2').status, 1);
-  const { status, output } = restored.run('restore', backupOf(restored));
+  assert.match(restored.run('restore', backupOf(restored)).stdout, /都已重放/);
+  const { status, output } = reopened(restored);
   assert.equal(status, 0, output);
   assert.deepEqual(restored.both(), [fresh, fresh]);
   assert.ok(restored.lines('key')[0].includes(fresh));
@@ -338,6 +341,11 @@ function backupOf({ place, key }) {
 }
 // What a message says to run, to see whether it helps.
 const told = text => /运行 \.\/momo\.sh ([a-z0-9][a-z0-9 -]*)/.exec(text)[1].trim().split(' ');
+// A restore turns every account of the console off, and the page waits for somebody who can open a case.
+const reopened = it => {
+  assert.equal(it.run('operator', 'enable', 'lin').status, 0);
+  return it.run('reopen');
+};
 const stopped = ({ lines }) => lines('asked').some(line => / stop web /.test(line));
 
 test('402.7 · 改了口令或密钥还没部署，恢复停下服务以后没有做完，照提示运行 reopen 就能重新打开', t => {
@@ -404,7 +412,8 @@ test('402.7 · 口令或密钥清空了还没生成，恢复和 reopen 都不开
     assert.ok(!it.lines('asked').some(line => / psql | up | stop /.test(line)), at);
     assert.equal(existsSync(join(it.place, 'state/closed')), !!halt, at);
     assert.equal(it.run(...told(stderr)).status, 0, at);
-    const again = it.run(...args);
+    if (command === 'restore') assert.match(it.run(...args).stdout, /都已重放/, at);
+    const again = command === 'restore' ? reopened(it) : it.run(...args);
     assert.equal(again.status, 0, `${at}\n${again.output}`);
     const [programs, database] = it.both();
     assert.equal(programs, database, at);
@@ -453,7 +462,7 @@ test('402.7 · 恢复时数据库的口令设不进去：停服务以前就说�
   assert.match(late.stderr, /口令和密钥没有设好。服务仍然关着。用 \.\/momo\.sh logs postgres 看原因/);
   assert.ok(existsSync(join(it.place, 'state/closed')));
   it.write('broken', 'nothing');
-  const { status, output } = it.run('reopen');
+  const { status, output } = reopened(it);
   assert.equal(status, 0, output);
 });
 
@@ -466,7 +475,58 @@ test('402.7 · 原来的数据库坏了又改过口令，加 lost 照样能恢�
   const late = it.run('restore', backupOf(it), 'lost');
   assert.match(late.stdout, /换上恢复好的数据库[\s\S]*都已重放/, late.output);
   it.write('broken', 'nothing');
-  const { status, output } = it.run('reopen');
+  const { status, output } = reopened(it);
+  assert.equal(status, 0, output);
+});
+
+test('402.7、504 · 恢复以后没有人能登录后台就不开放，写明要启用谁；只换口令、只启用运维都不够', t => {
+  const it = deployed(t);
+  it.answer('operators', 'lin duty on\nwang admin on\nzhao ops on\n');
+  const nobody = /还差：\n- 没有能登录后台的值班账号，运行 \.\/momo\.sh operator enable <账号名>\n都补好/;
+  const restored = it.run('restore', backupOf(it));
+  assert.equal(restored.status, 1);
+  const listed = [...restored.stdout.matchAll(/^ {2}\.\/momo\.sh (operator enable \w+)$/gm)].map(match => match[1]);
+  assert.deepEqual(
+    listed,
+    ['lin', 'wang', 'zhao'].map(name => `operator enable ${name}`),
+    restored.stdout
+  );
+  assert.match(restored.stderr, nobody);
+  // As somebody does who takes it for a password that was forgotten.
+  const words = '一个足够长的新口令一二三四\n';
+  const renewed = spawnSync('./momo.sh', ['operator', 'password', 'lin'], { ...it.options, input: words });
+  assert.equal(renewed.status, 0, renewed.stderr);
+  assert.match(renewed.stdout, /lin 现在是停用的，用新口令也登录不了[^\n]*\.\/momo\.sh operator enable lin\n/);
+  assert.match(it.run('reopen').stderr, nobody);
+  // That one sees the providers, and no cases.
+  assert.equal(it.run('operator', 'enable', 'zhao').status, 0);
+  assert.match(it.run('reopen').stderr, nobody);
+  assert.match(it.run('launch-check').stderr, /没有能登录后台的值班账号/);
+  assert.ok(existsSync(join(it.place, 'state/closed')));
+  assert.equal(it.run(...listed[0].split(' ')).status, 0);
+  const open = it.run('reopen');
+  assert.equal(open.status, 0, open.output);
+  const again = spawnSync('./momo.sh', ['operator', 'password', 'lin'], { ...it.options, input: words });
+  assert.doesNotMatch(again.stdout, /停用/);
+
+  // Later on they are all turned off by hand.
+  assert.equal(it.run('operator', 'disable', 'lin').status, 0);
+  for (const command of [['signup', 'open'], ['launch-check']]) {
+    const { status, stderr } = it.run(...command);
+    assert.equal(status, 1);
+    assert.equal(stderr.split('没有能登录后台的值班账号').length, 2, stderr);
+  }
+  it.answer('operators', 'zhao ops on\n');
+  assert.match(
+    it.run('signup', 'open').stderr,
+    /没有能登录后台的值班账号，运行 \.\/momo\.sh operator add <账号名> duty/
+  );
+});
+
+test('508.4 · 只调试过的服务器恢复以后，没有人能登录后台也能按调试开放', t => {
+  const it = deployed(t);
+  assert.equal(it.run('restore', backupOf(it)).status, 1);
+  const { status, output } = it.run('reopen', 'debug');
   assert.equal(status, 0, output);
 });
 
@@ -712,6 +772,7 @@ test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；�
     MOMO_ADMIN_NOTIFY_KIND: 'feishu'
   };
   const others = it.lines('.env').filter(line => !(line.split('=')[0] in settings));
+  it.answer('operators', '');
   it.write('.env', ...others, ...Object.entries(settings).map(pair => pair.join('=')));
   const own = { '<版本>': 'v1', '<账号名>': 'first', '<编号>': '00000000-0000-4000-8000-000000000001' };
   const commands = [...guide.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());

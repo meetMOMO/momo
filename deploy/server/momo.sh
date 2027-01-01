@@ -208,6 +208,17 @@ duty_gaps() {
     if (!process.env.MOMO_ADMIN_NOTIFY_URL) console.log("- 没有值班群。填 MOMO_ADMIN_NOTIFY_URL 和 MOMO_ADMIN_NOTIFY_KIND");
     ' </dev/null 2>/dev/null
 }
+# Can anybody open a case? Only the people on duty and administrators see them, and a restore turns everybody off.
+desk_gap() {
+  local all
+  all=$(psql "$1" -c "select disabled_at is null,name from admin.operators where role in ('duty','admin')" </dev/null 2>/dev/null) ||
+    { say '- 读不出后台账号，看 ./momo.sh status' && return; }
+  case $'\n'$all in
+    *$'\n''t|'*) ;;
+    $'\n') say '- 没有能登录后台的值班账号，运行 ./momo.sh operator add <账号名> duty' ;;
+    *) say '- 没有能登录后台的值班账号，运行 ./momo.sh operator enable <账号名>' ;;
+  esac
+}
 # The same, and whether they can open the case. Only `signup open` asks for the address of the console as well.
 reach_gaps() {
   local address
@@ -217,6 +228,7 @@ reach_gaps() {
   elif [ -z "$address" ]; then
     say '- 后台没有网址，值班的人打不开个案。填 MOMO_ADMIN_DOMAIN'
   fi
+  desk_gap "$1"
   # The chat service of such a version does not ask for the note itself.
   [ -f evidence/duty.json ] || has_duty_test "$1" ||
     say '- 现在运行的版本发不了测试通知，不知道值班群收不收得到。部署新的版本，再运行 ./momo.sh duty test'
@@ -781,7 +793,12 @@ operator() {
     add:admin) say "已开后台账号 ${name}，管理员。" ;;
     add:ops) say "已开后台账号 ${name}，运维。" ;;
     add:*) say "已开后台账号 ${name}，值班员。" ;;
-    *) say "$name 的口令已换，原来的登录都结束了。" ;;
+    *)
+      say "$name 的口令已换，原来的登录都结束了。"
+      # As after a restore. Whoever only tries the new password would look for the mistake there.
+      [ "$(psql "$version" -c "select disabled_at is null from admin.operators where name='$name'" </dev/null)" != f ] ||
+        say "注意：$name 现在是停用的，用新口令也登录不了。要让他进来，再运行 ./momo.sh operator enable $name"
+      ;;
   esac
 }
 
@@ -837,7 +854,7 @@ launch_problems() {
   esac
   gaps=$(duty_gaps "$version") || { say '读不出值班设置，没有通过。' && return 1; }
   # The chat service and the console may both miss the roster.
-  printf '%s\n' "$problems" "$gaps" | awk 'NF && !seen[$0]++'
+  printf '%s\n' "$problems" "$gaps" "$(desk_gap "$version")" | awk 'NF && !seen[$0]++'
 }
 launch_check() {
   local problems
