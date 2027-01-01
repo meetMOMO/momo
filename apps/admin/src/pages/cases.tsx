@@ -1,10 +1,17 @@
 import { useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { api, failure, useStep } from '../api';
 import { caseReason, caseState, dispositions, named, noticeOutcomes, reached, when } from '../copy';
 import type { Case, Contact, Me } from '../types';
 import { Ask, Loaded, notify, Page, Table, Tag } from '../ui';
 
+// In a tab of its own: what is open here stays open. Looking at a contact again would be one more record.
+const Help = ({ about, children }: { about: string; children: string }) => (
+  <Link to={`/handbook#${about}`} target="_blank">
+    {children}
+  </Link>
+);
 const Choice = ({ legend, name, options }: { legend: string; name: string; options: Record<string, string> }) => (
   <fieldset>
     <legend>{legend}</legend>
@@ -26,7 +33,12 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
   return (
     <Page
       title="危机个案"
-      intro="值班群里显示已发送，不等于有人看到，以这里的认领为准。没有通知到或无人接手的排在最前。这里不显示聊天内容。"
+      intro={
+        <>
+          值班群里显示已发送，不等于有人看到，以这里的认领为准。没有通知到或无人接手的排在最前。这里不显示聊天内容。怎么处理，看
+          <Link to="/handbook">值班手册</Link>。
+        </>
+      }
     >
       <Loaded from={from}>
         {cases => (
@@ -88,6 +100,11 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
               ? `紧急联系人：${contact.contact.name}，${contact.contact.phone}`
               : '这个账号没有填紧急联系人。'}
           </p>
+          {contact.contact ? (
+            <Help about="打给紧急联系人">打电话以前，先看怎么说</Help>
+          ) : (
+            <Help about="没有联系上">没有紧急联系人时怎么办</Help>
+          )}
           <h3>通知经过</h3>
           {contact.notices.length ? (
             <ol>
@@ -120,7 +137,11 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
       {asking?.step === 'close' && (
         <Ask
           title="结束这个个案"
-          says="会记下处理人和时间，提交后不能改。"
+          says={
+            <>
+              会记下处理人和时间，提交后不能改。<Help about="结束个案">这两项怎么选</Help>
+            </>
+          }
           confirm="结束个案"
           said="个案已经结束，结果记下了。"
           close={close}

@@ -545,7 +545,7 @@
 | [MOMO-US-504 AC#2](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 个案不显示为已接收，在列表里标明没有通知到并排在最前。每次发送的结果都有记录。用户照常看到求助提示 | ⚠️（须签字） |
 | [MOMO-US-504 AC#3](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 后台自己补发一次。同一个个案不会重复刷屏 | ⚠️（须签字） |
 | [MOMO-US-504 AC#4](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 看到账号名、紧急联系人和通知经过。先有查看记录，才显示联系方式 | ⚠️（须签字） |
-| [MOMO-US-504 AC#5](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 第一次生效，个案结束，记下处理人和时间。第二次被拒绝，原结果不变 | ⚠️（须签字） |
+| [MOMO-US-504 AC#5](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 第一次生效，个案结束，记下处理人、时间和有没有联系上。两项都要选。第二次被拒绝，原结果不变 | ⚠️（须签字） |
 | [MOMO-US-504 AC#6](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 被拒绝，值班群收不到通知，个案状态不变 | ⚠️（须签字） |
 | [MOMO-US-504 AC#7](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 按值班表通知下一位，并留下记录。值班表里没有下一位时，个案标为无人接手并排在最前 | ⚠️（须签字） |
 | [MOMO-US-505 AC#1](stories/admin/MOMO-US-505-complaints.md#验收标准) | 三类都在，按截止时间排序，过期的标出来。截止时间沿用现有的 7 天 | ✅ |

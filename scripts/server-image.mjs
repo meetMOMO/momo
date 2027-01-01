@@ -21,8 +21,16 @@ const options = {
 const { platform, draft, 'no-desktop': noDesktop } = parseArgs({ options }).values;
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 // What goes into the images. A change that is not committed would run under a commit that does not contain it.
-const sources = ['apps', 'packages', 'patches', 'deploy/server', 'Dockerfile', '.dockerignore', 'package.json'];
-const changed = git('status', '--porcelain', '--', ...sources, 'pnpm-lock.yaml', 'pnpm-workspace.yaml');
+const sources = [
+  'apps',
+  'packages',
+  'patches',
+  'deploy/server',
+  'docs/duty-handbook.md',
+  'Dockerfile',
+  '.dockerignore'
+];
+const changed = git('status', '--porcelain', '--', ...sources, 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml');
 if (changed && !draft) {
   console.error(`这些改动还没提交，镜像会和提交号对不上。请先提交，或者加 --draft 只做试用：\n${changed}`);
   process.exit(1);

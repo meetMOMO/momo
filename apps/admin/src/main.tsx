@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
 import { api, failure, queries, signedOut, useLoad } from './api';
 import { roles } from './copy';
 import { Ask, Notices, Page } from './ui';
@@ -11,6 +11,7 @@ import { Audit } from './pages/audit';
 import { Cases } from './pages/cases';
 import { Chats } from './pages/chats';
 import { Complaints } from './pages/complaints';
+import { Handbook } from './pages/handbook';
 import { Deletions, FeedbackCounts, SettingsPage, UsagePage } from './pages/reports';
 import { Providers } from './pages/providers';
 import { StatusPage } from './pages/status';
@@ -97,6 +98,7 @@ function Shell({ me }: { me: Me }) {
     ['/cases', '危机个案', duty],
     ['/complaints', '投诉和申诉', duty],
     ['/status', '服务状态', true],
+    ['/handbook', '值班手册', true],
     ['/providers', '区域和供应商', ops],
     ['/accounts', '账号', admin],
     ['/invitations', '邀请', admin],
@@ -146,6 +148,7 @@ function Shell({ me }: { me: Me }) {
           </>
         )}
         <Route path="/status" element={<StatusPage me={me} />} />
+        <Route path="/handbook" element={<Handbook />} />
         {ops && (
           <>
             <Route path="/providers" element={<Providers />} />
@@ -180,8 +183,11 @@ function Shell({ me }: { me: Me }) {
 function App() {
   // Asked again now and then, so a login that ended or a switch that was turned off shows by itself.
   const me = useLoad<Me>('/me', 60_000);
+  const reading = useLocation().pathname === '/handbook';
   if (signedOut(me.error)) return <Login />;
   if (me.data) return <Shell me={me.data} />;
+  // It also says what to do when the console is gone, and it came with the page.
+  if (me.error && reading) return <Handbook />;
   return (
     <main className="login">
       <h1>Momo 后台</h1>
@@ -190,7 +196,8 @@ function App() {
           连不上后台。
           <button type="button" className="link" onClick={() => void me.refetch()}>
             再试一次
-          </button>
+          </button>{' '}
+          <Link to="/handbook">看值班手册</Link>
         </p>
       ) : (
         <p role="status">正在连接…</p>

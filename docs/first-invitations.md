@@ -4,7 +4,7 @@
 
 照着从上到下做。命令都在服务器上放 `momo.sh` 的那个目录里运行，写明「在开发机上」的除外。`<版本>`、`<服务器>` 这类要换成自己的。细节见[部署到服务器](../scripts/README.md#部署到服务器)。
 
-**命令都成功，不等于可以邀请真人。** 命令只看设置和记录，第 1 节的事要人来定。值班的人怎么处理个案，不在这份清单里。
+**命令都成功，不等于可以邀请真人。** 命令只看设置和记录，第 1 节的事要人来定。值班的人怎么处理个案，写在[值班手册](duty-handbook.md)里。
 
 ## 1. 先由负责人办完
 
@@ -15,6 +15,7 @@
 - [ ] 买好境内的[显卡服务器](../requirements/plans/2026-12-22-server-version.md#邀请真人前要换的机器)。
 - [ ] [负责人表](../requirements/owners.md)填好姓名，安全和隐私两位没有写过本项目的代码。
 - [ ] 值班两个人定好，[演练过](../requirements/stories/conversation/MOMO-US-011-safety-readiness.md)。
+- [ ] [值班手册](duty-handbook.md#还没有定的事)里标着“建议”的，由安全、隐私和技术负责人定好，值班的两个人都看过。
 - [ ] 求助电话 12356 由安全负责人打通并核对。求助提示里要不要直接写 110 和 120，也由安全负责人定。
 - [ ] [自由试聊 211](../requirements/stories/release/MOMO-US-211-free-trial.md) 的结论是「继续」，[外部模型评测 409](../requirements/stories/server/MOMO-US-409-external-eval.md) 有人给出通过的结论。
 - [ ] [供应商怎么处理数据](../requirements/stories/release/MOMO-US-205-data-routing.md)核对过。

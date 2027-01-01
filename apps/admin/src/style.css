@@ -455,6 +455,29 @@ legend {
   padding: 0;
   font-weight: 650;
 }
+.handbook {
+  max-width: 52rem;
+}
+.handbook :is(h2, h3) {
+  scroll-margin-top: 1rem;
+}
+.handbook h2 {
+  margin-top: 2.25rem;
+}
+.handbook blockquote {
+  margin: 1rem 0;
+  padding: 0.1rem 1rem;
+  border-left: 4px solid var(--warn);
+  background: var(--surface);
+}
+.handbook table {
+  display: block;
+  overflow-x: auto;
+}
+.handbook :is(th, td) {
+  min-width: 7rem;
+  white-space: normal;
+}
 @media (max-width: 760px) {
   .shell {
     grid-template-rows: auto 1fr;
