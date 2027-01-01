@@ -28,7 +28,7 @@
 | [MOMO-US-002 危机分流与审核后交付（机制）](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 0/6 | — |
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 |
 | [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 0/4 | MOMO-US-001、MOMO-US-002 |
-| [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Review | 2/10 | MOMO-US-003 |
+| [MOMO-US-005 跟上情绪转折，尊重倾听和建议的选择](stories/conversation/MOMO-US-005-attunement.md) | Critical | In Review | 3/11 | MOMO-US-003 |
 | [MOMO-US-006 换会话仍认得彼此，临时要求留在原话题](stories/conversation/MOMO-US-006-continuity.md) | High | Deferred | 1/4 | MOMO-US-002、MOMO-US-004、MOMO-US-108、只服务于 Letta，四批对照都没达标。要恢复，先有新的对照结果，再按 D-09 重新评审 |
 | [MOMO-US-007 换语言仍能接着聊，同一个伙伴继续听](stories/conversation/MOMO-US-007-language.md) | High | Deferred | 1/5 | MOMO-US-002、MOMO-US-005、第一批只用中文。要请说英文的人时恢复 |
 | [MOMO-US-008 在聊天中切换本机与 OpenAI 模型](stories/conversation/MOMO-US-008-model-switch.md) | High | Deferred | 2/5 | MOMO-US-001、只在开发机的聊天页上用，第一批用不到。要让试聊的人自己选模型时恢复 |

@@ -313,6 +313,27 @@ test('004/005 · 本机版本随审核一起提交，连续报喜后切换到倾
   assert.deepEqual(await a.query(sql`select * from memory_items where kind='fact'`), []);
 });
 
+test('005.11 · 好心情会带到别的会话，不会让下一条坏消息也得到欢快的回复', async t => {
+  const { a, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  const tones = [];
+  provider.generate = async prompt => {
+    tones.push(prompt.tone);
+    return '普通回复';
+  };
+  for (const input of ['好消息，今天很开心', '我成功了', '下班路上一直有人跟着我', '我奶奶走了']) {
+    await a.send(input, randomUUID(), await a.create());
+    await a.run();
+  }
+  assert.deepEqual(tones, ['bright', 'bright', 'warm', 'gentle']);
+  // The face and the voice of the answer follow the same tone. The mood itself is carried on as before.
+  assert.deepEqual(
+    (await a.query(sql`select reply_tone from turns order by source_no`)).map(row => row.reply_tone),
+    tones
+  );
+  assert.ok((await a.changes())[0].vad[0] > 0.3);
+});
+
 test('005.7 · 倾听不跨账号、会话、记忆授权或话题', async t => {
   const { a, b, provider } = await fixture(t);
   provider.localModel = 'qwen3:8b';

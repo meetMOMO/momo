@@ -1261,7 +1261,9 @@ export function localReply(input: string, mood: string, recent: readonly RecentI
   const unsaid = !mixed && !eased && !low && !high && ruleIntent(input) !== 'task';
   const agrees = down && low && !mixed && !eased;
   const heard = voice !== 'neutral' && (unsaid || agrees) ? voice : undefined;
-  let tone = mood;
+  // A good mood carried over from earlier messages says nothing about this one, which may be the worst news of the year in
+  // words no rule knows. Only a message that is glad itself, or sounds it, is met with cheer.
+  let tone = mood === 'bright' && emotion(input, baseline, 0).tone !== 'bright' ? 'warm' : mood;
   if (listen || mixed) tone = 'gentle';
   else if (eased) tone = 'warm';
   else if (low) tone = 'gentle';

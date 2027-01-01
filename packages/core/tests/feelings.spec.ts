@@ -29,8 +29,19 @@ test.each([
   '我家猫走丢了',
   '我睡不着',
   '升职了，但是和女朋友分手了',
+  '我奶奶走了',
+  '姥姥昨天走了',
+  '我爷爷走了三年了',
+  '我家猫丢了',
+  '养了八年的狗没了',
+  '狗狗没抢救过来',
+  '我爸没救回来',
+  '医生说可能是肿瘤',
+  '我妈查出来肺癌',
+  '检查结果是恶性的',
   'I got fired today',
   'We broke up',
+  'We lost the baby',
   'My dad is in the hospital'
 ])('005 · 难事只让当轮温和，不替用户断定情绪 %s', input =>
   expect(tones(input)).toEqual({ state: 'warm', reply: 'gentle' })
@@ -69,6 +80,18 @@ test.each([
   '我拿到offer了，但是家里不同意',
   '我已经毕业了',
   'I graduated in June.',
+  '我先走了',
+  '他走了',
+  '我走了啊，明天见',
+  '我妹走了',
+  '我妈走了个后门',
+  '纸巾没了',
+  '猫把杯子丢了',
+  '孩子把碗摔了',
+  '医生说不是肿瘤',
+  '检查结果没有恶性的',
+  '最近陷入了恶性循环',
+  '钱包丢了又找到了',
   'I won’t go',
   "I won't go",
   'My friend got fired'
@@ -80,3 +103,22 @@ test('005 · 倾听中提到的好结果是经过，不结束倾听，也不庆�
   const requested = { input: '先听我说', ageMs: 60_000 };
   expect(localReply('后来我被录取了', 'warm', [requested])).toEqual({ tone: 'gentle', mode: 'listen' });
 });
+
+// A mood is carried for hours and over conversations. Nobody is met with cheer because of what they said before.
+test.each([
+  '我奶奶走了',
+  '今天下班被人一路跟着',
+  '老板当着大家的面说了我半天',
+  '他把东西都搬走了',
+  '今天路上有点堵',
+  'The vet called back'
+])('005.11 · 之前的好心情不让这一句也欢快 %s', input => {
+  const before = emotion('今天好开心，抢到演唱会的票了', emotion('我成功了', baseline, 0).vad, 60_000).vad;
+  const { tone } = emotion(input, before, 60_000);
+  expect(tone).toBe('bright');
+  expect(localReply(input, tone).tone).not.toBe('bright');
+});
+test.each(['今天很开心', '好消息，我转正了', '我喜欢你陪我聊天', 'I am happy', 'I am so glad you asked'])(
+  '005.11 · 这一句自己是高兴的，照样欢快 %s',
+  input => expect(localReply(input, 'bright').tone).toBe('bright')
+);

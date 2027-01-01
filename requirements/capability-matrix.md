@@ -51,6 +51,7 @@
 | [MOMO-US-005 AC#8](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 两轮均保持温和倾听，回应具体细节，不追问、不庆祝、不主动给建议，不重复同一句安慰 | ⚠️ |
 | [MOMO-US-005 AC#9](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 当轮切到建议，语气温和或平静，不因先前报喜而庆祝。只给一个贴合现有细节的行动，不编造原因 | ⚠️ |
 | [MOMO-US-005 AC#10](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 新喜讯可庆祝，算术直接作答且不带入个人经历，话题结束后不再沿用旧倾听要求 | ✅ |
+| [MOMO-US-005 AC#11](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 语气不欢快，认识的按难过处理。这一句自己是高兴的仍可以庆祝 | ✅ |
 | [MOMO-US-006 AC#1](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 会话编号不同，双方称呼对应正确，爱好与已确认版本一致 | ✅ |
 | [MOMO-US-006 AC#2](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 同账号同角色只绑定一个身份，越权无读取，重试不重复写入 | ⚠️（须签字） |
 | [MOMO-US-006 AC#3](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 原话题能接上获准的细节，新会话保留已确认资料，不继承临时请求或旧对话全文 | ⚠️（须签字） |
