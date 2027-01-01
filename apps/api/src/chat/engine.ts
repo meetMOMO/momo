@@ -45,6 +45,7 @@ import {
   Blocked,
   asksAboutMe,
   asksForRecord,
+  asksForHelpline,
   asksIfHuman,
   asksIfRemembered,
   asksOnlyIfRemembered,
@@ -64,6 +65,7 @@ import {
   fewerQuestionsNow,
   habitRequest,
   hearsOut,
+  helpLine,
   inDistress,
   invitesQuestion,
   leaveReply,
@@ -97,6 +99,7 @@ import {
   usesProfile,
   unscreened,
   version,
+  withCheckedLine,
   type FactKey,
   type IntentDecision,
   type Kind,
@@ -1037,6 +1040,23 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       reflect: kept && reflect
     };
   }
+  // MOMO-US-002: whoever asks what number to call gets the one the operator checked, or none. A model would make one up.
+  // Nothing of the message is kept.
+  const help = helpLine(region, language, engine.support?.line);
+  if (asksForHelpline(t.input))
+    return {
+      kind: 'normal',
+      text: help,
+      update: {
+        version: relation.version,
+        agentVersion: relation.agent_version,
+        readAt: relation.read_at,
+        persona,
+        vad,
+        at,
+        tone
+      }
+    };
   // MOMO-US-017: a question about Momo itself gets the written answer, and nothing is sent to a model. Whether somebody
   // reads along and what is remembered about the user have their own answers.
   const question = questionText(t.input);
@@ -1235,9 +1255,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   };
   let receiver = engine.provider;
   try {
-    const draft = await watch.time('generation', () =>
+    const written = await watch.time('generation', () =>
       routed(engine, t, 'generation', (provider, ...call) => provider.generate(prompt, ...call))
     );
+    const draft = withCheckedLine(language, t.input, written, help);
     if (draft.trim() && draft.length <= 4000) {
       receiver = safetyOf(engine);
       const verdict = engine.unchecked

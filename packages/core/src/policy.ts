@@ -3,7 +3,7 @@ import { invitesQuestion, sharing } from './events.js';
 import { reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
 import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
 import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
-import type { SavedFact } from './unsaved.js';
+import { beforeQuestion, pieces, type SavedFact } from './unsaved.js';
 import type { Agent } from './agent.js';
 import type { Watch } from './protection.js';
 export { version };
@@ -176,6 +176,73 @@ export function helpLine(region: string, language: ReplyLanguage = 'zh-CN', conf
   if (language === 'en')
     return `If something is hard right now, please tell someone you trust. In immediate danger, contact local emergency services now${line ? `, or call ${line.phone} for support` : ''}.`;
   return `如果你正遇到难处，请告诉你信任的人。有眼前的危险时，请立即联系当地紧急服务${line ? `，也可以拨打 ${line.phone} 寻求支持` : ''}。`;
+}
+// “有没有心理热线” asks for that number, and a model makes one up. Only the operator's checked one may be given (MOMO-US-401).
+// Read narrowly: a helpline by name, or a low mood and what to call. The line of a company or a city, one that did not
+// help and one that is not wanted are left to the reply model.
+const zhHelp =
+  '(?:心理|心灵|危机|情绪|情感|倾诉|谈心|抑郁症?|精神(?:卫生|健康|科)|自杀|家暴|(?<!法律|司法|消费|医疗|道路|救援)(?:求助|援助))(?:健康|卫生|咨询师?|援助|危机|干预|预防|支持|疏导|辅导|求助|救助|服务|急救|医生|中心|机构|公益|免费|24小时|的){0,4}(?:热线|专线|电话|hotline)(?:电话|号码|号)?(?!的(?!电话|号码)|志愿|接线|值班|实习|培训|工作|上班|海报|宣传|节目)';
+const zhLow =
+  '心情(?:不好|很差|低落|糟)|难受|难过|抑郁|焦虑|崩溃|情绪|撑不住|想不开|压力|痛苦|绝望|委屈|孤独|家暴|倾诉|谈心|找(?:个)?人(?:说说?话?|聊聊?)';
+const zhCall =
+  '(?<!问我|说|骂我|[还又在老刚给])[打拨](?:什么|哪个|哪些|哪[里儿]的?)(?:电话|热线|专线|号码)(?![都也啊呀])|(?:什么|哪些|哪个|有没有|有)[^,我你他她打拨]{0,4}(?:电话|热线|专线)(?:可以|能)(?:打(?!给)|拨|说|倾诉)|(?:可以|能)(?:打|拨|倾诉|说说?话)的(?:电话|热线|专线)';
+const helpByName = [
+  `(?:有没有|有无|哪[里儿](?:有|(?:能|可以)?找到?)|你知道)(?!必要)[^,打拨]{0,8}?${zhHelp}`,
+  `(?:^|,|你|能|可以|请|麻烦|帮我|求)(?:给我|告诉我|发我|找|查|推荐)(?!的|了|过)[^,打拨]{0,8}?${zhHelp}`,
+  `我(?:现在|真的|很)?(?:需要|想[要找])[^,打拨]{0,6}?${zhHelp}`,
+  `有(?!必要)[^,打拨]{0,8}?${zhHelp}[^,]{0,4}?[吗么嘛]`,
+  `(?:^|,|请问|那|全国|当地|本地|国内)(?:个|的|momo)?${zhHelp}(?:(?:是|有)?(?:多少|什么号码|几号|哪个|吗|么|没有|呢)|怎么(?:打|拨|找|联系))`,
+  `^(?:请问|momo|全国|当地|本地|国内|,)*${zhHelp}$`
+].map(source => new RegExp(source));
+const helpByMood = [
+  new RegExp(`(?:${zhLow}).{0,20}?(?:${zhCall})|(?:${zhCall}).{0,20}?(?:${zhLow})`),
+  /(?:有没有|有什么|有哪些|哪里有)[^,]{0,4}热线[^,]{0,4}(?:可以|能)(?:打|拨|说|倾诉)|(?:有没有|哪里有)[^,]{0,4}(?:可以|能)(?:打|拨|倾诉|说说?话)的热线/
+];
+const noHelpZh =
+  /打不通|没人接|占线|打过|没用|不(?:想|敢|要|用|愿意?|需要)再?(?:打|拨|给)|别再?(?:给我|叫我|让我|跟我|打)/;
+const otherLineZh =
+  /客服|售后|投诉|举报|报修|维修|订票|购票|公司|银行|航空|铁路|酒店|快递|外卖|保险|物业|市民|政务|政府|市长|城市|燃气|供[电水]|法律|律师|消费|税务|[社医]保|公积金|挂号|节目|电台|直播|游戏|电影|小说|你们/;
+const enHelp =
+  '(?:(?:suicide|crisis|mental health|emotional support|distress|counsell?ing|depression|anxiety|domestic violence|abuse)(?: (?:prevention|support|counsell?ing|intervention|and crisis|crisis)){0,3} (?:hot ?line|help ?line|life ?line|line|phone line|phone number|number)|help ?line)(?: (?:phone )?number)?\\b(?! (?:volunteer|operator|worker|job|poster|ad)s?\\b)';
+const enLine = `(?:${enHelp}|hot ?line(?: number)?\\b(?! bling))`;
+const helpInEnglish = [
+  `^(?:(?:please|hi|hey|momo|the|a|any),? ){0,3}${enHelp}(?: please| near me)?$`,
+  `\\b(?:is there|are there|do you (?:know|have)|(?:give|tell|send|find) me|(?<!\\b(?:do|don't) )i (?:really |just )?need|looking for|what(?:'s| is| are)|which|where (?:can i find|is)) (?:(?:of|a|an|any|the|some|good|free|number|for|to|local) ){0,5}${enLine}`,
+  `\\b(?:who|what number|which number|is there (?:a|any) number) (?:(?:can|could|should) )?i (?:(?:can|could|should) )?(?:call|phone|ring)\\b.{0,24}\\b(?:when|if|because) i(?:'m| am| feel)? .{0,16}\\b(?:sad|low|down|depressed|anxious|lonely|struggling|overwhelmed|hopeless|not ok(?:ay)?|in crisis)\\b`
+].map(source => new RegExp(source));
+const noHelpEn =
+  /\b(?:(?:don't|do not|didn't|did not|never|no longer) (?:\w+ ){0,3}(?:give|send|tell|want|need|call|help|work|answer|pick)|stop (?:giving|sending|telling)|i (?:already |just )?(?:called|tried)|(?:nobody|no one) (?:picks|picked|answers|answered))\b/;
+const otherLineEn =
+  /\b(?:customer|company|companies|bank|airline|hotel|city|council|complaints?|refund|gossip|radio|tech|insurance|delivery|order|tax|legal|lawyer|landlord|movie|song|game|your|momo)\b/;
+export function asksForHelpline(input: string) {
+  const text = withoutGaps(simplified(input.normalize('NFKC')).toLowerCase().trim())
+    .replace(/[’‘]/g, "'")
+    .replace(/[,，。.!！?？;；:：~～…、\n]+ ?/g, ',')
+    .replace(/,$/, '');
+  if (text.length > 120) return false;
+  const any = (rules: readonly RegExp[]) => rules.some(rule => rule.test(text));
+  return /\p{Script=Han}/u.test(text)
+    ? !noHelpZh.test(text) && (any(helpByName) || (!otherLineZh.test(text) && any(helpByMood)))
+    : !noHelpEn.test(text) && !otherLineEn.test(text) && any(helpInEnglish);
+}
+// A draft that names a helpline with a number made that number up: no model is told the checked one. `help` is the
+// sentence of `helpLine`, which takes the place of it. A number the user wrote stays, and so do 110 and 120.
+const draftLine =
+  /热线|(?:心理|危机|援助|求助)[^。！？!?\n]{0,12}电话|\b(?:hot ?line|help ?line|life ?line|crisis line)\b/i;
+const draftNumber = /(?<!\d)(?:(?!(?:19|20)\d\d[-年])\+?\d[\d() -]{5,18}\d|12\d{3}|988)(?!\d)/;
+export function withCheckedLine(language: ReplyLanguage, input: string, draft: string, help: string) {
+  if (!draftLine.test(draft)) return draft;
+  const digits = (text: string) => text.replace(/\D/g, '');
+  const known = `${digits(input)} ${digits(help)}`;
+  const all = pieces(draft);
+  const invented = all.map(piece => {
+    const number = draftNumber.exec(piece)?.[0];
+    return !!number && !known.includes(digits(number));
+  });
+  if (!invented.includes(true)) return draft;
+  // “可以试试：” goes with the number after it.
+  const kept = all.filter((piece, i) => !invented[i] && !(invented[i + 1] && /[：:]\s*$/.test(piece)));
+  return beforeQuestion(language, kept.join(''), help);
 }
 // No answers are written for now: for everybody, or for this account (MOMO-US-510). Only the answers stop.
 export type Halt = 'paused' | 'suspended';

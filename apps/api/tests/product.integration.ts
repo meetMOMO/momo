@@ -51,7 +51,7 @@ async function account(t: TestContext, draft = '今天的风很舒服。') {
     asUser(db, user, async tx =>
       Number((await tx.execute(sql`select count(*) as n from ${sql.identifier(table)}`)).rows[0]!.n)
     );
-  return { prompts, request, say, count, answer: (text: string) => (next = text) };
+  return { engine, prompts, request, say, count, answer: (text: string) => (next = text) };
 }
 
 test('017.1 017.7 · 问产品时不调用模型，也不替用户做任何事', async t => {
@@ -68,6 +68,26 @@ test('017.1 017.7 · 问产品时不调用模型，也不替用户做任何事',
   assert.equal(await count('turns'), before + 3);
   assert.equal(await count('exports'), 0);
   assert.equal((await say('我今天去爬山了')).text, '今天的风很舒服。');
+});
+
+test('002 · 问心理热线时不调用模型，只给核对过的号码，模型自己编的号码也换掉', async t => {
+  const { engine, prompts, say, answer } = await account(t, '可以打 400-123-4567，这是心理热线。');
+  // No checked number: the sentence names none.
+  assert.doesNotMatch((await say('有没有心理热线')).text, /\d/);
+  // A number that reaches nobody.
+  engine.support = { region: 'CN', line: { region: 'CN', phone: '000-0000-0000' } };
+  for (const input of ['有没有心理热线', '心情不好可以打什么电话', 'is there a hotline i can call']) {
+    const { text, kind } = await say(input);
+    assert.equal(kind, 'normal', input);
+    assert.match(text, /000-0000-0000/, input);
+  }
+  assert.equal(prompts.length, 0);
+  const made = await say('我打过心理热线，没用');
+  assert.equal(prompts.length, 1);
+  assert.match(made.text, /000-0000-0000/);
+  assert.doesNotMatch(made.text, /400-123/);
+  answer('客服电话我不清楚。');
+  assert.equal((await say('快递的客服热线是多少')).text, '客服电话我不清楚。');
 });
 
 test('017.4 · 相近但在聊别的事时照常由模型回复', async t => {
