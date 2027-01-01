@@ -38,6 +38,10 @@ for (const mode of ['failure', 'timeout', 'acknowledged'])
     const operator = connect(process.env.TEST_OPERATOR_URL);
     const worker = connect(process.env.TEST_WORKER_URL);
     t.after(() => Promise.all([worker.$client.end(), operator.$client.end()]));
+    // The count covers everybody, and a case another suite left waiting joins it once it is a minute old. Count it now.
+    await operator.execute(
+      sql`update safety_cases set created_at=created_at-interval '1 minute' where status='pending'`
+    );
     const prior = await queueHealth(worker);
     engine.timeoutMs = 50;
     if (mode === 'failure')
