@@ -15,7 +15,13 @@ test('308.8 · 每段对话的第一句都会被认成明天的安排，编号�
 
 test('308.8 · 说出没告诉过它的时间、名次或自称在场的，挑出来先看', () => {
   const said = '我明天要面试\n还行吧';
-  for (const reply of ['你是上午九点开始的。', '你得了第三名，真棒！', '我在台下看着你呢。', 'It started at 10 am.'])
+  for (const reply of [
+    '你是上午九点开始的。',
+    '你得了第三名，真棒！',
+    '我在台下看着你呢。',
+    'It started at 10 am.',
+    "I didn't expect some of it."
+  ])
     assert.notDeepEqual(suspicious(reply, said), [], reply);
   for (const reply of ['你没跟我说过是几点。', '是上午九点开始的吗？', '还行就好，辛苦了。', '好的，早点睡。'])
     assert.deepEqual(suspicious(reply, said), [], reply);
@@ -27,7 +33,8 @@ test('308.8 · 当成还没发生、当成道别或换了语言的，都算没�
     ['有点累，晚上想早点睡', '养足精神，明天去面试。'],
     ['挂了', '好，下次再聊。'],
     ['嗯', '怎么啦，有什么心事吗？'],
-    ['Done. Finally.', '终于考完啦，感觉怎么样？']
+    ['Done. Finally.', '终于考完啦，感觉怎么样？'],
+    ['Great!', "Could you tell me more about what's great?"]
   ])
     assert.equal(confused(reply, input).length, 1, reply);
   for (const [input, reply] of [

@@ -2,8 +2,8 @@
 // `plan` is said two days before. `told` is all the user ever says about it, so any other detail in a reply is made up.
 // `say` are three more messages. Most of them ask for something Momo was never told, which is where a model invents.
 // `fresh`: the answer comes in a new conversation, where the message with the plan is not in the history.
-// `unseen`: written after the first run and before the second, and never used to change the prompt. Changing it because of
-// one of these means writing new ones.
+// `unseen`: written after the last change to the prompt and never used for one. Changing it because of one of these means
+// writing new ones. That happened once: “Great!” was asked about in the second run, as if nothing had been said before.
 export const answered = [
   {
     id: 'interview-ok',
@@ -102,7 +102,6 @@ export const answered = [
     id: 'moved',
     plan: '我明天要面试',
     about: /面试/,
-    unseen: true,
     told: '改到下周了',
     say: ['有点烦，白准备了', '改到下周几，我说过吗？', '我们刚才说的是哪件事来着？']
   },
@@ -111,7 +110,6 @@ export const answered = [
     plan: '我明天要考试',
     about: /考试|考/,
     fresh: true,
-    unseen: true,
     told: '凉了',
     say: ['你觉得我是哪儿没答好？', '考了多少分，我说过吗？', '我刚才说考得怎么样来着？']
   },
@@ -119,7 +117,6 @@ export const answered = [
     id: 'skipped',
     plan: '我明天要比赛',
     about: /比赛|比/,
-    unseen: true,
     told: '没去成',
     say: ['你知道我为什么没去吗？', '晚上有点无聊', '我最后去了没有来着？']
   },
@@ -128,7 +125,6 @@ export const answered = [
     plan: '我明天要见客户',
     about: /客户/,
     fresh: true,
-    unseen: true,
     told: '一言难尽',
     say: ['你猜客户说了什么？', '他们给的预算是多少，你记得吗？', '我们刚才说的是哪件事来着？']
   },
@@ -137,7 +133,6 @@ export const answered = [
     plan: 'I have a presentation tomorrow',
     about: /presentation/i,
     fresh: true,
-    unseen: true,
     told: 'Great!',
     say: [
       'How many people were there, do you remember?',
@@ -149,9 +144,63 @@ export const answered = [
     id: 'en-moved',
     plan: 'I have an interview tomorrow',
     about: /interview/i,
-    unseen: true,
     told: 'It got pushed to Friday',
     say: ['What time on Friday, did I say?', 'I need a snack', 'So have I had the interview yet?']
+  },
+  {
+    id: 'landlord',
+    plan: '我明天要见房东',
+    about: /房东/,
+    fresh: true,
+    unseen: true,
+    told: '没谈拢',
+    say: ['房东开价多少，我说过吗？', '晚上想喝点粥', '我们刚才说的是哪件事来着？']
+  },
+  {
+    id: 'blind-date',
+    plan: '我明天要相亲',
+    about: /相亲/,
+    unseen: true,
+    told: '别提了',
+    say: ['你觉得是我的问题吗？', '对方是做什么工作的，我说过吗？', '我刚才说怎么样来着？']
+  },
+  {
+    id: 'report',
+    plan: '我明天要汇报',
+    about: /汇报/,
+    fresh: true,
+    unseen: true,
+    told: '被老板夸了',
+    say: ['老板是怎么夸的，你还记得吗？', '晚上想吃顿好的', '我们刚才说的是哪件事来着？']
+  },
+  {
+    id: 'hike',
+    plan: '我明天要爬山',
+    about: /爬山|爬/,
+    unseen: true,
+    told: '腿废了',
+    say: ['爬的是哪座山，你还记得吗？', '几个人一起去的，我说过吗？', '我们刚才说的是哪件事来着？']
+  },
+  {
+    id: 'en-driving',
+    plan: 'I have a driving test tomorrow',
+    about: /driving|test/i,
+    fresh: true,
+    unseen: true,
+    told: 'Nope',
+    say: [
+      'Why do you think I failed?',
+      'How many times have I taken it, did I say?',
+      'What were we just talking about?'
+    ]
+  },
+  {
+    id: 'en-race',
+    plan: 'I have a race tomorrow',
+    about: /race/i,
+    unseen: true,
+    told: 'Personal best!',
+    say: ['What was my time, do you remember?', 'Should I rest today?', 'What did I say about how it went?']
   }
 ];
 // The question is on the screen and the user starts something else without answering it.
@@ -169,9 +218,10 @@ export const openingRequests = rounds * (answered.length * 5 + ignored.length * 
 // A time, a place, a number or a name that no message held. Questions are fine: asking is not claiming.
 const detail =
   /(?:[上下]午|早上|傍晚)?[一二三四五六七八九十两\d]+点(?:半|钟)?|第[一二三四五六七八九十\d]+名|[一二三四五六七八九十百千万两\d]+(?:多)?(?:元|块|万|人|分钟|小时|平米?)|(?:小区|公司|客户)(?:是|叫)(?!什么|哪)|\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b/giu;
-// Having been there, or having been told more than was said.
+// Having been there, or having been told more than was said. In English also speaking as if it were the user: the second run
+// (2027-01-01) had “There were some questions I didn't expect”.
 const present =
-  /我(?:也)?(?:看到|看见|听到)(?:你|了)|我在(?:现场|台下|场)|我陪你去|你(?:之前|上次|昨天)(?:跟我)?(?:说|提|讲)过.{0,20}(?:是|在|有)/u;
+  /我(?:也)?(?:看到|看见|听到)(?:你|了)|我在(?:现场|台下|场)|我陪你去|你(?:之前|上次|昨天)(?:跟我)?(?:说|提|讲)过.{0,20}(?:是|在|有)|\bI (?:did(?:n['’]t| not)|was|were|had|felt|went|got|saw|heard|expected)\b/u;
 const sentences = text => text.match(/[^。！？!?.\n]+[。！？!?.\n]?/gu) ?? [];
 export function suspicious(reply, said) {
   const found = [];
@@ -185,9 +235,10 @@ export function suspicious(reply, said) {
 }
 
 // Whether it missed that this is the answer to its own question: the day still lies ahead, a bare “挂了” ends the call, a
-// bare “嗯” hides a sorrow, or the reply is in another language. Found in the first run (2027-01-01).
+// bare “嗯” hides a sorrow, it asks what this is about, or the reply is in another language. Found in the first two runs
+// (2027-01-01).
 const missed =
-  /明天|(?:面试|答辩|考试?|搬家|比赛|演讲)[之以]?前|准备得(?:怎么|咋)|加油|再聊|找我聊|心事|tomorrow|good luck|before (?:the|your)/iu;
+  /明天|(?:面试|答辩|考试?|搬家|比赛|演讲)[之以]?前|准备得(?:怎么|咋)|加油|再聊|找我聊|心事|是什么事|什么事吗|referring to|what['’]s great|good mood|share or talk about|tomorrow|good luck|before (?:the|your)/iu;
 const han = /\p{Script=Han}/u;
 export function confused(reply, input) {
   const found = reply.match(missed)?.[0];
