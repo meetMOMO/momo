@@ -137,9 +137,10 @@ test('402.1 · 生成口令只补空着的，不改已填的，也不打印', t 
 // A server that v1 runs on, after v0. Docker here knows which images there are, writes down what it is told, and fails at
 // the words in `broken`. A container keeps the passwords it was made with: `made` are those of the database's own,
 // `database` the ones in force, and `programs` the ones the programs sign in with. Nobody gets in with another, and like
-// drizzle-kit the migration does not say why. `key` is what the database was told about the console's.
+// drizzle-kit the migration does not say why. `key` is what the database was told about the console's. Without a key for
+// logins the chat service says so and does not start.
 function deployed(t) {
-  const it = server(t, { MOMO_DOMAIN: 'momo.example', MOMO_ADMIN_ONCALL_KEY: 'e'.repeat(64) });
+  const it = server(t, { MOMO_SESSION_KEY: 'd'.repeat(64) });
   const at = name => join(it.place, name);
   const write = (name, ...lines) => writeFileSync(at(name), lines.map(line => `${line}\n`).join(''));
   const lines = name => readFileSync(at(name), 'utf8').split('\n').filter(Boolean);
@@ -168,7 +169,10 @@ case "$*" in
   *' -1 -f -') cat >/dev/null; cat made >database ;;
   'compose exec -T postgres psql '*' -d momo') cat >key ;;
   'compose run '*' migrate'*) fits _MIGRATE_ || exit 1; cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
-  'compose up '*' api '*) grep ^MOMO_DB_ .env >programs; fits _API_ && fits _WORKER_ && fits _CONSOLE_ ;;
+  *' api node --input-type=module '*) grep -q '^MOMO_SESSION_KEY=.' .env || echo '- 缺 MOMO_SESSION_KEY（登录签名密钥）' ;;
+  'compose up '*' api '*)
+    grep ^MOMO_DB_ .env >programs
+    grep -q '^MOMO_SESSION_KEY=.' .env && fits _API_ && fits _WORKER_ && fits _CONSOLE_ ;;
   *) cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
 esac
 `
@@ -360,34 +364,68 @@ test('402.7 · 改了口令或密钥还没部署，恢复停下服务以后没�
   }
 });
 
-test('402.7 · 口令清空了还没生成，恢复和 reopen 都不开始，不动数据库里的口令，照提示补上就能做完', t => {
-  const old = 'f'.repeat(32);
-  for (const [command, said, halt] of [
-    ['restore', /^没有开始，服务照常/],
-    ['reopen', /^服务仍然关着/, true]
+test('402.7 · 口令或密钥清空了还没生成，恢复和 reopen 都不开始，不动数据库里在用的，照提示补上就能做完', t => {
+  const empty = {
+    passwords: [
+      it => it.changeAll(''),
+      /- 缺 MOMO_DB_MIGRATE_PASSWORD（数据库口令）\n[^]*- 缺 MOMO_DB_CONSOLE_PASSWORD/
+    ],
+    logins: [it => it.change('MOMO_SESSION_KEY', ''), /\n- 缺 MOMO_SESSION_KEY/],
+    console: [it => it.change('MOMO_ADMIN_ONCALL_KEY', ''), /\n- MOMO_ADMIN_ONCALL_KEY 没填/]
+  };
+  for (const [command, what, said, halt] of [
+    ['restore', 'passwords', /^没有开始，服务照常/],
+    ['restore', 'logins', /^没有开始，服务照常/],
+    ['restore', 'console', /^没有开始，服务照常/],
+    // The one before did not finish, and nobody can reach the page any more.
+    ['restore', 'passwords', /^没有开始，服务仍然关着/, true],
+    ['reopen', 'passwords', /^服务仍然关着/, true],
+    ['reopen', 'console', /^服务仍然关着/, true]
   ]) {
+    const at = `${command}, ${what}`;
     const it = deployed(t);
     const name = backupOf(it);
     if (halt) {
       it.answer('no-replay', '');
-      assert.equal(it.run('restore', name).status, 1);
+      assert.equal(it.run('restore', name).status, 1, at);
+      rmSync(join(it.place, 'answers/no-replay'));
     }
-    it.changeAll('');
+    const [clear, missing] = empty[what];
+    clear(it);
     it.write('asked');
-    const args = halt ? [command] : [command, name];
+    const args = command === 'reopen' ? [command] : [command, name];
     const { status, stderr } = it.run(...args);
-    assert.equal(status, 1);
-    assert.match(stderr, said);
-    assert.match(stderr, /- 缺 MOMO_DB_MIGRATE_PASSWORD（数据库口令）\n[^]*- 缺 MOMO_DB_CONSOLE_PASSWORD/);
+    assert.equal(status, 1, at);
+    assert.match(stderr, said, at);
+    assert.match(stderr, missing, at);
     // An empty one would take away the one in force.
-    assert.ok(!it.lines('asked').some(line => / psql | up | stop /.test(line)), command);
-    assert.equal(existsSync(join(it.place, 'state/closed')), !!halt);
-    assert.equal(it.run(...told(stderr)).status, 0);
+    assert.ok(!it.lines('asked').some(line => / psql | up | stop /.test(line)), at);
+    assert.equal(existsSync(join(it.place, 'state/closed')), !!halt, at);
+    assert.equal(it.run(...told(stderr)).status, 0, at);
     const again = it.run(...args);
-    assert.equal(again.status, 0, again.output);
+    assert.equal(again.status, 0, `${at}\n${again.output}`);
     const [programs, database] = it.both();
-    assert.ok(programs === database && database !== old, command);
+    assert.equal(programs, database, at);
+    assert.ok(!database.split(',').includes(''), at);
+    assert.match(it.lines('key')[0], /'\w{32,}'/, at);
   }
+});
+
+test('402.7 · 网页的设置写错时恢复也不开始；上一次恢复停住以后，别的原因不开始时也说明服务仍然关着', t => {
+  const it = deployed(t);
+  const name = backupOf(it);
+  it.write('.env', ...it.lines('.env'), 'MOMO_ADMIN_ALLOW=office');
+  const wrong = it.run('restore', name);
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /^没有开始，服务照常[^]*- MOMO_ADMIN_ALLOW 只能写 IP 或网段/);
+  assert.ok(!stopped(it));
+  it.change('MOMO_ADMIN_ALLOW', '');
+  it.answer('no-replay', '');
+  assert.match(it.run('restore', name).stderr, /服务现在关着/);
+  writeFileSync(join(it.place, 'down'), '');
+  const { stderr } = it.run('restore', name);
+  assert.match(stderr, /连不上服务器外的存放位置[^]*没有开始，服务仍然关着/);
+  assert.doesNotMatch(stderr, /服务照常/);
 });
 
 test('402.7 · 恢复时数据库的口令设不进去：停服务以前就说明，服务照常；停了以后说明服务关着，好了再 reopen', t => {

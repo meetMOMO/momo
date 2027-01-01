@@ -374,32 +374,35 @@ on_side() {
     dc "$(saved current)" run --rm --no-deps -T -e DATABASE_URL migrate "$@"
 }
 restore() {
-  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem old public=''
+  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem old public='' still='服务照常'
   is_backup "$name" || fail '没有这份备份。用 ./momo.sh backup list 看有哪些，写文件名，不带目录。'
   file=backups/$name
+  # The one before may have stopped halfway.
+  [ ! -f state/closed ] || still='服务仍然关着'
   docker run --rm --network none "momo-server:$version" test -f packages/database/dist/replay.js </dev/null 2>/dev/null ||
-    fail '现在运行的版本还没有恢复功能，先部署新的版本。没有开始，服务照常。'
-  problem=$(password_problems)
-  [ -z "$problem" ] || fail "没有开始，服务照常。请先改好 .env：
+    fail "现在运行的版本还没有恢复功能，先部署新的版本。没有开始，${still}。"
+  # As before a deployment. Further down the service is stopped already, and the programs would not start again.
+  problem=$(all_problems "$version")
+  [ -z "$problem" ] || fail "没有开始，${still}。请先改好 .env：
 $problem
-空着的口令运行 ./momo.sh secrets 生成，再恢复一次。"
+空着的口令和密钥运行 ./momo.sh secrets 生成，再恢复一次。"
   if [ -n "$lost" ] || [ -n "$(setting MOMO_OFFSITE)" ]; then
     problem=$(offsite_problems)
     [ -z "$problem" ] || fail "没有开始，请先改好 .env：
 $problem"
-    note=$(register_marker) || fail '连不上服务器外的存放位置，核对不了删除登记。没有开始，服务照常。'
+    note=$(register_marker) || fail "连不上服务器外的存放位置，核对不了删除登记。没有开始，${still}。"
     # A note that cannot be read must not pass for "nothing was ever copied".
     if [ "$note" = broken ]; then
       [ -z "$lost" ] || fail '服务器外的删除登记缺了核对记录，不知道它全不全，不能用来恢复。没有开始。'
       # Or `backup register` would find nothing new for the rest of the hour.
       rm -f state/register
-      fail '服务器外的删除登记缺了核对记录。没有开始，服务照常。先运行 ./momo.sh backup register，它会补上，或者说明怎么办。'
+      fail "服务器外的删除登记缺了核对记录。没有开始，${still}。先运行 ./momo.sh backup register，它会补上，或者说明怎么办。"
     elif [ -n "$note" ]; then
       read -r _ seq digest <<<"$note"
       marker="{\"seq\":$seq,\"digest\":\"$digest\"}"
     fi
     # Real people may have been on the server that this one takes over from.
-    public=$(away 'if [ -e register.public ]; then echo t; fi' </dev/null) || fail '连不上服务器外的存放位置。没有开始，服务照常。'
+    public=$(away 'if [ -e register.public ]; then echo t; fi' </dev/null) || fail "连不上服务器外的存放位置。没有开始，${still}。"
     [ "$public" != t ] || keep_public
   fi
   if [ ! -f "$file" ]; then
@@ -407,13 +410,13 @@ $problem"
     say '从服务器外取回…'
     away "cat $name" </dev/null >"$file.partial" && mv "$file.partial" "$file" || {
       rm -f "$file.partial"
-      fail '没有取回这份备份。没有开始，服务照常。'
+      fail "没有取回这份备份。没有开始，${still}。"
     }
   fi
   mark=$(stamp "$(clock)" | tr 'A-Z' 'a-z')
   side=momo_restore_$mark
   say '打开备份，放进单独的数据库…'
-  drop_unfinished || fail '上一次没做完的恢复留下的数据库删不掉。没有开始，服务照常。'
+  drop_unfinished || fail "上一次没做完的恢复留下的数据库删不掉。没有开始，${still}。"
   root -c "create database $side" </dev/null
   if ! root -c "revoke connect on database $side from public" -c "grant connect,create on database $side to momo_migrate" </dev/null ||
     ! key=$(key_of "$version" "$file") ||
@@ -421,7 +424,7 @@ $problem"
     ! base=$(dc "$version" exec -T postgres psql -X -q -A -t -F ' ' -U postgres -d "$side" -c 'select seq,digest from recovery.head' </dev/null) ||
     [ -z "$base" ]; then
     root -c "drop database if exists $side with (force)" </dev/null >/dev/null 2>&1 || true
-    fail '这份备份打不开：不完整，被改动过，或者是用另一把密钥加密的。换过密钥的话，把那时的密钥填进 .env 的 MOMO_BACKUP_KEY_OLD。没有恢复，服务照常。'
+    fail "这份备份打不开：不完整，被改动过，或者是用另一把密钥加密的。换过密钥的话，把那时的密钥填进 .env 的 MOMO_BACKUP_KEY_OLD。没有恢复，${still}。"
   fi
   say '把它迁移到现在的版本…'
   # The migration signs in with the password in .env, which may not have been deployed yet. The programs that run keep
@@ -435,7 +438,7 @@ $problem"
     ! on_side node dist/migrated.js </dev/null >>state/migrate.log 2>&1; then
     root -c "drop database if exists $side with (force)" </dev/null >/dev/null 2>&1 || true
     tail -n 3 state/migrate.log | sed 's/^/    /' >&2
-    fail '备份迁移不到现在的版本。没有恢复，服务照常。'
+    fail "备份迁移不到现在的版本。没有恢复，${still}。"
   fi
 
   say '停下服务…'
@@ -494,10 +497,10 @@ reopen() {
   local version problems public
   version=$(saved current)
   [ -f state/closed ] || fail '服务没有因为恢复关着。看 ./momo.sh status。'
-  problems=$(password_problems)
+  problems=$(password_problems "$version")
   [ -z "$problems" ] || fail "服务仍然关着。请先改好 .env：
 $problems
-空着的口令运行 ./momo.sh secrets 生成，再运行 ./momo.sh reopen。"
+空着的口令和密钥运行 ./momo.sh secrets 生成，再运行 ./momo.sh reopen。"
   say '启动程序，先不对外开放…'
   # They start with the passwords and the key in .env. What was changed there may not have been deployed yet, and after a
   # restore the key in the database is an old one.
