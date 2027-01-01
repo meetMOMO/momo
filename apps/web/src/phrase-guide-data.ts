@@ -184,8 +184,8 @@ export const phraseGuide: Section[] = [
         id: 'city',
         title: t('现居地', 'Current city'),
         effect: t(
-          '新城市会结束旧的居住记录，以前住过的仍能追问。只记名单上的城市，区、县和小镇不记。',
-          'A new city ends the previous record; earlier cities can still be asked about. Only cities on a fixed list are kept, not districts or towns.'
+          '新城市会结束旧的居住记录，以前住过的仍能追问。只记名单上的城市，大城市里好认的区记成所在的城市，县和小镇不记。',
+          'A new city ends the previous record; earlier cities can still be asked about. Only cities on a fixed list are kept. A well-known district counts as its city, a town does not.'
         ),
         hits: [
           { text: '我住在苏州' },
@@ -200,6 +200,7 @@ export const phraseGuide: Section[] = [
         misses: [
           { text: '我朋友住在苏州', note: someoneElse },
           { text: '我打算搬到杭州', note: t('计划还没发生', 'A plan has not happened yet') },
+          { text: '我去年住在北京', note: t('已经过去的事', 'Something that is over') },
           { text: '我搬到出租屋了', note: t('没有说是哪个城市', 'It does not say which city') }
         ]
       },

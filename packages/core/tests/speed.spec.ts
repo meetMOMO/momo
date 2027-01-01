@@ -128,6 +128,24 @@ test('名字 · 称呼、改名和英文的说法重复到很长', () => {
   ])
     for (const end of ['', '吧', 'x']) inTime(() => proposals(long('叫我', part, end, 20_000), now));
 });
+test('现居地 · 搬家、离开和时间的说法重复到很长', () => {
+  for (const part of [
+    '我搬到',
+    '以后',
+    '搬家了，',
+    '离开',
+    '又回',
+    '坐标',
+    '从',
+    '一年',
+    'i moved to ',
+    'Santa ',
+    'from '
+  ])
+    for (const start of ['', '我搬到', 'I moved to '])
+      for (const end of ['', 'x'])
+        inTime(() => proposals(long(start, part, end, 20_000), now, undefined, undefined, '杭州'));
+});
 test('安排 · 日期、「要」和停顿重复到很长', () => {
   for (const part of ['明天', '明天要', '我', '三点', '还', '一', '我，', '有点紧张', ' ', '\t', 'a ', 'tomorrow '])
     for (const start of ['', '周六，', 'i have '])

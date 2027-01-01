@@ -56,7 +56,7 @@ const abroad =
   '鹿特丹/Rotterdam 海牙/The_Hague 乌得勒支/Utrecht 埃因霍温/Eindhoven 布鲁塞尔/Brussels 安特卫普/Antwerp 布鲁日/Bruges 卢森堡/Luxembourg 苏黎世/Zurich/Zürich 日内瓦/Geneva 巴塞尔/Basel 伯尔尼/Bern 洛桑/Lausanne ' +
   '马德里/Madrid 巴塞罗那/Barcelona 瓦伦西亚/Valencia 塞维利亚/Seville 里斯本/Lisbon 波尔图/Porto 哥本哈根/Copenhagen 斯德哥尔摩/Stockholm 哥德堡/Gothenburg 马尔默/Malmo/Malmö 奥斯陆/Oslo 卑尔根/Bergen ' +
   '赫尔辛基/Helsinki 雷克雅未克/Reykjavik 塔林/Tallinn 里加/Riga 维尔纽斯/Vilnius 开罗/Cairo 亚历山大/Alexandria 卡萨布兰卡/Casablanca 突尼斯/Tunis 内罗毕/Nairobi 亚的斯亚贝巴/Addis_Ababa 拉各斯/Lagos ' +
-  '阿布贾/Abuja 阿克拉/Accra 达累斯萨拉姆/Dar_es_Salaam 约翰内斯堡/约堡/Johannesburg 开普敦/Cape_Town 德班/Durban 纽约/New_York/New_York_City/NYC 洛杉矶/Los_Angeles/LA 芝加哥/Chicago 休斯顿/休斯敦/Houston ' +
+  '阿布贾/Abuja 阿克拉/Accra 达累斯萨拉姆/Dar_es_Salaam 约翰内斯堡/约堡/Johannesburg 开普敦/Cape_Town 德班/Durban 纽约/New_York/New_York_City/NYC/Brooklyn/Manhattan/Queens 洛杉矶/Los_Angeles/LA 芝加哥/Chicago 休斯顿/休斯敦/Houston ' +
   '旧金山/三藩市/San_Francisco/SF 西雅图/Seattle 波士顿/Boston 费城/Philadelphia 华盛顿/Washington_DC 圣何塞/San_Jose 圣地亚哥/San_Diego 达拉斯/Dallas 奥斯汀/Austin 圣安东尼奥/San_Antonio ' +
   '菲尼克斯/Phoenix 拉斯维加斯/Las_Vegas 丹佛/Denver 亚特兰大/Atlanta 迈阿密/Miami 奥兰多/Orlando 坦帕/Tampa 底特律/Detroit 明尼阿波利斯/Minneapolis 匹兹堡/Pittsburgh 克利夫兰/Cleveland 哥伦布/Columbus ' +
   '巴尔的摩/Baltimore 夏洛特/Charlotte 纳什维尔/Nashville 新奥尔良/New_Orleans 盐湖城/Salt_Lake_City 波特兰/Portland 萨克拉门托/Sacramento 尔湾/Irvine 帕洛阿托/Palo_Alto 奥克兰/Auckland/Oakland 火奴鲁鲁/檀香山/Honolulu ' +
@@ -69,6 +69,12 @@ const athome =
   '大连/Dalian 厦门/Xiamen 宁波/Ningbo 昆明/Kunming 哈尔滨/Harbin 沈阳/Shenyang 济南/Jinan 合肥/Hefei 福州/Fuzhou 南昌/Nanchang 贵阳/Guiyang 南宁/Nanning 太原/Taiyuan 石家庄/Shijiazhuang 长春/Changchun 兰州/Lanzhou ' +
   '乌鲁木齐/Urumqi 拉萨/Lhasa 海口/Haikou 三亚/Sanya 珠海/Zhuhai 东莞/Dongguan 佛山/Foshan 无锡/Wuxi 常州/Changzhou 温州/Wenzhou 嘉兴/Jiaxing 绍兴/Shaoxing 桂林/Guilin 大理/Dali 丽江/Lijiang 香港/Hong_Kong 澳门/Macau/Macao ' +
   '台北/Taipei 高雄/Kaohsiung 台中/Taichung 台南/Tainan';
+// Parts of a large city that people name without the city. Only those that are in one city alone: 朝阳区 and 鼓楼 are in
+// several. Without them “我搬到浦东了” would leave the user in 杭州.
+const districts =
+  '北京/海淀/西城/丰台/石景山/昌平/顺义/望京/亦庄/回龙观/天通苑/五道口/中关村/三里屯/西二旗 上海/浦东/徐汇/徐家汇/陆家嘴/张江/静安/黄浦/虹口/杨浦/闵行/松江/青浦/奉贤/崇明 ' +
+  '广州/天河/越秀/番禺/海珠/荔湾/花都 深圳/福田/罗湖/宝安/龙岗 杭州/余杭/萧山/拱墅/临平 南京/江宁/秦淮/建邺/浦口 武汉/武昌/汉口/汉阳/光谷 成都/武侯/青羊/双流/成华 ' +
+  '重庆/渝北/渝中/沙坪坝/九龙坡 西安/雁塔/未央 香港/九龙/新界/旺角/尖沙咀/铜锣湾/沙田/元朗/屯门/荃湾/观塘';
 // Ordinary words as well. “我住在日照很好的房间” is about the light, so nothing else may follow them.
 const words = new Set(
   '日照 来宾 白银 北海 大同 安康 安宁 江山 平湖 弥勒 天门 仙桃 铁力 富锦 中山 桃园 新民 大安 高平 兴平 永安 福安 宁安 东港 新山 光州 新北'.split(
@@ -78,6 +84,12 @@ const words = new Set(
 
 const parts = new Set(small.split(' '));
 const known = new Map([...large.split(' '), ...parts].map(name => [name, name]));
+// Nothing may follow these either, or 九龙湖 and 浦东机场 would be one.
+for (const [city, ...names] of districts.split(' ').map(entry => entry.split('/')))
+  for (const name of names) {
+    known.set(name, city!);
+    words.add(name);
+  }
 const spoken = new Map<string, string>();
 const inEnglish = new Map<string, string>();
 // “Xi’an” is typed with either apostrophe and with none.
@@ -110,8 +122,9 @@ const away = new RegExp(
 
 function leading(text: string, end = '') {
   for (let size = Math.min(longest, text.length); size > 1; size--) {
-    const city = known.get(text.slice(0, size) + end);
-    if (city) return { city, rest: text.slice(size) };
+    const name = text.slice(0, size);
+    const city = known.get(name + end);
+    if (city) return { name, city, rest: text.slice(size) };
   }
 }
 // What follows the city is a remark about it, unless it is one of these. In doubt nothing is saved.
@@ -122,9 +135,9 @@ const notItself = new RegExp(
     '^(?:附近|旁|边|周[边围]|隔壁|对面|以|之|和(?!平|田)|跟|与|或|及|还是|到|至|两[边头地]|、|人(?![太多少很挺真好]))',
     '[店馆厦苑邸墅轩厂寨院]|(?<![读上念考])大学$|[中小]学$|小区|[花家嘉佳公田庄]园|广场|公馆|宿舍|公寓|水城|新[城村]|春天|国际|华庭|雅居|银行|公司|[拉小]面|火锅|烤鸭|楼[上下]|[我你他她它您]|[爸妈姐哥弟妹]|朋友|同[事学]|室友|亲戚|对象|孩子|儿子|女儿|老[公婆]',
     // “我住在上海的时候”, and a time that is over or has not come.
-    '^的.|以前|之前|以后|之后|^[前后]|后来|然后|那[年会阵时]|时候?$|期间|长大|出生|过$|当时|[再又].{0,3}[搬去回来]',
+    '^的.|以前|之前|以后|之后|^[前后]|后来|然后|那(?:[会阵时段几]|么久|[一两二三四五六七八九十半]?年)|时候?$|期间|长大|出生|过$|当时|[再又].{0,3}[搬去回来]|回[来去]|搬[回走]|就(?:要|得|该)?[回走]|结束',
     // A visit.
-    '出差|旅|玩|看病|养病|治病|住院|过[年冬节暑]|避暑|度假|暂|临时|陪[护床]|开会|面试|考试|比赛|[一两二三四五六七八九十几半\\d](?:天|晚|周|个?星期|个?礼拜)',
+    '出差|旅|玩|民宿|客栈|海景|景区|看病|养病|治病|住院|过[年冬节暑]|避暑|度假|暂|临时|陪[护床]|开会|面试|考试|比赛|[一两二三四五六七八九十几半\\d](?:天|晚|周|个?星期|个?礼拜)',
     // A wish or a question.
     '^是|^比(?!较)|其实|^(?:就|才能|会|要|得|能|可以|应该|也许|大概|肯定|一定|吧)|[吗么]$|吧$|怎么|什么|[好行是]不[好行是]|多好|才怪|假的|骗|玩笑|梦'
   ].join('|')
@@ -135,7 +148,8 @@ export function cityAt(phrase: string) {
   const before = region.exec(text)?.[0] ?? '';
   const inside = text.slice(before.length);
   const found = (before && (leading(inside) ?? leading(inside, '市'))) || leading(text);
-  return found && { city: found.city, rest: found.rest.replace(/^市(?!区)/, '') };
+  // “浦东新区” is still a part of 上海, and “新北区” is not the city 新北.
+  return found && { ...found, rest: found.rest.replace(found.name === found.city ? /^市(?!区)/ : /^新?区/, '') };
 }
 // The city that a phrase names: “北京”, “北京市朝阳区”, “江苏苏州” and “北京比较冷”. `undefined` when it is not clear.
 // `alone`: nothing but a district may follow.
@@ -147,21 +161,38 @@ export function cityNamed(phrase: string, alone = false) {
   if (!rest) return city;
   const next = leading(rest);
   // “苏州昆山” and “大连中山区” are one place, “北京上海” are two.
-  if (next) return next.rest === '区' || (parts.has(next.city) && !next.rest.replace(/^市/, '')) ? city : undefined;
+  if (next)
+    return next.city === city || next.rest === '区' || (parts.has(next.city) && !next.rest.replace(/^市/, ''))
+      ? city
+      : undefined;
   if (alone && !/^[\p{Script=Han}]{1,4}[区县]$/u.test(rest)) return;
   // “龙泉驿” and “新民路” begin with the name of a small one.
-  return words.has(city) || (parts.has(city) && rest.length < 3) || notItself.test(rest) ? undefined : city;
+  return words.has(found.name) || (parts.has(city) && rest.length < 3) || notItself.test(rest) ? undefined : city;
 }
 const awayEnglish =
-  /^(?:abroad|overseas|another (?:city|country)|(?:the )?(?:us|usa|united states|states|uk|united kingdom|netherlands|philippines|countryside)|canada|mexico|brazil|england|scotland|wales|ireland|france|germany|italy|spain|portugal|switzerland|austria|sweden|norway|denmark|finland|poland|greece|turkey|japan|south korea|korea|thailand|vietnam|malaysia|indonesia|india|china|taiwan|australia|new zealand|egypt|south africa)$/;
+  /^(?:abroad|overseas|another (?:city|country)|(?:the )?(?:us|usa|united states|states|uk|united kingdom|netherlands|philippines|countryside)|canada|mexico|brazil|england|scotland|wales|ireland|france|germany|italy|spain|portugal|switzerland|austria|sweden|norway|denmark|finland|poland|greece|turkey|japan|south korea|korea|thailand|vietnam|malaysia|indonesia|india|china|taiwan|australia|new zealand|egypt|south africa|california|texas|florida|new jersey|illinois|ohio|georgia|michigan|virginia|arizona|colorado|oregon|utah|nevada|hawaii|alaska|minnesota|wisconsin|pennsylvania|massachusetts|maryland|tennessee|(?:north|south) carolina|connecticut|new england|ontario|british columbia|quebec|alberta|queensland)(?= |$)/;
 export const isAway = (phrase: string) => {
   const text = withoutEnd(simplified(phrase), /[了啦呀啊哦噢喔咯\s~!.]/);
-  return away.test(text) || awayEnglish.test(text.toLowerCase());
+  const abroad = awayEnglish.exec(text.toLowerCase())?.[0];
+  return away.test(text) || (!!abroad && afterCity.test(text.slice(abroad.length)));
 };
+// “我搬到乌镇了” names a place that is on no list, so nobody lives in the old city any more. What has one of these in it is
+// a kind of place instead, a part of some city, or how long the moving took: “搬到出租屋了”, “搬到朝阳区了”, “搬到手软了”.
+const noPlaceName =
+  /[的得屋房楼层室厅舍院间号栋幢墅寓店馆厂场所库站台卧宅床家地棚篷廊沟箱堂狱排环租旅宿那这哪边旁侧口处方郊区园苑府庭湾校部门组班车城市省国乡村路街巷群网星不一二两三四五六七八九十半夜早晚午天点今周年底最手腰腿脚累哭吐汗筋病力我你他她它您咱爸妈哥姐弟妹友发窗座晕昏假废器脑夹眼铺暑睡玩旅]|^[小大新老旧高古]|[上下里外内]$|附近|隔壁|对面|单位|公司|办公|出差|度假|现在|凌晨|角落|工位|码头|原址|集团|过道|隧道|玄关|窑洞|[桥空]洞|蒙古包|垃圾|中途|尽头|春节|怀疑|怀孕|虚脱|崩溃|散架|断气|绝望|想死|火大|生气|吵架|后悔|抓狂|无语|骨折|感冒|[云前后]端|桌面|[硬网]盘|微[信博]|抖音|知乎|豆瓣|推特|^(?:朝阳|鼓楼|江北|江南|和平|西湖|滨江|滨海|南山|北山|通州|宝山|白云|黄埔|龙华|光明|坪山|锦江|金牛|江岸|江汉|洪山|长宁|普陀|嘉定|金山|房山|密云|怀柔|平谷|延庆)$/;
+const notPlace =
+  /^(?:mac|linux|windows|android|iphone|ios|slack|notion|spotify|teams|marketing|sales|hr|finance|plan|\w+days?)\b/i;
+// In English a capital is no proof: “I moved to Google”. `english` says that the user came from a city.
+export function namesUnlisted(phrase: string, english = false) {
+  const text = withoutEnd(simplified(phrase), /[了啦呀啊哦噢喔咯\s~!.]/);
+  if (/^\p{Script=Han}{2,4}$/u.test(text)) return !leading(text) && !noPlaceName.test(text);
+  const name = english && /^[A-Z][A-Za-z.'’-]{1,15}(?: [A-Z][A-Za-z.'’-]{1,15}){0,2}/.exec(text)?.[0];
+  return !!name && afterCity.test(text.slice(name.length)) && !spoken.has(plain(name)) && !notPlace.test(name);
+}
 
 // “Boston now” and “San Francisco with two cats”. A second place, or a visit, is not where somebody lives.
 const afterCity =
-  /^(?:$| (?:now|right now|currently|these days|at the moment|again|already|alone|by myself|with .*|but .*|because .*|since .*|(?:last|this) (?:week|month|year|spring|summer|fall|autumn|winter)|yesterday|today|recently|(?:a few|a couple of|two|three|\d+) (?:days|weeks|months|years) ago|for (?:work|good|school|college|university|(?:\d+|a few|many|two|three|five|ten) years)(?: now)?)$)/;
+  /^(?:$| (?:from .*|and (?:i|we|it|it['’]s|i['’]m|the|my|our|there|this|everything) .*|now|right now|currently|these days|at the moment|again|already|alone|by myself|with .*|but .*|because .*|since .*|(?:last|this) (?:week|month|year|spring|summer|fall|autumn|winter)|yesterday|today|recently|(?:a few|a couple of|two|three|\d+) (?:days|weeks|months|years) ago|for (?:work|good|school|college|university|(?:\d+|a few|many|two|three|four|five|six|seven|eight|nine|ten) years)(?: now)?)$)/;
 export function englishCityNamed(phrase: string) {
   const text = withoutEnd(plain(phrase), /[\s.!]/);
   const list = text.split(' ', 4);

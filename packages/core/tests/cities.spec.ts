@@ -74,7 +74,7 @@ test.each(
     // Two places, a visit, and a time that is over.
     '杭州和上海 北京上海 南京还是杭州 上海朋友家 杭州养病 杭州看病 南京三天了 南京的时候 南京那年 南京以前 ' +
     // Places that are no city. Some name one as well as something else.
-    '江北 东城 西城区 浦东新区 拱墅 鼓楼 中关村 乌镇 同里 马耳他 北达科他 大厂 外高桥 朝阳 吉林 海南 吉林省'
+    '江北 东城 鼓楼 乌镇 同里 马耳他 北达科他 大厂 外高桥 朝阳 吉林 海南 吉林省'
   ).split(' ')
 )('102.7 · 说「我住在%s」，不当成城市', value => {
   expect(city(`我住在${value}`, null), value).toBeUndefined();
@@ -189,7 +189,7 @@ test.each([
     '我搬到南京前住在杭州'
   ],
   // Within the city, or without a word about where.
-  ...['我搬家了', '我搬家了，新家很大', '我搬到出租屋了', '我搬到二楼了', '我搬到浦东了', '我不住在南京了'],
+  ...['我搬家了', '我搬家了，新家很大', '我搬到出租屋了', '我搬到二楼了', '我搬到朝阳区了', '我不住在南京了'],
   ...[
     'I want to live in Nanjing',
     'I used to live in Nanjing',
@@ -220,6 +220,8 @@ test('105.4 · 更正和补记日期时，地点也不当成城市，原来记�
     '说错了，是江边不是杭州'
   ])
     expect(read(input), input).toEqual([]);
+  for (const input of ['说错了，不是杭州，是浦东', '说错了，是浦东不是杭州'])
+    expect(read(input), input).toEqual([{ kind: 'value', wrong: '杭州', value: '上海' }]);
   expect(read('说错了，不是杭州，是燕郊')).toEqual([{ kind: 'value', wrong: '杭州', value: '燕郊' }]);
   expect(read('我昨天搬到燕郊了')).toMatchObject([{ kind: 'dated', value: '燕郊', date: '2026-12-30' }]);
   for (const input of ['我昨天搬到南京啦', '昨天我搬到南京了', '我昨天从杭州搬到南京了', '我昨天搬到南京了，好累']) {
@@ -229,3 +231,105 @@ test('105.4 · 更正和补记日期时，地点也不当成城市，原来记�
   }
   expect(read('说错了，不是出租屋，是杭州')).toEqual([{ kind: 'value', wrong: '出租屋', value: '杭州' }]);
 });
+
+// A former address that is saved as the current one turns the real one into the past.
+test.each([
+  // Left the office, the house or the city for a day. Where the trip goes is no new home.
+  ...['我离开公司了，去上海', '我不在公司了，在上海见客户', '我离开家了，到上海了', '我刚离开酒店，去上海'],
+  ...['我离开杭州了，去南京参加婚礼', '我离开杭州了，到南京了，明天回', '我离开杭州了，去南京了，周一回来'],
+  // A remark about how to get somewhere from the new home.
+  ...['我搬家了，到上海坐高铁二十分钟', '我搬家了，去上海更近了', '我搬家了，去南京方便多了', '我搬走了，去上海更方便'],
+  ...['我搬家了，去上海看展方便了', '我搬家了，到南京办手续'],
+  // It was so then, and it is over.
+  ...['我去年住在北京', '去年我住在北京', '我去年一直住在北京', '我上个月还住在南京', '我年初住在北京'],
+  ...['我去年住在上海，今年回来了', '我去年搬到北京，今年又回杭州了', '我去年搬到北京了，年底又回来了'],
+  ...['我搬到北京三个月就搬回来了', '我搬到北京半年就回来了', '我搬到北京了，没多久就回来了'],
+  ...['我住在苏州那几年过得很开心', '我住在苏州那段时间很开心', '我住在苏州那三年很开心'],
+  // A stay with an end.
+  ...['我在三亚住一个月就回去', '我在北京住两个月就回来', '我在北京住了一个月了，项目结束就回去'],
+  ...['我住在大理民宿里发呆', '我搬到南京了，出差来的']
+])('102.7 · 只是去一趟、以前住过或者住一阵就回，现居地不变 %s', input => expect(city(input)).toBeUndefined());
+test.each([
+  ['我住在上海，去年住在苏州', '上海'],
+  ['我上个月住南京，现在住上海', '上海'],
+  ['我从去年开始住在北京', '北京'],
+  ['我去年搬到北京了', '北京'],
+  ['我在北京住了三年了', '北京'],
+  ['我搬家了，去南京了', '南京'],
+  ['我不在杭州了，现在在南京工作', '南京'],
+  ['我离开杭州了，去南京定居了', '南京'],
+  ['我搬到南京了，现在回家很方便', '南京'],
+  ['我搬到南京了，又回去上班了', '南京'],
+  ['我住在南京，今年回老家过年', '南京'],
+  ['我搬到南京了，现在想回杭州', '南京'],
+  ['我最近搬家，搬到南京了', '南京'],
+  ['我搬家到南京了', '南京']
+])('102.7 · 和上面只差几个字，说的是现在住在哪 %s', (input, value) => expect(city(input)).toBe(value));
+
+test.each([
+  ...['浦东', '浦东新区', '陆家嘴', '闵行区'].map(place => [place, '上海']),
+  ...['海淀', '西城区', '中关村', '望京'].map(place => [place, '北京']),
+  ...[
+    ['拱墅', '杭州'],
+    ['九龙', '香港'],
+    ['新界', '香港'],
+    ['天河区', '广州'],
+    ['武昌', '武汉'],
+    ['沙坪坝', '重庆'],
+    ['杭州萧山', '杭州']
+  ]
+])('102.7 · 说「我住在%s」，记成它所在的「%s」', (place, value) => {
+  for (const said of [`我住在${place}`, `我搬到${place}了`]) expect(city(said, '南京'), said).toBe(value);
+});
+test.each(['浦东机场附近', '九龙湖', '海淀黄庄', '静安寺', '武昌火车站旁边', '天河机场附近', '朝阳区', '鼓楼区'])(
+  '102.7 · 「%s」不是名单上的那个区，现居地不变',
+  place => {
+    for (const said of [`我住在${place}`, `我搬到${place}了`]) expect(city(said), said).toBeUndefined();
+  }
+);
+test.each([
+  ...['我搬到乌镇了', '我搬到阳朔了', '我搬到安吉了', '我从杭州搬到婺源了', '我不住杭州了，搬到安吉了'],
+  ...['I moved to Texas last month', 'I moved to Santa Fe from Hangzhou', 'I moved from Hangzhou to Boulder last month']
+])('102.7 · 搬到名单上没有的地方，旧的城市不再当成现居地 %s', input => {
+  expect(city(input)).toBeNull();
+  expect(city(input, null)).toBeUndefined();
+});
+test.each([
+  ...(
+    '前排 后排 阳台 书房 隔壁桌 新工位 新公司 公司附近 城东 市中心 郊区 爸妈家 女友家 手软 腰疼 半夜 凌晨 天黑 吐血 崩溃 怀疑人生 精疲力尽 ' +
+    '现在 最后 一半 微信 抖音 新群 这里 别处 高处 单身公寓 合租 三环 集装箱 帐篷 教堂 便宜点的 南山 朝阳 沙发 角落 工位 座位 散架 生气 春节 云端 桌面'
+  )
+    .split(' ')
+    .map(place => `我搬到${place}了`),
+  ...[
+    'I moved to Linux',
+    'I moved to Google',
+    '我搬到乌镇玩了',
+    'I moved to Marketing',
+    'I moved to Plan B',
+    'I moved to the suburbs',
+    'I moved to Mondays'
+  ]
+])('102.7 · 搬到的是一间屋、一段时间或者别的东西，现居地不变 %s', input => expect(city(input)).toBeUndefined());
+
+test.each([
+  ['坐标杭州', '杭州'],
+  ['我们一家三口都住在洛阳', '洛阳'],
+  ['我老公跟我住在洛阳', '洛阳'],
+  ['刚搬到南京，什么都不熟', '南京'],
+  ['终于搬到南京了', '南京'],
+  ['人也搬到南京了', '南京'],
+  ['搬家了，现在住南京', '南京'],
+  ['我毕业以后就搬到北京了', '北京'],
+  ['我住喺九龍', '香港'],
+  ['我搬咗去台北', '台北'],
+  ['I live in Paris and the rent is high', '巴黎'],
+  ["I've been living in Paris for six years", '巴黎'],
+  ['I moved to London from Paris', '伦敦'],
+  ['I moved to Brooklyn', '纽约']
+])('102.7 · 换个说法讲自己住在哪，也记得住 %s', (input, value) => expect(city(input, null)).toBe(value));
+test.each([
+  ...['我女儿毕业以后就搬到北京了', '我毕业以后搬到北京', '毕业以后我想搬到北京', '我弟换工作了，刚搬到南京'],
+  ...['公司说要搬，刚搬到南京', '刚搬到南京的同事很好', '我老公住在洛阳', '坐标在哪', '我喺香港返工'],
+  ...['been living in hell', 'I moved to Boston and then back to NYC', 'I live in Paris and London']
+])('102.7 · 说的是别人、打算或者两个地方，不记 %s', input => expect(city(input, null)).toBeUndefined());
