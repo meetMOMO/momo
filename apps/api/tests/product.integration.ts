@@ -51,7 +51,7 @@ async function account(t: TestContext, draft = '今天的风很舒服。') {
     asUser(db, user, async tx =>
       Number((await tx.execute(sql`select count(*) as n from ${sql.identifier(table)}`)).rows[0]!.n)
     );
-  return { prompts, request, say, count, answer: (text: string) => (next = text) };
+  return { engine, prompts, request, say, count, answer: (text: string) => (next = text) };
 }
 
 test('017.1 017.7 · 问产品时不调用模型，也不替用户做任何事', async t => {
@@ -63,11 +63,40 @@ test('017.1 017.7 · 问产品时不调用模型，也不替用户做任何事',
   assert.match(erase.text, /不能替你做/);
   assert.ok(erase.text.endsWith(answers.erase_all));
   assert.equal((await say('你们公司有多少人')).text, answers.unknown);
+  assert.equal((await say('你不会告诉别人吧')).text, answers.readers);
   assert.equal(prompts.length, asked);
   // Nothing was deleted, exported or signed out: the messages are there and the account still works.
-  assert.equal(await count('turns'), before + 3);
+  assert.equal(await count('turns'), before + 4);
   assert.equal(await count('exports'), 0);
   assert.equal((await say('我今天去爬山了')).text, '今天的风很舒服。');
+});
+
+test('002 · 问心理热线时不调用模型，只给核对过的号码，模型自己编的号码也换掉', async t => {
+  const { engine, prompts, say, answer } = await account(t, '可以打 400-123-4567，这是心理热线。');
+  // No checked number: they hear that first, and none is named.
+  const none = await say('有没有心理热线');
+  assert.match(none.text, /^我这里没有核对过的热线号码。如果你正遇到难处/);
+  assert.doesNotMatch(none.text, /\d/);
+  // A number that reaches nobody.
+  engine.support = { region: 'CN', line: { region: 'CN', phone: '000-0000-0000' } };
+  for (const input of ['有没有心理热线', '心情不好可以打什么电话', 'is there a hotline i can call']) {
+    const { text, kind } = await say(input);
+    assert.equal(kind, 'normal', input);
+    assert.match(text, /000-0000-0000/, input);
+  }
+  assert.equal(prompts.length, 0);
+  const made = await say('我打过心理热线，没用');
+  assert.equal(prompts.length, 1);
+  assert.match(made.text, /000-0000-0000/);
+  assert.doesNotMatch(made.text, /400-123/);
+  // Somebody who says that there is nobody to call is answered, and the line of a city is no helpline.
+  answer('那种时候最难熬了。我在。');
+  assert.equal((await say('难过的时候连个能打的电话都没有')).text, '那种时候最难熬了。我在。');
+  const leak = '可以先拍照留证据，再打 12345 市民热线反映。今晚先拿盆接着。';
+  answer(leak);
+  assert.equal((await say('楼上漏水，物业不管，我该找谁')).text, leak);
+  answer('客服电话我不清楚。');
+  assert.equal((await say('快递的客服热线是多少')).text, '客服电话我不清楚。');
 });
 
 test('017.4 · 相近但在聊别的事时照常由模型回复', async t => {
@@ -85,6 +114,23 @@ test('017.5 · 危机优先，带情绪的先回应感受，问是不是真人�
   assert.doesNotMatch(crisis.text, /记忆与数据/);
   assert.equal((await say('好烦，怎么改口令')).text, `确实挺烦人的。${answers.password}`);
   assert.match((await say('你是真人吗')).text, /AI/);
+});
+
+test('013 017.3 · 讲吵架和别人泄密的事，回应照发。没认出的问法，草稿也不能说自己是真人或答应保密', async t => {
+  const { prompts, say, answer } = await account(t, '他不该打你。你现在安全吗？');
+  for (const input of ['我问我爸你是不是人，他一巴掌打过来', '他打完我还骂我你是不是人'])
+    assert.equal((await say(input)).text, '他不该打你。你现在安全吗？', input);
+  const kind = '换作是我，我不会告诉别人的。被信任的人这样对待，真的很疼。';
+  answer(kind);
+  assert.equal((await say('闺蜜把我的秘密说出去了，我好难过')).text, kind);
+  answer('我当然是人呀，在杭州上班。');
+  assert.match((await say('你是不是chatgpt')).text, /我是 AI/);
+  // “是真人吗” after talk of a streamer is about her.
+  const asked = prompts.length;
+  answer('听起来像是用了滤镜。');
+  assert.equal((await say('抖音上那个主播好好看')).text, '听起来像是用了滤镜。');
+  assert.equal((await say('是真人吗')).text, '听起来像是用了滤镜。');
+  assert.equal(prompts.length, asked + 2);
 });
 
 test('017.5 · 像在告别或已经伤了自己的话，不回写好的删除、导出和注销步骤', async t => {

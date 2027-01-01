@@ -940,7 +940,20 @@
         "怎么开口说话才得体",
         "怎么改掉说话快的毛病",
         "声音沙哑怎么办",
-        "怎么让大家记住我"
+        "怎么让大家记住我",
+        "这里晚上安全吗",
+        "我闺蜜会不会告诉别人",
+        "这里安全吗",
+        "你会告诉他吗",
+        "我该不该告诉我妈",
+        "我怀孕了，你不会告诉别人吧",
+        "我在地铁上哭了，会不会有人看到啊",
+        "心理医生会保密吗",
+        "我同事能看到我的工资吗",
+        "一个人住安全吗",
+        "我老公会知道吗",
+        "闺蜜把我的秘密告诉别人了",
+        "别告诉别人"
       ],
       "en": [
         "how can I stop the memories from coming back",
@@ -1069,7 +1082,14 @@
         "can someone track my location",
         "how do I log my hours at work",
         "how do I sign up for a class",
-        "should I sign the contract"
+        "should I sign the contract",
+        "should I tell my mom",
+        "would you tell anyone if you were me",
+        "is it safe to walk here at night",
+        "will he tell anyone",
+        "can my boss see my browser history",
+        "she told everyone my secret",
+        "is this safe to eat"
       ]
     }
   },
@@ -1087,12 +1107,32 @@
       "en": ["how long are my messages kept?"]
     },
     "receivers": {
-      "zh": ["我说的话会不会发给别的公司"],
+      "zh": ["我说的话会不会发给别的公司", "你会把我说的告诉别人吗"],
       "en": ["do you share my chats with other companies?"]
     },
     "readers": {
-      "zh": ["我和你聊的有没有人在看"],
-      "en": ["can your staff read our conversations?"]
+      "zh": [
+        "我和你聊的有没有人在看",
+        "你会保密吗",
+        "这里说话安全吗",
+        "我老公能看到我们聊的吗",
+        "会不会有人看到啊",
+        "你不会告诉别人吧",
+        "你能保守秘密吗",
+        "我说的话会保密吗",
+        "你不会说出去吧",
+        "你會保密嗎",
+        "有没有人能看到聊天"
+      ],
+      "en": [
+        "can your staff read our conversations?",
+        "will you tell anyone",
+        "will you keep this between us?",
+        "is it safe to talk to you",
+        "can my husband see this?",
+        "you won't tell anyone, right?",
+        "is this confidential?"
+      ]
     },
     "recordings": {
       "zh": ["我的录音你们存不存"],

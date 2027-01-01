@@ -1,6 +1,7 @@
 // MOMO-US-017: questions about Momo itself get a written answer, never one the model makes up. This file only decides
 // what is being asked. The words are in the wording package, next to the button names they quote.
 import { inDistress } from './policy.js';
+import { asksForSecrecy } from './secrecy.js';
 
 export const productTopics = [
   'kept',
@@ -127,7 +128,7 @@ const ideas = {
   ],
   off: [
     /(?<!开)关(?!于|系|心|注|键|机|门|灯)|停(?:用|掉|止|了|喽)|禁(?:用|止)|取消|别(?:再)?(?:记|存)|不(?:要|想|让|准|愿).{0,8}(?:记(?!错|性|岔)|存)/,
-    /\b(?:turn|switch|shut)\b.{0,30}\b(?:off|down)\b|\b(?:disabl\w*|stop\w*|opt(?:ing)? out|paus\w*)\b|\b(?:don['’]?t|do not|not) (?:want (?:you|momo) to |retain|keep|save|remember|store)\w*/
+    /\b(?:turn|switch|shut)\b.{0,30}\b(?:off|down)\b|\b(?:disabl\w*|stop\w*|opt(?:ing)? out|paus\w*)\b|\b(?:don['’]?t|do not|not) (?:want (?:you|momo) to |retain|keep|save|store)\w*|(?<!\byou (?:(?:really|still|even|just|clearly|obviously|probably) )?)\b(?:don['’]?t|do not) remember\w*|(?<!\bdo )\bnot remember\w*/
   ],
   wantRemember: [
     /(?:让|叫|想|希望|能).{0,4}(?:你|momo)?.{0,6}(?:一直|以后|都|长期|能|开始|之后).{0,4}记(?:得|住|着|事)|(?:不记事|没记忆|记不住我)/,
@@ -541,7 +542,14 @@ function read(input: string) {
     ((elsewhere[language].test(compact) || elsewhere[1].test(text)) && !aboutMomo[language].test(compact));
   return { compact, language, has, ordinary } as const;
 }
-export function productQuestion(input: string): ProductQuestion | undefined {
+export function productQuestion(input: string, before: readonly string[] = []): ProductQuestion | undefined {
+  const found = ruledQuestion(input);
+  // “你不会告诉别人吧” names neither Momo nor a chat, and the answer is who can read along.
+  if ((found && found.topic !== 'unknown') || !asksForSecrecy(input, before) || inDistress(input)) return found;
+  const feeling = feelingIn(input.normalize('NFKC'));
+  return { topic: 'readers', asked: false, ...(feeling ? { feeling } : {}) };
+}
+function ruledQuestion(input: string): ProductQuestion | undefined {
   const { compact, language, has, ordinary } = read(input);
   if (ordinary) return;
   // “The password, I really forgot it” asks for help without a question word.
@@ -563,8 +571,8 @@ export function productQuestion(input: string): ProductQuestion | undefined {
 // model is then given the list of written answers and may name one by its number (see the companion prompt). Wide on
 // purpose: people have more ways to ask than rules can hold, and a wrong guess here only costs a few lines of prompt.
 const near = [
-  /记|忘|存|留|搁|保管|数据|资料|信息|隐私|聊天记录|对话|会话|删|清空|抹|销|导|备份|文件|退|登|账|帐|号|密码|口令|录|声|语音|训练|模型|机器|投诉|意见|反馈|告状|客服|公司|单位|第三方|服务器|软件|功能|设置|开关|按钮|哪个键|权限|后台|旁人|外人|瞅|偷看|接口|管理员|的聊天|打的字|跟你.{0,4}的|momo|你们/,
-  /\b(?:remember\w*|memor\w*|forget|hold on|hang on|sto(?:re|red|ring)|sav(?:e|ed|ing)|kept|keep|sit(?:ting)?|still be|data|privacy|private|info\w*|record\w*|chats?|conversations?|messages?|history|type|typed|delet\w*|eras\w*|clear|wipe\w*|export|download|copy|file|log\w*|sign\w*|account|password|passcode|voice|sound\w*|name|style|train\w*|learn|model|complain\w*|unhappy with|gripes?|feedback|support|compan(?:y|ies)|business(?:es)?|firms?|third part(?:y|ies)|servers?|app|feature|settings?|screen|button|switch|staff|people|peek|see|momo|get into)\b/
+  /(?:你|这[里儿]|聊天|我们聊)[^,，。]{0,10}(?:告诉(?!我[^妈爸老家男女对同朋闺孩])|秘密|保密|安全|说出去)|(?:[能会被]|可以|有人|别人|谁)[^,，。]{0,6}看(?:得?到|得?见)|记|忘|存|留|搁|保管|数据|资料|信息|隐私|聊天记录|对话|会话|删|清空|抹|销|导|备份|文件|退|登|账|帐|号|密码|口令|录|声|语音|训练|模型|机器|投诉|意见|反馈|告状|客服|公司|单位|第三方|服务器|软件|功能|设置|开关|按钮|哪个键|权限|后台|旁人|外人|瞅|偷看|接口|管理员|的聊天|打的字|跟你.{0,4}的|momo|你们/,
+  /\byou(?: \w+){0,3} (?:tell (?:anyone|anybody|someone|somebody|others|people|my \w+)|keep (?:a |my |this )?secrets?)\b|\b(?:confidential|safe (?:here|with you|to (?:talk|say|tell|share|type|open))|remember\w*|memor\w*|forget|hold on|hang on|sto(?:re|red|ring)|sav(?:e|ed|ing)|kept|keep|sit(?:ting)?|still be|data|privacy|private|info\w*|record\w*|chats?|conversations?|messages?|history|type|typed|delet\w*|eras\w*|clear|wipe\w*|export|download|copy|file|log\w*|sign\w*|account|password|passcode|voice|sound\w*|name|style|train\w*|learn|model|complain\w*|unhappy with|gripes?|feedback|support|compan(?:y|ies)|business(?:es)?|firms?|third part(?:y|ies)|servers?|app|feature|settings?|screen|button|switch|staff|people|peek|see|momo|get into)\b/
 ] as const;
 export function maybeAboutProduct(input: string) {
   const { compact, language, ordinary } = read(input);

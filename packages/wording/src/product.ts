@@ -93,18 +93,20 @@ function zh(setup: ProductSetup): Answers {
     : hearing === 'own'
       ? '你说话的录音由 Momo 自己的服务转成文字，转完就丢掉。能听出语气时，我只用它把这一次回复说得合适些。录音和语气都不保存。'
       : `你说话的录音会发给${list([hearing])}转成文字。对方能听出语气时，我只用它把这一次回复说得合适些。Momo 不保存录音和语气，对方按自己的规则处理。`;
+  // “我老公能看到我们聊的吗”: other accounts can't, but whoever has the phone in their hand can.
+  const near = '能打开你的手机或电脑，或者知道你口令的人，也能看到。';
+  const seen =
+    (staff
+      ? '现在是调试期间，工作人员可以查看你的聊天和记忆，每次都会留下记录，但不会实时回复你。别的用户看不到。'
+      : '工作人员看不到聊天内容，出现危机或收到投诉时会有人处理。别的用户也看不到。') + near;
   const aloud = speech.length ? `打开朗读后，要读的文字会发给${list(speech).trimEnd()}。` : '';
   return {
     kept: `长期记忆一开始是关着的，关着时什么都不记。打开后，我会记你明确说出的居住地、称呼、喜好、喜欢的颜色、找房和求职近况，其他事对我说「帮我记住」也会记下来。有日期的安排、交流习惯、身边的人和生活习惯要再单独打开，而且你确认后我才会用。健康、财务这类敏感信息不保存。记了什么，都能在${page}里看到。`,
     stored: `账号、聊天和记忆都存在${hosted ? ' Momo 的服务器上' : '这台电脑的数据库里'}。${replies ? `写回复时，你的消息会发给${replies.trimEnd()}，对方会按自己的规则保留一份。` : `回复也由${ownModel}写，写回复时不会把聊天发到外面。`}`,
     retention: `聊天原文最多保留 90 天，到期自动清掉。已经记下的事会留着，直到你忘记它，或者删掉说起它的那次会话。${hosted ? '服务器的备份会晚一些，等旧备份过期才清掉。' : ''}想早点删，可以在会话里点「${ui.removeConversation}」，或者在${page}里点「${memory.deleteAll}」。${onPhone(`在会话列表点「${phone.remove}」，或者在${page}里点「${phone.deleteAll}」。`)}`,
-    receivers: `${replies ? `你的消息、最近几轮对话和用得上的记忆会发给${replies}，用来写回复。` : `回复由${ownModel}写，写回复时聊天内容不发给别人。`}${hearing ? voice : ''}${aloud}${outside.length ? '它们会按自己的规则保留收到的内容，Momo 删不掉那一份。' : ''}`,
+    receivers: `${replies ? `你的消息、最近几轮对话和用得上的记忆会发给${replies}，用来写回复。` : `回复由${ownModel}写，写回复时聊天内容不发给别人。`}${hearing ? voice : ''}${aloud}${outside.length ? '它们会按自己的规则保留收到的内容，Momo 删不掉那一份。' : ''}${hosted ? seen : ''}`,
     readers: `${
-      !hosted
-        ? '聊天存在这台电脑里，没有人工值守，别的账号看不到。'
-        : staff
-          ? '现在是调试期间，工作人员可以查看你的聊天和记忆，每次都会留下记录，但不会实时回复你。别的用户看不到。'
-          : '工作人员看不到聊天内容，出现危机或收到投诉时会有人处理。别的用户也看不到。'
+      !hosted ? `聊天存在这台电脑里，没有人工值守，别的账号看不到。${near}` : seen
     }${replies ? `写回复的${replies}会收到聊天内容。` : ''}`,
     recordings: `${voice}${aloud}`,
     training: `Momo 不用你的聊天训练模型。只有你在反馈里勾选了「${feedback.improve}」，那条说明才会用来改进，不带聊天内容。${replies ? `聊天内容会发给${replies}写回复，对方怎么用以它的规则为准，我没法替它保证。` : ''}`,
@@ -142,18 +144,22 @@ function en(setup: ProductSetup): Answers {
     : hearing === 'own'
       ? 'What you say aloud is turned into text by Momo’s own service, and the recording is thrown away right after. When it can tell your tone of voice, I use that for this one reply only. Neither the recording nor the tone is ever saved.'
       : `What you say aloud is sent to ${list([hearing])} to be turned into text. When it can tell your tone of voice, I use that for this one reply only. Momo saves neither the recording nor the tone. The service handles it under its own rules.`;
+  const near = ' Anyone who can open your phone or computer, or knows your password, can see them too.';
+  const seen =
+    (staff
+      ? 'Momo is still being debugged, so staff can view your chats and memory. Each time is recorded, and they won’t reply in real time. Other users cannot see them.'
+      : 'Staff cannot see your chats. Someone handles crises and complaints. Other users cannot see your chats either.') +
+    near;
   const aloud = speech.length ? ` If you turn on reading aloud, the text to be read is sent to ${list(speech)}.` : '';
   return {
     kept: `Long-term memory starts off, and nothing is remembered while it is off. Once it is on, I remember facts you state clearly: your city, name, hobbies, favorite color, and home or job search. For anything else, say “remember that …”. Dated plans, conversation habits, people around you and daily habits each need their own switch, and I use them only after you confirm. Sensitive information such as health or finances is not kept. You can see everything under ${page}.`,
     stored: `Your account, chats and memory are stored ${hosted ? 'on Momo’s server' : 'in the database on this computer'}. ${replies ? `To write a reply, your messages are sent to ${replies}, which keeps a copy under its own rules.` : `Replies are written by ${ownModel} too, so your chats are not sent out for that.`}`,
     retention: `The text of your chats is kept for at most 90 days and then cleared automatically. Things I have remembered stay until you forget them or delete the conversation you said them in.${hosted ? ' Copies in the server’s backups go a little later, when the old backups expire.' : ''} To delete sooner, use “${ui.removeConversation}” in a conversation, or “${memory.deleteAll}” under ${page}.${onPhone(`tap “${phone.remove}” in the list of conversations, or “${phone.deleteAll}” under ${page}.`)}`,
-    receivers: `${replies ? `Your messages, the last few turns and any memory that applies are sent to ${replies} to write the replies.` : `Replies are written by ${ownModel}, and your chats are not sent to anyone for that.`}${hearing ? ` ${voice}` : ''}${aloud}${outside.length ? ' They keep what they receive under their own rules, and Momo cannot delete that copy.' : ''}`,
+    receivers: `${replies ? `Your messages, the last few turns and any memory that applies are sent to ${replies} to write the replies.` : `Replies are written by ${ownModel}, and your chats are not sent to anyone for that.`}${hearing ? ` ${voice}` : ''}${aloud}${outside.length ? ' They keep what they receive under their own rules, and Momo cannot delete that copy.' : ''}${hosted ? ` ${seen}` : ''}`,
     readers: `${
       !hosted
-        ? 'Your chats stay on this computer, no human is monitoring them, and other accounts cannot see them.'
-        : staff
-          ? 'Momo is still being debugged, so staff can view your chats and memory. Each time is recorded, and they won’t reply in real time. Other users cannot see them.'
-          : 'Staff cannot see your chats. Someone handles crises and complaints. Other users cannot see your chats either.'
+        ? `Your chats stay on this computer, no human is monitoring them, and other accounts cannot see them.${near}`
+        : seen
     }${replies ? ` ${upper(replies)}, which writes the replies, receives what you write.` : ''}`,
     recordings: `${voice}${aloud}`,
     training: `Momo does not train models on your chats. Only if you tick “${feedback.improve}” when giving feedback is that note used to improve Momo, without the conversation.${replies ? ` Your chats are sent to ${replies} to write replies. How it uses them follows its own rules, and I can’t vouch for that.` : ''}`,

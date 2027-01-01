@@ -16,6 +16,7 @@ export * from './music.js';
 export * from './notes.js';
 export * from './openings.js';
 export * from './product.js';
+export * from './secrecy.js';
 export * from './protection.js';
 export * from './shared-room.js';
 export * from './understanding.js';

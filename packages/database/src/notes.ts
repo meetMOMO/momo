@@ -73,7 +73,7 @@ export async function said(tx: Transaction, t: Source, before: number) {
 // What to do about “帮我记住…”, or nothing when the message is not that. Read only: `keepNotes` writes on commit.
 export async function planNote(tx: Transaction, t: Source, enabled: boolean, at: Date): Promise<NotePlan | undefined> {
   const request = noteRequest(t.input);
-  const none = (kind: 'off' | 'sensitive' | 'rules' | 'manner' | 'long' | 'full' | 'nothing'): NotePlan => ({
+  const none = (kind: 'off' | 'sensitive' | 'rules' | 'manner' | 'remind' | 'long' | 'full' | 'nothing'): NotePlan => ({
     outcome: { kind },
     keep: []
   });
