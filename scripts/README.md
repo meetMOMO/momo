@@ -198,7 +198,7 @@ pnpm server:local reset            # 删掉试跑用的数据库
 
 ### 部署到服务器
 
-[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 的部署和回退。服务器上只要有 Docker，不需要仓库和 Node。准备邀请第一批真人时，照[开放清单](../docs/first-invitations.md)从头做，里面也写了服务器取不到数据库和千问的公开镜像时怎么办。
+[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 的部署和回退。服务器上只要有 Docker，不需要仓库和 Node。准备邀请第一批真人时，照[开放清单](../docs/first-invitations.md)从头做，里面也写了服务器取不到数据库和千问的公开镜像时怎么办。已经在运行的服务器，更新、换人、换域名和整台坏了以后怎么恢复，照[服务器手册](../docs/server-handbook.md)。
 
 **1. 在开发机上构建。** 先提交改动，再运行：
 

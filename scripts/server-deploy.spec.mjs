@@ -875,6 +875,9 @@ test('404 · 发邀请码时注册关着，或者开着却不接受新的注册�
   assert.equal(said(), '注意：邀请注册开着，但现在不接受新的注册，因为：\n- 回复还在用外部模型\n');
 });
 
+// The commands a page tells people to run, in their order.
+const commandsOf = text => [...text.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
+
 test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；写的公开镜像和部署用的一样', async t => {
   const guide = readFileSync(join(root, 'docs/first-invitations.md'), 'utf8');
   const images = [...guide.matchAll(/\b(?:postgres|ollama\/ollama):[\w.-]+/g)].map(([name]) => name);
@@ -905,7 +908,7 @@ test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；�
   it.answer('operators', '');
   it.write('.env', ...others, ...Object.entries(settings).map(pair => pair.join('=')));
   const own = { '<版本>': 'v1', '<账号名>': 'first', '<编号>': '00000000-0000-4000-8000-000000000001' };
-  const commands = [...guide.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
+  const commands = commandsOf(guide);
   for (const needed of ['duty test', 'signup open', 'invite 1 7']) assert.ok(commands.includes(needed), needed);
   // No command notices a wrong key for the replies. So somebody has to get one, and try a case, before anyone is invited.
   const trial = commands.indexOf('account <账号名>');
@@ -926,6 +929,87 @@ test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；�
     assert.equal(status, 0, `${command}\n${output}`);
   }
   assert.equal(taken.length, 1);
+});
+
+test('402.7 · 服务器手册里的命令照顺序运行都成功：平时，服务器没了换一台恢复，换人，换域名，更新', async t => {
+  const book = readFileSync(join(root, 'docs/server-handbook.md'), 'utf8');
+  for (const [name] of book.matchAll(/\b(?:MOMO|COMPOSE)_[A-Z_]+/g))
+    assert.match(read('.env.example'), new RegExp(`^(?:# ?)?${name}=`, 'm'), name);
+  const sections = book.split(/^(?=## )/m).slice(1);
+  const at = number => sections.find(text => text.startsWith(`## ${number}. `));
+  const { server: robot, port } = await fakeGroup();
+  t.after(() => robot.close());
+  const settings = {
+    COMPOSE_PROFILES: 'gpu',
+    MOMO_SAFETY_MODEL: 'qwen3:8b',
+    MOMO_OLLAMA_DIGEST: '500a1f067a9f',
+    MOMO_ADMIN_NOTIFY_URL: `http://127.0.0.1:${port}/first`,
+    MOMO_ADMIN_NOTIFY_KIND: 'feishu'
+  };
+  const own = { '<版本>': 'v1', '<新版本>': 'v2', '<账号名>': 'lin', '<新账号名>': 'second' };
+  const ran = [];
+  const all = async (it, text, expected = {}) => {
+    const run = waiting(it);
+    for (const command of commandsOf(text)) {
+      const { status, output } = await run(...command.split(' ').map(word => own[word] ?? word));
+      const wrong = Object.keys(expected).find(name => command.startsWith(`${name} `));
+      if (wrong) assert.match(output, expected[wrong]);
+      assert.equal(status, wrong ? 1 : 0, `${command}\n${output}`);
+      ran.push(command);
+    }
+  };
+
+  const old = deployed(t);
+  const write = (it, more) =>
+    it.write('.env', ...it.lines('.env'), ...Object.entries(more).map(pair => pair.join('=')));
+  write(old, settings);
+  await all(old, at(1));
+  assert.equal(old.run('backup', 'daily').status, 0);
+  own['<备份>'] = old.list('far').find(name => name.endsWith('-daily.momo'));
+
+  // Nothing is left of it but what lies elsewhere. Of its settings only the key of the backups was kept, which is the
+  // harder of the two ways: the new server makes keys of its own.
+  const it = deployed(t);
+  rmSync(join(it.place, 'state'), { recursive: true });
+  cpSync(join(old.place, 'far'), join(it.place, 'far'), { recursive: true });
+  const [, key] = old
+    .lines('.env')
+    .find(line => line.startsWith('MOMO_BACKUP_KEY='))
+    .split('=');
+  it.change('MOMO_BACKUP_KEY', '');
+  write(it, { ...settings, MOMO_BACKUP_KEY_OLD: key });
+  // An empty server is asked for its ports and its memory first, which are not those of this machine.
+  it.program('ss', '');
+  it.program('awk', `case "$1" in *MemAvailable*) echo 16000 ;; *) exec /usr/bin/awk "$@" ;; esac\n`);
+  await all(it, at(2), { restore: /服务仍然关着，没有对外开放，还差：[\s\S]*operator enable/ });
+  assert.ok(!existsSync(join(it.place, 'state/closed')));
+  assert.notEqual(
+    it
+      .lines('.env')
+      .find(line => line.startsWith('MOMO_BACKUP_KEY='))
+      .split('=')[1],
+    key
+  );
+
+  for (const number of [3, 4, 5]) await all(it, at(number));
+  assert.deepEqual([it.saved('current'), it.saved('previous')], ['v1', 'v2']);
+  assert.deepEqual(it.lines('answers/operators'), ['lin duty off', 'second admin on']);
+  for (const needed of [
+    'restore <备份> lost',
+    'operator enable <账号名>',
+    'reopen',
+    'backup auto 03:30',
+    'signup open'
+  ])
+    assert.ok(ran.includes(needed), needed);
+  // Both other guides lead here.
+  const guide = readFileSync(join(root, 'docs/first-invitations.md'), 'utf8').split(/^(?=## )/m);
+  for (const number of [3, 7])
+    assert.match(
+      guide.find(text => text.startsWith(`## ${number}. `)),
+      /\]\(server-handbook\.md/,
+      String(number)
+    );
 });
 
 test('402 · 说明和提示里写的 Docker Compose 命令，在服务器上照着运行都带着版本，读不出设置时看得到 Docker 说的原因', t => {

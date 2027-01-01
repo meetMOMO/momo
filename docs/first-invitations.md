@@ -75,7 +75,7 @@ cp evaluation.example.json evidence/409.json
 ./momo.sh secrets
 ```
 
-`MOMO_BACKUP_KEY` 马上另存一份在服务器以外的地方。然后改这三个文件，只填真实的内容：
+`MOMO_BACKUP_KEY` 马上另存一份在服务器以外的地方。然后改这三个文件，只填真实的内容。**填好以后，三个文件都另存一份**，它们不在备份里，服务器坏了要靠它们恢复。还要存什么、谁来存，见[服务器手册](server-handbook.md#1-平时就要存在服务器以外的)：
 
 - **`duty/oncall.json`**　负责人和两位值班人的真名、班次和响应时限。
 - **`evidence/409.json`**　照 409 的结论填。没有通过的结论，就停在这里。
@@ -191,3 +191,5 @@ cp evaluation.example.json evidence/409.json
 ```
 
 7 天过了还有人没注册，也先关掉。关掉以后，没用过的邀请码不能用，已经注册的人照常聊天。接下来由负责人启动[连续 168 小时观测](../requirements/stories/release/MOMO-US-201-evaluation.md#验收标准)，合格以后才加到 30 人。
+
+以后更新版本、换人管服务器、换域名，或者服务器坏了，照[服务器手册](server-handbook.md)做。
