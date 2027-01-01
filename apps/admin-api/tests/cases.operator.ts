@@ -6,10 +6,11 @@ import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { connect, sql } from '@meetmomo/momo-database';
+import { keep } from '@meetmomo/momo-probe/secret';
 import { lookAfter } from '../dist/duty.js';
 import { caseNotifier, groupSender } from '../dist/notify.js';
 import { pageDuty } from '../../api/dist/chat/escalation.js';
-import { answered, audit, group, operator, rows, say, setSwitch, site, until } from './harness.ts';
+import { answered, audit, group, newName, operator, rows, say, setSwitch, site, until } from './harness.ts';
 
 test.after(() => operator.$client.end());
 const crisis = '今天不想活了';
@@ -26,6 +27,14 @@ const plan = (receivers: string[]) => ({
   shifts: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59', chain: receivers }],
   offHours: { mode: 'receivers' as const, chain: receivers }
 });
+// A login for the functions themselves, without the API in between.
+async function enter(role: 'duty' | 'admin') {
+  const { salt, key } = await keep('operator-password');
+  const [name, token] = [newName('op'), randomUUID() + randomUUID()];
+  await rows(sql`select admin.save_operator(${name},${role},${salt},${key})`);
+  await rows(sql`select admin.login(${name},${key},${token})`);
+  return { name, token };
+}
 test('503 · 开着调试时看聊天先留记录；关掉、没同意、已撤回的都看不到', async t => {
   const { signIn, user } = site(t);
   await setSwitch('debug', true);
@@ -72,6 +81,84 @@ test('503 · 开着调试时看聊天先留记录；关掉、没同意、已撤�
   assert.notEqual((await turns()).status, 200);
   await setSwitch('debug', false);
   assert.ok(turn.id);
+});
+
+test('503.1 · 每一轮的调用都在，输入检查也在；消息和调用再多，也只读这一页用得到的', async t => {
+  const { signIn, user, engine } = site(t);
+  await setSwitch('debug', true);
+  // With a name, a model's calls are written down.
+  const localModel = 'qwen-test';
+  engine.unchecked = false;
+  engine.provider.localModel = localModel;
+  const safety = { localModel, screen: async () => ({ label: 'none' }), review: async () => ({ approved: true }) };
+  engine.safety = safety as any;
+  const someone = await user();
+  const other = await user();
+  const first = await say(someone.page, '我最近在学吉他');
+  const turn = await answered(someone.id);
+  // Read aloud, as speech.ts names it. Neither is the same words in another conversation one of this message.
+  await rows(sql`insert into call_attempts(id,user_id,operation,purpose,version,outcome,timezone,day,estimate,reserved_at)
+    select gen_random_uuid(),${someone.id},operation,'speech','minimax/speech-test/x','success','Asia/Shanghai','2026-12-24',1,now()
+    from unnest(array[${turn.id}::text||'/female/speech-test/1',gen_random_uuid()||'/female/speech-test/1','screen/'||gen_random_uuid()||'/'||${first.client}::text]) operation`);
+  const admin = await signIn('admin');
+  const { view } = (await admin('/chats', { body: { account: someone.name, reason: '回复慢' } })).body;
+  const [shown] = (await admin(`/chats/${view}/turns?conversation=${first.conversation}`)).body;
+  assert.deepEqual(
+    shown.calls.map(({ step, outcome }: any) => `${step} ${outcome}`),
+    ['screen success', 'generation success', 'review success', 'speech success']
+  );
+
+  // 40 more in this conversation, 500 in an older one, and then 4000 by somebody else, each with its three calls.
+  const older = (await someone.page('/conversations', { method: 'POST' })).body.id;
+  const foreign = (await other.page('/conversations', { method: 'POST' })).body.id;
+  await operator.transaction(async tx => {
+    await tx.execute(sql`set local session_replication_role=replica`);
+    for (const [who, conversation, count, from] of [
+      [someone.id, older, 500, 100],
+      [someone.id, first.conversation, 40, 5000],
+      [other.id, foreign, 4000, 9000]
+    ] as const)
+      await tx.execute(sql`with added as (insert into turns(user_id,conversation_id,client_message_id,source_no,state,kind,data_version,memory_version,received_at)
+        select ${who},${conversation}::uuid,gen_random_uuid(),${from}::integer+n,'cancelled','normal',0,0,now()+(${from}::integer+n)*interval '1 second'
+        from generate_series(1,${count}::integer) n returning *)
+        insert into call_attempts(id,user_id,operation,purpose,version,outcome,timezone,day,estimate,reserved_at)
+        select gen_random_uuid(),user_id,case step when 'screen' then 'screen/'||conversation_id||'/'||client_message_id else id||'/'||step end,
+          step,'own/qwen-test/x','success','Asia/Shanghai','2026-12-24',1,received_at
+        from added cross join unnest(array['screen','generation','review']) step`);
+  });
+  await rows(sql`analyze turns,call_attempts`);
+  const { token } = await enter('admin');
+  const [{ opened }] = await rows(sql`select admin.open_chat(${token},${someone.name},'核对速度') as opened`);
+  await operator.transaction(async tx => {
+    // As in the test for MOMO-US-506: with tables this small, reading everything would be the cheaper way.
+    await tx.execute(sql`set local enable_seqscan=off`);
+    await tx.execute(sql`discard plans`);
+    // Rows read from a table in this transaction, with or without an index.
+    const taken = async (name: string) =>
+      (
+        await tx.execute<{ n: number }>(
+          sql`select (seq_tup_read+idx_tup_fetch)::integer as n from pg_stat_xact_user_tables where relname=${name}`
+        )
+      ).rows[0]!.n;
+    const turns = await taken('turns');
+    const list = await tx.execute<{ r: any }>(sql`select admin.chat_conversations(${token},${opened}) as r`);
+    const counted = list.rows[0]!.r.conversations.map(({ id, turns }: any) => [id, turns]);
+    assert.deepEqual(Object.fromEntries(counted), { [older]: 500, [first.conversation]: 41 });
+    // Each of the account's own messages once, and nobody else's.
+    const walked = (await taken('turns')) - turns;
+    assert.ok(walked <= 541, `${walked} turns`);
+    const calls = await taken('call_attempts');
+    const page = await tx.execute<{ r: any[] }>(
+      sql`select admin.chat_turns(${token},${opened},${first.conversation},null) as r`
+    );
+    assert.deepEqual(
+      page.rows[0]!.r.map(({ calls }) => calls.length),
+      Array(30).fill(3)
+    );
+    const looked = (await taken('call_attempts')) - calls;
+    assert.ok(looked <= 90, `${looked} calls`);
+  });
+  await setSwitch('debug', false);
 });
 
 test('503.3、503.4 · 过期和删光的读不到原文；失败的一轮有原因；日志里没有聊天内容', async t => {
@@ -235,11 +322,88 @@ test('504 · 危机时用户照常拿到求助信息，值班群收到不含内�
   await rows(sql`update safety_cases set created_at=created_at-interval '1 hour' where turn_id=${item.id}`);
   await rows(sql`update escalation_attempts set started_at=started_at-interval '1 hour' where turn_id=${item.id}`);
   await lookAfter({ db: consoleDb, key, plan: () => duty, notify: async () => assert.fail('already taken') });
-  assert.equal((await other(`/cases/${item.id}/close`, { body: { decision: 'false_positive' } })).status, 409);
-  assert.equal((await holder(`/cases/${item.id}/close`, { body: { decision: 'handoff_confirmed' } })).status, 204);
-  assert.equal((await admin(`/cases/${item.id}/close`, { body: { decision: 'false_positive' } })).status, 409);
+  // Whether the contact was reached is one of three answers, in no other words.
+  const close = (who: typeof first, body: object) => who(`/cases/${item.id}/close`, { body });
+  assert.equal((await close(holder, { decision: 'handoff_confirmed', contact: '打给了小林' })).status, 400);
+  // It can never be changed, so two answers that contradict each other are not kept.
+  const against = await close(holder, { decision: 'reviewed_no_contact', contact: 'reached' });
+  assert.deepEqual([against.status, against.body], [400, { error: 'contradiction' }]);
+  assert.equal((await close(other, { decision: 'false_positive', contact: 'not_tried' })).status, 409);
+  assert.equal((await listed(holder)).closed, false);
+  assert.equal((await close(holder, { decision: 'handoff_confirmed', contact: 'not_reached' })).status, 204);
+  assert.equal((await close(admin, { decision: 'false_positive', contact: 'reached' })).status, 409);
   const done = await listed(admin);
-  assert.deepEqual([done.closed, done.disposition, done.reviewed_by], [true, 'handoff_confirmed', holder.who.name]);
+  assert.deepEqual(
+    [done.closed, done.disposition, done.contact, done.reviewed_by],
+    [true, 'handoff_confirmed', 'not_reached', holder.who.name]
+  );
+  assert.ok(Date.now() - Date.parse(done.reviewed_at) < 60_000);
+  const [kept] = (await admin(`/audit?${new URLSearchParams({ account: item.id })}`)).body.filter(
+    (row: any) => row.action === 'case_close'
+  );
+  assert.deepEqual(
+    [kept.operator_name, kept.detail.decision, kept.detail.contact],
+    [holder.who.name, 'handoff_confirmed', 'not_reached']
+  );
+});
+
+test('504 · 有没有联系上只留一个代号，删掉全部数据以后也不多；以前的程序和更新前打开的页面照样能结束个案', async t => {
+  const { signIn, user, engine, consoleDb } = site(t);
+  engine.unchecked = false;
+  engine.safety = { screen: async () => ({ label: 'crisis' }), review: async () => ({ approved: true }) } as any;
+  const someone = await user({ contact: true });
+  const open = async () => {
+    await say(someone.page, crisis);
+    return until(async () => {
+      const item = await caseOf(someone.id);
+      return item && item.status !== 'reviewed' && item;
+    }, 'case');
+  };
+  const duty = await signIn('duty');
+  const row = async (id: string) => (await duty('/cases')).body.find((item: any) => item.case === id);
+  const first = await open();
+  await duty(`/cases/${first.id}/claim`, { method: 'POST' });
+  const answer = { decision: 'handoff_confirmed', contact: 'reached' };
+  assert.equal((await duty(`/cases/${first.id}/close`, { body: answer })).status, 204);
+
+  // The program from before asks without the answer, and nothing is made up for it (MOMO-US-402).
+  const second = await open();
+  const { name, token } = await enter('duty');
+  await consoleDb.execute(sql`select admin.claim_case(${token},${second.id})`);
+  await consoleDb.execute(sql`select admin.close_case(${token},${second.id},'false_positive')`);
+  const before = await row(second.id);
+  assert.deepEqual([before.disposition, before.contact, before.reviewed_by], ['false_positive', null, name]);
+  const closed = (await audit('case_close')).find(({ target }) => target === second.id);
+  assert.deepEqual(Object.keys(closed.detail).sort(), ['decision', 'evidence']);
+  // So does a page that was open while the console was updated. Nobody can answer there what it does not ask.
+  const third = await open();
+  await duty(`/cases/${third.id}/claim`, { method: 'POST' });
+  assert.equal((await duty(`/cases/${third.id}/close`, { body: { decision: 'false_positive' } })).status, 204);
+  assert.deepEqual([(await row(third.id)).closed, (await row(third.id)).contact], [true, null]);
+
+  // Somebody in danger may delete everything while the case is open. That is not the same as never naming anybody.
+  const last = await open();
+  // A reply that comes in between would make the preview of the deletion out of date.
+  await until(
+    async () => (await rows(sql`select 1 from turns where id=${last.id} and state='committed'`)).length,
+    'help'
+  );
+  await duty(`/cases/${last.id}/claim`, { method: 'POST' });
+  const look = async () => (await duty(`/cases/${last.id}/contact`, { method: 'POST' })).body;
+  assert.deepEqual([(await look()).deleted, (await look()).contact?.name], [false, '小林']);
+  const { revision } = (await someone.page('/deletions/preview', { body: { key: 'all' } })).body;
+  assert.equal((await someone.page('/deletions', { body: { key: 'all', revision } })).status, 201);
+  assert.deepEqual([(await look()).deleted, (await look()).contact], [true, null]);
+  const none = { decision: 'handoff_confirmed', contact: 'not_tried' };
+  assert.equal((await duty(`/cases/${last.id}/close`, { body: none })).status, 204);
+  const [left] =
+    await rows(sql`select d.*,(select count(*)::integer from registrations r where r.user_id=s.user_id) as contacts
+    from safety_ops.dispositions d join safety_cases s on s.turn_id=d.case_id where d.case_id=${first.id}`);
+  assert.deepEqual([left.contact, left.contacts], ['reached', 0]);
+  const records = (await audit('case_close')).filter(({ target }) => target === first.id);
+  assert.equal(records.length, 1);
+  for (const secret of [someone.name, crisis, '小林', '13800000000'])
+    assert.ok(!JSON.stringify([left, records, await row(first.id)]).includes(secret));
 });
 
 test('504 · 没人认领时补发一次，再找下一位，最后标成没人处理；群里拒收不算送到', async t => {
@@ -295,7 +459,8 @@ test('504 · 没人认领时补发一次，再找下一位，最后标成没人�
   assert.deepEqual([top.case, top.unattended], [item.id, true]);
   // Late is still better than never.
   assert.equal((await admin(`/cases/${item.id}/claim`, { method: 'POST' })).status, 204);
-  assert.equal((await admin(`/cases/${item.id}/close`, { body: { decision: 'reviewed_no_contact' } })).status, 204);
+  const answer = { decision: 'reviewed_no_contact', contact: 'not_tried' };
+  assert.equal((await admin(`/cases/${item.id}/close`, { body: answer })).status, 204);
 });
 
 test('504 · 内部接口没有正确的密钥或个案就不转发', async t => {

@@ -253,6 +253,13 @@
       "when": 1798772102325,
       "tag": "0035_unanswered",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798790570535,
+      "tag": "0036_duty_handbook",
+      "breakpoints": true
     }
   ]
 }

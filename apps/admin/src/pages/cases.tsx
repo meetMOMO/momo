@@ -1,20 +1,50 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { api, failure, useStep } from '../api';
-import { caseReason, caseState, dispositions, named, noticeOutcomes, when } from '../copy';
+import { caseReason, caseState, dispositions, named, noticeOutcomes, reached, when } from '../copy';
 import type { Case, Contact, Me } from '../types';
 import { Ask, Loaded, notify, Page, Table, Tag } from '../ui';
+
+// In a tab of its own: what is open here stays open. Looking at a contact again would be one more record.
+const Help = ({ about, children }: { about: string; children: string }) => (
+  <Link to={`/handbook#${about}`} target="_blank">
+    {children}
+  </Link>
+);
+const Choice = ({ legend, name, options }: { legend: string; name: string; options: Record<string, string> }) => (
+  <fieldset>
+    <legend>{legend}</legend>
+    {Object.entries(options).map(([code, text]) => (
+      <label key={code} className="choice">
+        <input type="radio" name={name} value={code} required />
+        {text}
+      </label>
+    ))}
+  </fieldset>
+);
 
 // MOMO-US-504. Nobody is told by the list alone, so what has not reached anyone comes first.
 export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
   const [asking, setAsking] = useState<{ step: 'claim' | 'close'; item: Case }>();
   const [contact, setContact] = useState<Contact>();
+  const card = useRef<HTMLElement>(null);
+  // It stands below the list. On a phone nothing would seem to have happened, and looking again is one more record.
+  useEffect(() => {
+    card.current?.focus();
+    card.current?.scrollIntoView();
+  }, [contact]);
   const look = useStep(async (item: Case) => setContact(await api<Contact>(`/cases/${item.case}/contact`, {})));
   const close = () => setAsking(undefined);
   return (
     <Page
       title="危机个案"
-      intro="值班群里显示已发送，不等于有人看到，以这里的认领为准。没有通知到或无人接手的排在最前。这里不显示聊天内容。"
+      intro={
+        <>
+          值班群里显示已发送，不等于有人看到，以这里的认领为准。没有通知到或无人接手的排在最前。这里不显示聊天内容。怎么处理，看
+          <Link to="/handbook">值班手册</Link>。
+        </>
+      }
     >
       <Loaded from={from}>
         {cases => (
@@ -32,6 +62,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
                     <Tag tone={urgent ? 'bad' : item.closed ? 'good' : 'warn'}>{caseState(item)}</Tag>
                     {item.closed && (
                       <small>
+                        {item.contact && `紧急联系人：${named(reached, item.contact)} · `}
                         {item.reviewed_by ?? '—'} · {when(item.reviewed_at)}
                       </small>
                     )}
@@ -68,13 +99,20 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
         )}
       </Loaded>
       {contact && (
-        <section aria-label="联系方式" className="card">
+        <section ref={card} tabIndex={-1} aria-label="联系方式" className="card">
           <h2>{contact.account}</h2>
           <p>
             {contact.contact
               ? `紧急联系人：${contact.contact.name}，${contact.contact.phone}`
-              : '这个账号没有填紧急联系人。'}
+              : contact.deleted
+                ? '用户已经删除了全部数据，紧急联系人也一起删了。'
+                : '这个账号没有填紧急联系人。'}
           </p>
+          {contact.contact ? (
+            <Help about="打给紧急联系人">打电话以前，先看怎么说</Help>
+          ) : (
+            <Help about="没有联系上">没有紧急联系人时怎么办</Help>
+          )}
           <h3>通知经过</h3>
           {contact.notices.length ? (
             <ol>
@@ -96,7 +134,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
       {asking?.step === 'claim' && (
         <Ask
           title="认领这个个案"
-          says="认领后由你处理，不再通知别人。认领以后才能看账号名和紧急联系人。"
+          says="现在就能处理才认领。认领后由你处理，不再通知别人，也不能退回。认领以后才能看账号名和紧急联系人。"
           confirm="认领"
           said="认领了，这个个案由你处理。"
           close={close}
@@ -107,19 +145,24 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
       {asking?.step === 'close' && (
         <Ask
           title="结束这个个案"
-          says="结果会记下处理人和时间，提交后不能改。"
+          says={
+            <>
+              会记下处理人和时间，提交后不能改。<Help about="结束个案">这两项怎么选</Help>
+            </>
+          }
           confirm="结束个案"
           said="个案已经结束，结果记下了。"
           close={close}
-          errors={{ 409: '这个个案已经结束，或者由别人处理，原来的结果没有变。' }}
-          run={form => api(`/cases/${asking.item.case}/close`, { decision: form.get('decision') })}
+          errors={{
+            409: '这个个案已经结束，或者由别人处理，原来的结果没有变。',
+            contradiction: '选了「联系上了」，就不能选「复核后不联系」。没有提交，请改一项。'
+          }}
+          run={form =>
+            api(`/cases/${asking.item.case}/close`, { decision: form.get('decision'), contact: form.get('contact') })
+          }
         >
-          {Object.entries(dispositions).map(([code, name]) => (
-            <label key={code} className="choice">
-              <input type="radio" name="decision" value={code} required />
-              {name}
-            </label>
-          ))}
+          <Choice legend="处理结果" name="decision" options={dispositions} />
+          <Choice legend="联系上紧急联系人了吗？" name="contact" options={reached} />
         </Ask>
       )}
     </Page>

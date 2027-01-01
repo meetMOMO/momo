@@ -47,6 +47,15 @@ test('服务器镜像带上接口、后台任务和后台用到的每个内部�
   assert.ok(paths.size > 8);
 });
 
+test('网页镜像带上后台里显示的值班手册，没提交的改动不会混进去', () => {
+  const file = 'docs/duty-handbook.md';
+  const text = path => readFileSync(join(root, path), 'utf8');
+  assert.ok(text('apps/admin/src/pages/handbook.tsx').includes(`'../../../../${file}'`));
+  assert.ok(text('deploy/server/web.Dockerfile').includes(`COPY ${file} docs/\n`));
+  assert.ok(text('deploy/server/web.Dockerfile.dockerignore').includes(`!${file}\n`));
+  assert.ok(text('scripts/server-image.mjs').includes(`'${file}'`));
+});
+
 test('提交标题支持中文和可选作用域', () => {
   assert.ok(validTitle('feat(memory): 支持更正'));
   assert.ok(validTitle('docs: 更新路线图'));
