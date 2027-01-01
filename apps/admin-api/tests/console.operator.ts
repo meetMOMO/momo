@@ -589,7 +589,7 @@ test('506 · 状态、重跑、停用和恢复', async t => {
   assert.equal((await audit('channel_resume')).length, 2);
 });
 
-test('506.1 · 取数和到期清理都不用读整张表；做完的任务不算，取消了的外部任务照样算', async t => {
+test('506.1 · 取数不用读整张表，到期清理用索引找到期的消息；做完的任务不算，取消了的外部任务照样算', async t => {
   const someone = await site(t).user();
   const external = async () => (await rows(sql`select queue_health() as stats`))[0].stats.external;
   const before = await external();
