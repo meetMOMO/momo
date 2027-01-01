@@ -344,7 +344,12 @@ export function composeApi(app: Hono, db: Database, config: Config) {
     if (anyone) logger.warn('signup_for_anyone', { hint: 'remove MOMO_SIGNUP=open before launch' });
     const signup = anyone ? 'anyone' : ready;
     const apple = server.apple && appleAccounts(server.apple);
-    mountChat(engine, { local: true, key, warmup, server: { idleMs, maxMs, signup, apple } }, runner.wake, server);
+    mountChat(
+      engine,
+      { local: true, key, warmup, server: { idleMs, maxMs, signup, apple, filing: server.filing } },
+      runner.wake,
+      server
+    );
   }
 
   const local = config.local;

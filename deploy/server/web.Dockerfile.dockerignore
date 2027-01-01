@@ -18,6 +18,7 @@
 !deploy/server/certificate-*.caddy
 !deploy/server/console-*.caddy
 !deploy/server/web.sh
+!docs/duty-handbook.md
 **/node_modules
 **/dist
 **/dist-server

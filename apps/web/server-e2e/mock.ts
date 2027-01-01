@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
-import type { AgentProfile, Channels, Conversations, Reply, Voices } from '@meetmomo/momo-contract';
+import type { AgentProfile, Channels, Conversations, NoticeState, Reply, Voices } from '@meetmomo/momo-contract';
 
 // Two seconds of nothing, long enough to be seen playing.
 const silence = Buffer.alloc(44 + 2 * 48_000);
@@ -49,6 +49,8 @@ export async function mockServer(page: Page) {
     logins: [] as Record<string, unknown>[],
     // Who can read along, whether the current notice was agreed to, and the way in with a temporary password or a code.
     staff: false,
+    // The filing numbers this server was given (MOMO-US-404).
+    filing: undefined as NoticeState['filing'],
     agreed: true,
     // Why every message is answered with a notice only (MOMO-US-013 AC6, 510).
     stopped: undefined as Conversations['stopped'],
@@ -99,7 +101,12 @@ export async function mockServer(page: Page) {
         state.signedIn = true;
         return json(state.temporary ? { user, newPassword: true } : { user });
       }
-      if (call === 'GET /notice') return json({ version: signupNoticeVersion, staff: state.staff });
+      if (call === 'GET /notice')
+        return json({
+          version: signupNoticeVersion,
+          staff: state.staff,
+          ...(state.filing ? { filing: state.filing } : {})
+        });
       if (call === 'POST /recover') {
         const body = request.postDataJSON();
         if (body.code !== state.keptCode) return json({ error: 'unavailable' }, 401);

@@ -17,6 +17,8 @@ RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store
 COPY packages/ packages/
 COPY apps/admin/ apps/admin/
 COPY apps/web/ apps/web/
+# The console shows it (MOMO-US-504).
+COPY docs/duty-handbook.md docs/
 RUN pnpm -r --filter '@meetmomo/momo-web^...' exec tsc -p tsconfig.json \
   && pnpm --dir apps/web exec vite build --mode server \
   && pnpm --dir apps/admin exec vite build

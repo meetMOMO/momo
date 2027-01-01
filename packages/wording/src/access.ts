@@ -17,7 +17,8 @@ export const watchCopy: Record<UiLanguage, { staff: string; cases: string }> = {
 };
 export const watchNotice = (language: UiLanguage, staff: boolean) => watchCopy[language][staff ? 'staff' : 'cases'];
 
-// Agreeing to a newer notice (MOMO-US-503), a password somebody else chose (502) and the recovery code (509).
+// Agreeing to a newer notice (MOMO-US-503): nothing is answered before that, so `agree.intro` also says where to turn, in
+// the words of `helpLine` in the core package. Then a password somebody else chose (502) and the recovery code (509).
 export type CodeMissed = 'unseen' | 'used';
 type Copy = {
   agree: { title: string; intro: string; submit: string; sending: string; failed: string; needed: string };
@@ -52,7 +53,8 @@ export const accessCopy: Record<UiLanguage, Copy> = {
   'zh-CN': {
     agree: {
       title: '说明更新了，请先看一下',
-      intro: '看过并同意后才能继续聊天。以前的对话还在，你也可以随时查看、导出或删除自己的数据。',
+      intro:
+        '看过并同意后才能继续聊天。以前的对话还在，你也可以随时查看、导出或删除自己的数据。如果你正遇到难处，请告诉你信任的人。有眼前的危险时，请立即联系当地紧急服务。',
       submit: '同意并继续聊天',
       sending: '正在保存…',
       failed: '没有保存成功，请检查连接后重试。',
@@ -114,7 +116,7 @@ export const accessCopy: Record<UiLanguage, Copy> = {
     agree: {
       title: 'The notice has changed. Please read it first',
       intro:
-        'You can go on chatting once you have read and agreed to it. Your earlier conversations are still here, and you can view, export or delete your data at any time.',
+        'You can go on chatting once you have read and agreed to it. Your earlier conversations are still here, and you can view, export or delete your data at any time. If something is hard right now, please tell someone you trust. In immediate danger, contact local emergency services now.',
       submit: 'Agree and continue',
       sending: 'Saving…',
       failed: 'Could not save. Check the connection and try again.',

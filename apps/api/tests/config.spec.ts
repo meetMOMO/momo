@@ -316,6 +316,33 @@ test.each([
   expect(problems).toEqual([expect.stringContaining(name)]);
 });
 
+test('404 · 网站备案号照填的样子交给网页，不填就没有', () => {
+  const filing = (more: object) => loadConfig({ ...hosted, ...more }).server?.filing;
+  expect(filing({})).toBeUndefined();
+  expect(filing({ MOMO_ICP_FILING: ' ', MOMO_POLICE_FILING: '' })).toBeUndefined();
+  for (const icp of ['京ICP备00000000号', '粤ICP备0000000000号-12'])
+    expect(filing({ MOMO_ICP_FILING: icp })).toEqual({ icp, police: undefined });
+  for (const police of ['京公网安备00000000000000号', '京公网安备 00000000000000号'])
+    expect(filing({ MOMO_ICP_FILING: ' 京ICP备00000000号-1 ', MOMO_POLICE_FILING: police })).toEqual({
+      icp: '京ICP备00000000号-1',
+      police
+    });
+});
+
+test.each([
+  ['MOMO_ICP_FILING', '00000000'],
+  ['MOMO_ICP_FILING', 'ICP备00000000号'],
+  ['MOMO_ICP_FILING', '京ICP备00000000号-1 <a href="https://momo.example">'],
+  // The number of the app's own filing is not the site's.
+  ['MOMO_ICP_FILING', '京ICP备00000000号-1A'],
+  ['MOMO_POLICE_FILING', '京ICP备00000000号-1'],
+  ['MOMO_POLICE_FILING', '京公网安备0000号']
+])('404 · 备案号 %s 写成 %j 就不启动', (name, value) => {
+  const { problems } = refused({ ...hosted, [name]: value });
+  expect(problems).toEqual([expect.stringContaining(name)]);
+  expect(problems[0]).toMatch(/例如 京/);
+});
+
 const speech = {
   MINIMAX_BASE_URL: 'https://api.minimax.cn/v1',
   MINIMAX_API_KEY: 'speech-secret',

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { active, button, completeEnrollment, enrollSegment, released, setup, signal, start } from './voice-fixture.ts';
+import { started } from './conversations.ts';
 import { answer } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai' });
@@ -75,7 +76,7 @@ test('307 · 确认同名人物后新会话需重新授权，按图谱更新称�
   await button(page, '挂断').click();
   await released(page);
   await expect(owner(page)).not.toBeChecked();
-  await button(page, '会话 1').click();
+  await button(page, started(1)).click();
   await expect(page).toHaveURL(/\/local\/second$/);
   state.people = [people[0], person('classmate', '王悦', 'classmate')];
   await authorize(page);
@@ -91,7 +92,7 @@ test('307 · 确认同名人物后新会话需重新授权，按图谱更新称�
   );
   expect(state.asr).toHaveLength(0);
   await expect.poll(() => summary(page, 'synthetic-a')).toEqual({ known: [], pending: [] });
-  await button(page, '会话 2').click();
+  await button(page, started(2)).click();
   await released(page);
   await expect(page).toHaveURL(/\/local\/first$/);
   await page.route('**/api/local/conversations/first', route => {
@@ -497,7 +498,7 @@ test('307 · 合并人物后旧声纹不自动转移，需重新确认归属', a
     '本机已关联声纹'
   );
 
-  await button(page, '会话 2').click();
+  await button(page, started(2)).click();
   await expect(page).toHaveURL(/\/local\/second$/);
   await authorize(page);
   state.speakerMatch = true;

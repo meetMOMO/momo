@@ -12,6 +12,7 @@ import {
   cancelTurns,
   conversation,
   Denied,
+  Refused,
   startConversation,
   type Limits,
   type Session
@@ -38,6 +39,7 @@ export type CallProblem =
   | 'transcription_failed'
   | 'transcription_limit'
   | 'not_sent'
+  | 'notice_needed'
   | 'no_reply'
   | 'speech_failed'
   | 'speech_off'
@@ -76,6 +78,8 @@ export type CallOptions = {
   command?: (text: string) => Promise<Notice | undefined>;
   // Said before the answer when it is due: that this is an AI, or that it is time for a rest.
   opening?: (text: string) => Promise<Opening | undefined>;
+  // Said instead of an answer while the notice everyone agrees to has changed (MOMO-US-503).
+  unagreed?: (text: string) => Promise<Notice | undefined>;
   // The recording of a reply that is a fixed notice. Without it such a reply is only shown.
   notice?: (reply: Replied) => Promise<Notice | undefined>;
   // The music of this device or phone (MOMO-US-702). It plays whenever nobody is talking.
@@ -322,6 +326,8 @@ function startCall(
       });
   }
   const overtaken = (message: string) => !!leaving && leaving !== message;
+  const linger = (heard: boolean) =>
+    delay(heard ? farewellMs : readMs, undefined, { signal: ended.signal }).catch(() => {});
   // Half a sentence is heard to its end first. It may be a call for help.
   async function hangUp() {
     await until(() => !begun || !!waiting, AbortSignal.any([ended.signal, AbortSignal.timeout(lastWordsMs)]));
@@ -366,8 +372,14 @@ function startCall(
       if (await open(message, opening)) await say(message, handled);
       return;
     }
-    if (!turn) {
-      failed('not_sent', message);
+    if (typeof turn !== 'object') {
+      failed(turn ?? 'not_sent', message);
+      // Whoever has no screen sees no alert, and what was said may have been a call for help.
+      const notice = turn && (await options.unagreed?.(text).catch(() => undefined));
+      if (notice) {
+        const how = await say(message, notice);
+        if (last) await linger(how === 'done');
+      }
       closing ||= last;
       return;
     }
@@ -398,7 +410,7 @@ function startCall(
       // The goodbye, or what came after it, was a call for help. Nobody is cut off then.
       if (last || closing) [leaving, closing] = [undefined, false];
     } else if (last) {
-      await delay(spoken ? farewellMs : readMs, undefined, { signal: ended.signal }).catch(() => {});
+      await linger(spoken);
       closing = true;
     }
   }
@@ -436,6 +448,8 @@ function startCall(
         return { id: turn.id, conversation: id };
       } catch (error) {
         if (error instanceof Denied && error.status === 401) throw error;
+        // The same words would be refused again until they agreed on a page or a phone.
+        if (error instanceof Refused && error.reason === 'notice_needed') return error.reason;
         // The conversation was deleted meanwhile, and the next try starts another one. Or the database failed: the same
         // number is stored once, however often it is sent.
         if (last || (error instanceof Denied && (error.status !== 404 || options.conversation))) return;
@@ -565,7 +579,7 @@ function startCall(
     if (!opening) return true;
     const how = await say(message, opening, true);
     if (how === 'done' || how === 'off') await opening.told();
-    if (how === 'off') await delay(readMs, undefined, { signal: ended.signal }).catch(() => {});
+    if (how === 'off') await linger(false);
     return !why && how !== 'interrupted';
   }
   async function say(message: string, { text, audio }: Notice, more = false): Promise<Quiet | undefined> {

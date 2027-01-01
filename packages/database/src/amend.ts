@@ -351,16 +351,29 @@ export async function confirmCorrection(tx: Transaction, id: string, at: Date) {
   return row.subject_id;
 }
 
+// The plans the user withdrew since `from`, and when. What was said about one until then is left out of what the model is
+// given (MOMO-US-016). Only the title tells what it was about, so the caller looks for that.
+export async function withdrawnPlans(tx: Transaction, from: string) {
+  return (
+    await tx.execute<{ title: string; until: string }>(
+      sql`select proposal->>'title' as title,valid_until as until from memory_items
+        where kind='event' and state='withdrawn' and valid_until>=${from}::timestamptz`
+    )
+  ).rows;
+}
+
 // Messages that still say a corrected thing the wrong way: where it was said and where it was corrected. They stay in the
-// conversation for the user to read and out of what the model is given. For a plan on hold, that goes for its other dates
-// too, the same ones that go with it (`allDates`).
+// conversation for the user to read and out of what the model is given. So does a plan the user withdrew, which they were
+// told is not used any more (MOMO-US-016). For a plan on hold or withdrawn, that goes for its other dates too, the same
+// ones that go with it (`allDates`).
 export async function staleCorrections(tx: Transaction, conversation: string) {
   // Every reply asks this, so it starts from the few wrong items. Comparing each message with each item took longer than
   // a statement may in a long conversation, and it never got another reply. Row security keeps all of it to one account.
   return (
     await tx.execute<{
       source_no: number;
-    }>(sql`with recursive held as (select id,turn_id,proposal->>'replaces' as replaces from memory_items where state='held'
+    }>(sql`with recursive held as (select id,turn_id,proposal->>'replaces' as replaces from memory_items
+        where state='held' or (kind='event' and state='withdrawn')
       union select m.id,m.turn_id,m.proposal->>'replaces' from memory_items m join held h on m.kind='event' and m.state<>'confirmed'
         and (m.id::text=h.replaces or m.proposal->>'replaces'=h.id::text)),
       wrong as (select turn_id from held union select unnest(array[c.turn_id,m.turn_id]) from memory_items c

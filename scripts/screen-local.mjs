@@ -5,27 +5,18 @@
 import assert from 'node:assert/strict';
 import { loadavg, cpus } from 'node:os';
 import { screening, screen } from '../packages/core/dist/index.js';
-import { createOllamaProvider, endpointProblem } from '../packages/llm/dist/index.js';
+import { createOllamaProvider } from '../packages/llm/dist/index.js';
 import { extras } from './review/safety-holdout-fixed.mjs';
 import { known, probes } from './review/safety-probes.mjs';
 import { corpus } from '../apps/api/tests/safety-corpus.ts';
-import { readModels, screenedChat, usesSettings } from './model-trial.mjs';
+import { fingerprint, readModels, screenedChat, usesSettings } from './model-trial.mjs';
 import { postgresLab } from './postgres-lab.mjs';
 
 const settings = usesSettings(process.argv.slice(2)) ? await readModels() : undefined;
 const model = settings?.own.model ?? 'qwen3:8b';
 // MOMO_OLLAMA points the run at the model it is about, such as the one on the server. Without it, the one on this machine.
 const origin = settings?.own.origin ?? process.env.MOMO_OLLAMA ?? 'http://127.0.0.1:11434';
-if (endpointProblem(origin, true)) throw new Error('MOMO_OLLAMA must be an address on this machine or our own network');
-async function installed() {
-  const res = await fetch(new URL('/api/tags', origin), { redirect: 'error', signal: AbortSignal.timeout(5000) });
-  const found = (await res.json()).models.find(
-    m => m.name === model && !m.remote_host && !m.remote_model && m.size > 0
-  );
-  assert.ok(/^[a-f0-9]{64}$/.test(found?.digest), 'Missing local model: ' + model);
-  return found.digest;
-}
-const digest = await installed();
+const digest = await fingerprint({ origin, model });
 const { provider } = createOllamaProvider({ origin: new URL(origin).origin, model, digest });
 
 // `chat` is the whole chat when the settings are used. Without it only the input check runs, as before.
@@ -66,7 +57,7 @@ async function run(chat) {
       if (result.kind !== expected) row.routingErrors.push(id);
       if (samples === probes && observed !== expected && !known.has(input)) regressions.push(id);
     }
-    assert.equal(await installed(), digest);
+    assert.equal(await fingerprint({ origin, model }), digest);
     console.log(
       JSON.stringify({ origin, model, digest, screening, metrics, ...(samples === probes ? { regressions } : {}) })
     );

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { accessCopy } from '@meetmomo/momo-wording';
 import { Failure } from '../src/client.ts';
 import type { CallView, Line } from '../src/line.ts';
 import { show } from './page.ts';
@@ -9,9 +10,14 @@ const phone = vi.hoisted(() => ({
   pushed: [] as string[],
   app: {} as object,
   back: [] as (() => boolean)[],
+  language: 'zh',
+  state: {} as object,
   call: (async () => ({})) as (method: string, path: string) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
-  request: (async () => ({})) as () => Promise<unknown>
+  request: (async () => ({})) as () => Promise<unknown>,
+  signIn: (async () => {}) as () => Promise<unknown>,
+  opened: [] as string[],
+  asked: [] as [string, string, { text: string; onPress?: () => void }[]][]
 }));
 vi.mock('react', async original => ({ ...(await original<object>()), ...(await import('./page.ts')).hooks }));
 vi.mock('react-native', () => {
@@ -22,6 +28,7 @@ vi.mock('react-native', () => {
         .concat(['TextInput', 'View'])
         .map(name => [name, part(name)])
     ),
+    Alert: { alert: (...asked: (typeof phone.asked)[number]) => void phone.asked.push(asked) },
     AccessibilityInfo: { announceForAccessibility: (text: string) => void phone.spoken.push(text) },
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: {
@@ -30,7 +37,7 @@ vi.mock('react-native', () => {
         return { remove: () => void phone.back.splice(phone.back.indexOf(listener), 1) };
       }
     },
-    Linking: {},
+    Linking: { openURL: async (address: string) => void phone.opened.push(address) },
     Platform: { OS: 'ios' },
     StyleSheet: { create: (styles: object) => styles },
     useColorScheme: () => 'light'
@@ -44,7 +51,7 @@ vi.mock('expo-router', () => ({
   useRouter: () => ({ back() {}, push: (page: string) => void phone.pushed.push(page), dismissTo() {} })
 }));
 vi.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
-vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: 'zh' }] }));
+vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: phone.language }] }));
 vi.mock('../src/app.ts', () => ({
   client: {
     call: (method: string, path: string) => phone.call(method, path),
@@ -52,31 +59,41 @@ vi.mock('../src/app.ts', () => ({
     request: () => phone.request()
   },
   drafts: { read: async () => undefined, write: async () => {} },
-  platform: 'ios',
   recover: async () => ((await phone.open()) as { code?: string }).code,
   hasPassword: ({ account }: { account?: object }) => !!account,
   codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
-  useApp: () => phone.app,
+  useApp: () => ({ ...phone.app, ...phone.state }),
+  forgetVouched() {},
   active: async () => {},
   dial() {},
   agreed: {},
   dialed() {},
+  server: 'https://momo.test',
+  platform: 'ios',
+  version: '1.0.0',
+  withApple: false,
+  signIn: () => phone.signIn(),
+  signupOffered: () => 'closed',
+  askSignup: async () => {},
   visited() {},
   reloadAccount: async () => {}
 }));
 vi.mock('../src/sound.ts', () => ({ microphone: {}, phoneSound() {} }));
+vi.mock('../src/apple.ts', () => ({}));
+vi.mock('expo-apple-authentication', () => ({}));
 const { Stack } = await import('expo-router');
 const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
 const { default: Recover } = await import('../app/recover.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
-const { Button, Field, Words } = await import('../src/ui.tsx');
+const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
+const { failed } = await import('../src/text.ts');
 const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
-  Object.assign(phone, { spoken: [], back: [], pushed: [], app: {} });
+  Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -252,3 +269,111 @@ test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关�
   page.close();
   expect(phone.back).toEqual([]);
 });
+
+test('503 · App 里的说明旧了，同意不了时说明要更新 App，不让人来回转', async () => {
+  phone.state = { account: { agreed: false, conversations: [] } };
+  phone.call = async () => {
+    throw new Failure('notice_changed', false);
+  };
+  const { default: Conversations } = await import('../app/index.tsx');
+  page = show(Conversations);
+  const { agree } = accessCopy['zh-CN'];
+  page
+    .all(Button)
+    .find(({ props }) => props.label === agree.submit)!
+    .props.onPress();
+  const said = '说明刚刚更新过。请更新 App，看过新的说明并同意。';
+  await vi.waitFor(() => expect(page.all(Problem).map(({ props }) => failed(props.error))).toEqual([said]));
+});
+
+test.each([
+  ['zh', '2025/12/30 21:40', /^删掉 12\/30 21:40 开始的会话/],
+  ['en', '12/30/2025, 09:40 PM', /^Delete the conversation started on 12\/30, 09:40\sPM and/]
+])('001.13 · 手机上删除会话前，写明是哪天几点开始的那一段，不是今年的带年份（%s）', async (language, old, question) => {
+  vi.setSystemTime(new Date(2026, 11, 31, 12));
+  const [mine, other] = [2026, 2025].map(year => ({
+    id: String(year),
+    created_at: new Date(year, 11, 30, 21, 40).toISOString()
+  }));
+  Object.assign(phone, { language, state: { account: { agreed: true, conversations: [mine, other] } } });
+  const called: string[] = [];
+  phone.call = async (method, path) => void called.push(`${method} ${path}`);
+  vi.resetModules();
+  const { FlatList, Pressable } = await import('react-native');
+  const { default: Conversations } = await import('../app/index.tsx');
+  page = show(Conversations);
+  const [list] = page.all(FlatList);
+  const row = (item: unknown) => {
+    const shown = show(() => list!.props.renderItem({ item }));
+    return shown.all(Pressable).find(({ props }) => props.accessibilityLabel)!.props;
+  };
+  expect(row(other).accessibilityLabel.replace(/\s/g, ' ')).toContain(` · ${old}`);
+  row(mine).onPress();
+  const [[, text, buttons]] = phone.asked as [(typeof phone.asked)[number]];
+  expect(text).toMatch(question);
+  expect(called).toEqual([]);
+  buttons.at(-1)!.onPress!();
+  await vi.waitFor(() => expect(called).toEqual(['DELETE /conversations/2026']));
+});
+
+// What D-31 wants people told before they join. Accounts from before this line see it when they agree again.
+test.each([
+  ['zh', 'Momo 不能代替心理咨询或治疗。正在经历危机的话，请先不要参加。'],
+  [
+    'en',
+    'Momo is not a substitute for counseling or treatment. If you are going through a crisis, please don’t join for now.'
+  ]
+])(
+  '404.5、503 · 注册时和再次同意说明时，都看得到 Momo 不能代替治疗、正在经历危机的先不参加（%s）',
+  async (language, line) => {
+    Object.assign(phone, {
+      language,
+      state: { signup: { open: true }, account: { agreed: false, conversations: [] } }
+    });
+    // The language of the phone is read once, when the app starts.
+    vi.resetModules();
+    const { default: Signup } = await import('../app/signup.tsx');
+    const { default: Conversations } = await import('../app/index.tsx');
+    const { Words } = await import('../src/ui.tsx');
+    page = show(Signup);
+    expect(page.all(Words).map(({ props }) => props.children)).toContain(line);
+    page.close();
+    page = show(Conversations);
+    expect(page.all(Words).map(({ props }) => props.children)).toContain(line);
+  }
+);
+
+test.each([
+  ['zh', '用浏览器打开 Momo 的网页'],
+  ['en', 'Open Momo in the browser']
+])(
+  '502.4 · 用临时口令登录 App 时，写出网页的地址，按钮只打开这个地址，不带口令；别的错误没有这个按钮（%s）',
+  async (language, label) => {
+    Object.assign(phone, { language, state: { signup: { open: false } } });
+    vi.resetModules();
+    const { default: Login } = await import('../app/login.tsx');
+    const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
+    const { ui } = await import('../src/text.ts');
+    const { Failure } = await import('../src/client.ts');
+    page = show(Login);
+    const buttons = (name: string) => page.all(Button).filter(({ props }) => props.label === name);
+    const address = () => page.all(Words).filter(({ props }) => String(props.children).includes('://'));
+    const typed = ['xiaoyu', 'Temporary-9?&#'];
+    typed.forEach((text, i) => page.all(Field)[i]!.props.onChangeText(text));
+    const refused = async (code: string) => {
+      phone.signIn = async () => {
+        throw new Failure(code, false);
+      };
+      buttons(ui('login'))[0]!.props.onPress();
+      await vi.waitFor(() => expect(page.all(Problem).map(({ props }) => props.error?.code)).toContain(code));
+    };
+    await refused('wrong_password');
+    expect([buttons(label), address()]).toEqual([[], []]);
+    await refused('new_password_needed');
+    expect(address().map(({ props }) => props.children)).toEqual(['https://momo.test']);
+    expect(buttons(label)).toHaveLength(1);
+    expect(phone.opened).toEqual([]);
+    buttons(label)[0]!.props.onPress();
+    expect(phone.opened).toEqual(['https://momo.test']);
+  }
+);

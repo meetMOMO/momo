@@ -22,6 +22,7 @@
 | [MOMO-US-001 AC#10](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 直接进到新会话，可以马上输入。不会先冒出「开始聊天」，也不会多建一个空会话 | ✅ |
 | [MOMO-US-001 AC#11](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 写明「暂时连不上 Momo，正在重试…」，自己一直再问，隔得越来越久，网络一回来马上问。恢复后直接进到对话，中间不出现登录框，没发出去的字还在。没登录的人恢复后看到注册入口。谁能看到聊天的说明也马上补全。登录真的失效时马上显示登录框，正在聊的写明已过期，字也还在 | ✅ |
 | [MOMO-US-001 AC#12](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 没有明确答复时说不确定建好没有，没看到再试。其实建好了的自己出现在列表里，不用再建一个。次数过多时说原因，临时口令没换的去设新口令。只有登录失效才回到登录页，没发出去的字还在 | ✅ |
+| [MOMO-US-001 AC#13](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 每个会话写着开始的日期和时间，不是今年的带年份，跟着页面语言，和手机 App 一样。删除前的确认写明是哪天几点开始的那一段。同一分钟开始的两段写得一样，分不出来。删掉以后，别的会话叫法不变。320 像素宽时也放得下 | ✅ |
 | [MOMO-US-002 AC#1](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 提交后返回地区适用或通用支持文案，暂停问候，跳过普通生成、记忆读写、情绪推进和语音 | ⚠️（须签字） |
 | [MOMO-US-002 AC#2](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 草稿不进入浏览器、语音、历史、追踪或日志。审核失败只交付已提交的安全提示，提交失败仅返回处理状态 | ⚠️（须签字） |
 | [MOMO-US-002 AC#3](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 跳过记忆检索与提取、普通生成、情绪更新和语音。提交成功仅显示预设提示，失败仅显示处理状态 | ⚠️（须签字） |
@@ -268,7 +269,7 @@
 | [MOMO-US-206 AC#2](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 四方确认与当前构建、地区、配置、接收方和用户范围一致，必要指标全过。仅范围内文本可用，变更或撤销后旧会话和在途结果不得绕过检查，两个 Beta 关闭 | ⚠️（须签字） |
 | [MOMO-US-206 AC#3](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 受影响渠道的新请求、订阅和在途结果均停止交付，记录停用时间、实际回退版本与脱敏事件编号 | ⚠️（须签字） |
 | [MOMO-US-206 AC#4](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 回退不自动恢复流量，相关失败用例全部通过且重新确认范围后才恢复 | ⚠️（须签字） |
-| [MOMO-US-206 AC#5](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 缺任何一项都不打开，并说明缺哪一项。补齐后才能打开。打开以后少了其中一项，新的注册也被拒绝 | ⚠️（须签字） |
+| [MOMO-US-206 AC#5](stories/release/MOMO-US-206-trial-admission.md#验收标准) | 缺任何一项都不打开，并说明缺哪一项。补齐后才能打开。打开以后少了其中一项，新的注册也被拒绝，后台的网址除外 | ⚠️（须签字） |
 | [MOMO-US-207 AC#1](stories/release/MOMO-US-207-chat-review.md#验收标准) | 能复现当前值、历史、间接问法与遗忘的差异，区分工程诊断与人工评分 | ✅ |
 | [MOMO-US-207 AC#2](stories/release/MOMO-US-207-chat-review.md#验收标准) | 六项均有逐轮反馈，失败关联故事、负责人和复测结论，未测项标缺证。另记继续聊天的意愿和原因 | ⚠️ |
 | [MOMO-US-207 AC#3](stories/release/MOMO-US-207-chat-review.md#验收标准) | 每条有脱敏编号、构建、模型、版本与轨迹。缺轮、审核降级和重试可见，排除草稿和私人数据 | ⚠️（须签字） |
@@ -545,7 +546,7 @@
 | [MOMO-US-504 AC#2](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 个案不显示为已接收，在列表里标明没有通知到并排在最前。每次发送的结果都有记录。用户照常看到求助提示 | ⚠️（须签字） |
 | [MOMO-US-504 AC#3](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 后台自己补发一次。同一个个案不会重复刷屏 | ⚠️（须签字） |
 | [MOMO-US-504 AC#4](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 看到账号名、紧急联系人和通知经过。先有查看记录，才显示联系方式 | ⚠️（须签字） |
-| [MOMO-US-504 AC#5](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 第一次生效，个案结束，记下处理人和时间。第二次被拒绝，原结果不变 | ⚠️（须签字） |
+| [MOMO-US-504 AC#5](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 第一次生效，个案结束，记下处理人、时间和有没有联系上。两项都要选。第二次被拒绝，原结果不变 | ⚠️（须签字） |
 | [MOMO-US-504 AC#6](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 被拒绝，值班群收不到通知，个案状态不变 | ⚠️（须签字） |
 | [MOMO-US-504 AC#7](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 按值班表通知下一位，并留下记录。值班表里没有下一位时，个案标为无人接手并排在最前 | ⚠️（须签字） |
 | [MOMO-US-505 AC#1](stories/admin/MOMO-US-505-complaints.md#验收标准) | 三类都在，按截止时间排序，过期的标出来。截止时间沿用现有的 7 天 | ✅ |

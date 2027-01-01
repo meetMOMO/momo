@@ -26,6 +26,8 @@ if (!globalThis.crypto?.randomUUID)
   Object.defineProperty(globalThis, 'crypto', { value: { randomUUID: Crypto.randomUUID }, configurable: true });
 
 const extra = Constants.expoConfig!.extra as { server: string; apple?: boolean; watch?: boolean };
+// The only server this app talks to, which has the web page too.
+export const { server } = extra;
 export const version = Constants.expoConfig!.version!;
 const platform = Platform.OS === 'ios' ? 'ios' : 'android';
 export { platform };
@@ -84,7 +86,7 @@ export const useApp = () => useSyncExternalStore(subscribe, current);
 
 const app = `${platform}/${version}`;
 export const client = apiClient({
-  server: extra.server,
+  server,
   app,
   fetch: streamingFetch as unknown as Fetch,
   vault: { read: () => load<AppTokens>('tokens'), write: tokens => save('tokens', tokens) },

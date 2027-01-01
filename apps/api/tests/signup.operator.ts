@@ -108,6 +108,8 @@ function prepared(t: TestContext) {
   let person = 0;
   const files = {
     'oncall.json': template('oncall.example.json').replaceAll('待定', () => `真名${++person}`),
+    // However long ago: it stays good until there is another group.
+    'duty.json': { at: '2026-11-02T00:00:00Z', group: 'a'.repeat(64) },
     'offsite.json': { at: new Date(today.getTime() - 3_600_000).toISOString() },
     '409.json': {
       ...JSON.parse(template('evaluation.example.json')),
@@ -145,7 +147,7 @@ test('404.8 · 命令说出是哪一条没满足', t => {
   assert.match(blockers({ signup: 'open' })[0], /谁都可以注册/);
 });
 
-test('206.5 · 缺值班表、热线、异地备份或 409 结论，只说缺的那一项；模板原样放上去不算', t => {
+test('206.5 · 缺值班表、测试通知、热线、异地备份或 409 结论，只说缺的那一项；模板原样放上去不算', t => {
   const { settings, files, write, template } = prepared(t);
   const only = (said: RegExp, change: object = {}) => {
     const found = signupBlockers({ ...settings, ...change }, today);
@@ -158,6 +160,9 @@ test('206.5 · 缺值班表、热线、异地备份或 409 结论，只说缺的
   const cases: [keyof typeof files, unknown, RegExp][] = [
     ['oncall.json', undefined, /没有值班表/],
     ['oncall.json', template('oncall.example.json'), /没有值班表/],
+    ['duty.json', undefined, /值班群还没有收到过测试通知/],
+    ['duty.json', '{', /值班群还没有收到过测试通知/],
+    ['duty.json', { group: 'a'.repeat(64) }, /值班群还没有收到过测试通知/],
     ['offsite.json', undefined, /没有成功的异地备份/],
     ['offsite.json', '{', /没有成功的异地备份/],
     ['offsite.json', { at: '昨天' }, /没有成功的异地备份/],
@@ -180,7 +185,7 @@ test('206.5 · 缺值班表、热线、异地备份或 409 结论，只说缺的
     write(name, files[name]);
   }
   only(/测的不是现在用的模型/, { models: { reply: { model: 'reply-1' } } });
-  assert.equal(signupBlockers({ ...settings, oncall: undefined, support: undefined, evidence: undefined }).length, 4);
+  assert.equal(signupBlockers({ ...settings, oncall: undefined, support: undefined, evidence: undefined }).length, 5);
 });
 
 test('206.5 · 开放以后少一项，新的注册马上被拒绝，不用重启；补上以后又可以', async t => {

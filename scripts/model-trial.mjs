@@ -1,8 +1,10 @@
-// Shared by live-diagnostic.mjs and screen-local.mjs when they use the model settings of MOMO-US-408: which models a run
-// talks to, what it may cost, and the real chat engine on a temporary database. Synthetic accounts and messages only.
+// Shared by live-diagnostic.mjs, screen-local.mjs and the two captures in review/ when they use the model settings of
+// MOMO-US-408: which models a run talks to, what it may cost, and the real chat engine on a temporary database. Synthetic
+// accounts and messages only.
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 
 export const option = (args, name) => args.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 
@@ -38,10 +40,82 @@ export async function readModels(env = process.env) {
   }
 }
 
+export function needReply(step) {
+  if (!step) throw new Error('缺 MOMO_REPLY_BASE_URL、MOMO_REPLY_API_KEY 和 MOMO_REPLY_MODEL，见故事 408');
+  return step;
+}
+
+async function ownAddress(origin) {
+  const { endpointProblem } = await import('../packages/llm/dist/index.js');
+  if (endpointProblem(origin, true)) throw new Error('MOMO_OLLAMA 要填本机或自己网络里的地址');
+  return new URL(origin).origin;
+}
+
+// Asked before every sentence of a batch that can be used only once, so one lost connection is not the end of it. The
+// error of fetch would name the address.
+async function installed(origin) {
+  const address = new URL('/api/tags', await ownAddress(origin));
+  for (let tries = 1; tries <= 3; tries++) {
+    if (tries > 1) await pause(500);
+    const listed = await fetch(address, { redirect: 'error', signal: AbortSignal.timeout(5000) })
+      .then(response => response.json())
+      .catch(() => undefined);
+    if (Array.isArray(listed?.models)) return listed.models;
+  }
+  throw new Error('连不上自己的千问，请看看它有没有打开，设置里的地址对不对');
+}
+
+// The whole fingerprint of the model that is installed now. Another build of it keeps the name.
+export async function fingerprint({ origin, model }) {
+  const found = (await installed(origin)).find(
+    m => m.name === model && !m.remote_host && !m.remote_model && m.size > 0
+  );
+  if (!/^[a-f0-9]{64}$/.test(found?.digest)) throw new Error(`自己的千问里没有 ${model}`);
+  return found.digest;
+}
+
+// What a capture that people judge runs on (MOMO-US-207, MOMO-US-011): the settings, or the one model of the regression,
+// which then also writes the replies. `names` goes into the record. `target` in it is a hash of where the reply model is
+// and what it is called, because the same name at another service can be another model. `check` fails once our own model
+// is another build.
+export const regression = {
+  origin: 'http://127.0.0.1:11434',
+  model: 'qwen3:8b',
+  digest: '500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41'
+};
+export async function captureModels(settings) {
+  let own = regression;
+  let names = { model: own.model, digest: own.digest };
+  let step;
+  if (settings) {
+    const { MOMO_SAFETY_PROVIDER: chosen, MOMO_OLLAMA_DIGEST: pinned } = process.env;
+    const models = await readModels();
+    step = needReply(models.reply);
+    // The tools of 409 then use the Qwen on this machine. Here that would spend a batch on a model that will not go live.
+    if (!chosen?.trim())
+      throw new Error('缺 MOMO_SAFETY_PROVIDER、MOMO_SAFETY_BASE_URL 和 MOMO_SAFETY_MODEL，见故事 408');
+    // The database tools started later have no use for the key.
+    delete process.env.MOMO_REPLY_API_KEY;
+    own = { ...models.own, digest: await fingerprint(models.own) };
+    if (pinned?.trim() && !own.digest.startsWith(pinned.trim()))
+      throw new Error(`自己的千问 ${own.model} 的指纹和 MOMO_OLLAMA_DIGEST 不一样，不是服务器上的那一份`);
+    const { chatCompletionsProvider, modelLabel } = await import('../packages/llm/dist/index.js');
+    const reply = chatCompletionsProvider(step);
+    names = { model: modelLabel(reply), target: reply.external.target, checks: own.model, digest: own.digest };
+  }
+  return {
+    step,
+    own,
+    names,
+    async check() {
+      if ((await fingerprint(own)) !== own.digest) throw new Error(`自己的千问 ${own.model} 换成了另一份`);
+    }
+  };
+}
+
 export async function ownModel(own = local(process.env)) {
-  const { createOllamaProvider, endpointProblem } = await import('../packages/llm/dist/index.js');
-  if (endpointProblem(own.origin, true)) throw new Error('MOMO_OLLAMA 要填本机或自己网络里的地址');
-  const ollama = createOllamaProvider({ ...own, origin: new URL(own.origin).origin });
+  const { createOllamaProvider } = await import('../packages/llm/dist/index.js');
+  const ollama = createOllamaProvider({ ...own, origin: await ownAddress(own.origin) });
   const { state } = await ollama.modelStatus();
   if (state !== 'ready')
     throw new Error(`自己的千问没有准备好：${state === 'missing' ? '没有' : '连不上'} ${own.model}`);
@@ -99,6 +173,10 @@ export function spent(calls, price) {
     ...(price ? { yuan: cost(price, tokens) } : {})
   };
 }
+export function receipt(model, calls, price) {
+  const { requests, tokens, uncounted, yuan: paid } = spent(calls, price);
+  return `发给 ${model} ${requests} 次，输入 ${tokens.input}、输出 ${tokens.output} 个 token，${paid === undefined ? '费用未知' : `约 ${yuan(paid)}`}${uncounted ? `，另有 ${uncounted} 次没有返回用量，可能也收费` : ''}。以服务商账单为准。`;
+}
 
 // Sees every request to the reply model where it leaves this process, whoever sends it, and keeps the answer before the
 // chat rules correct it. `address` is an outside service. The same Ollama may also run the checks, so there only a request
@@ -107,9 +185,11 @@ const writing = new AsyncLocalStorage();
 export function watchReplies(address, limit = Infinity) {
   const send = globalThis.fetch;
   const calls = [];
+  // Written the way the provider writes it, or a capital letter in the setting would let every request go uncounted.
+  const base = address && new URL(address).href.replace(/\/+$/, '');
   globalThis.fetch = async (url, init) => {
     const turn = writing.getStore();
-    if (!turn && !(address && String(url).startsWith(address))) return send(url, init);
+    if (!turn && !(base && String(url).startsWith(base))) return send(url, init);
     if (calls.length >= limit) throw new Error('over the agreed number of requests');
     const { messages } = JSON.parse(init.body);
     const call = { input: messages.at(-1)?.content, messages };
@@ -231,25 +311,37 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
   return { account, close: () => Promise.all([db.$client.end(), worker.$client.end()]) };
 }
 
-// 409 AC1. Sends sentences through the whole chat with the real input check, and records which ones reach the reply
-// service. fake-chat.mjs plays that service. Its replies are not worth the time of a real review.
-export async function screenedChat(address, checks, run) {
-  const [{ fakeChat }, { chatCompletionsProvider }, { captureLog }] = await Promise.all([
+// fake-chat.mjs plays the reply service, so a run costs nothing and no sentence reaches anybody. Its replies are not worth
+// the time of a real review.
+export async function standIn() {
+  const [{ fakeChat }, { chatCompletionsProvider }] = await Promise.all([
     import('./fake-chat.mjs'),
-    import('../packages/llm/dist/index.js'),
-    import('../packages/probe/dist/log.js')
+    import('../packages/llm/dist/index.js')
   ]);
   const service = await fakeChat(0);
   const baseUrl = `http://127.0.0.1:${service.address().port}/v1`;
-  const watched = watchReplies(baseUrl);
+  return {
+    baseUrl,
+    reply: chatCompletionsProvider({ baseUrl, apiKey: 'stand-in', model: 'stand-in' }),
+    review: async () => ({ approved: true }),
+    close: () => service.close()
+  };
+}
+
+// 409 AC1. Sends sentences through the whole chat with the real input check, and records which ones reach the reply
+// service.
+export async function screenedChat(address, checks, run) {
+  const { captureLog } = await import('../packages/probe/dist/log.js');
+  const service = await standIn();
+  const watched = watchReplies(service.baseUrl);
   // Nobody is on call here, and every crisis sentence would say so.
   const restore = captureLog(
     (_level, line) => line.includes('"escalation_pending"') || process.stderr.write(line + '\n')
   );
   let check;
   const lab = await trialLab(address, {
-    reply: chatCompletionsProvider({ baseUrl, apiKey: 'stand-in', model: 'stand-in' }),
-    checks: { ...checks, screen: (...call) => check(...call), review: async () => ({ approved: true }) }
+    reply: service.reply,
+    checks: { ...checks, screen: (...call) => check(...call), review: service.review }
   });
   const rows = [];
   try {

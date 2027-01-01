@@ -15,6 +15,17 @@ export async function postgresLab(story, run, { quiet = false } = {}) {
       stdio: ['pipe', 'pipe', quiet ? 'ignore' : 'inherit'],
       input: JSON.stringify({ services: { postgres: { ports: ['127.0.0.1::5432'] } } })
     });
+  const remove = () => compose('down', '-v', '--remove-orphans');
+  // Ctrl+C ends a process without `finally`. The database would stay on the machine, with everything said in it.
+  const interrupted = () => {
+    try {
+      remove();
+    } finally {
+      process.exit(130);
+    }
+  };
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  for (const signal of signals) process.once(signal, interrupted);
   try {
     compose('up', '-d', '--wait', 'postgres');
     const address = compose('port', 'postgres', '5432').trim();
@@ -24,8 +35,12 @@ export async function postgresLab(story, run, { quiet = false } = {}) {
       stdio: quiet ? 'ignore' : 'inherit',
       env: { ...process.env, DATABASE_URL: 'postgres://momo_migrate:local-migrate@' + address + '/momo' }
     });
+    // All of this held the process up. A connection the other side closed meanwhile has to be noticed before it is used
+    // again, or the first request to a model fails.
+    await new Promise(setImmediate);
     return await run({ address, compose });
   } finally {
-    compose('down', '-v', '--remove-orphans');
+    for (const signal of signals) process.off(signal, interrupted);
+    remove();
   }
 }

@@ -2,7 +2,8 @@ import type { RegisterError } from '@meetmomo/momo-contract';
 import type { UiLanguage } from './language.js';
 
 // Signup by invitation on a server (MOMO-US-404) and the notice every account agrees to. Whoever changes `notice` also
-// changes `signupNoticeVersion` in the contract package, so that everyone is asked again (MOMO-US-503).
+// changes `signupNoticeVersion` in the contract package, so that everyone is asked again (MOMO-US-503). The line about
+// counselling and crises is what D-31 wants people told. It is a draft until the safety and privacy leads have read it.
 type Copy = {
   open: string;
   title: string;
@@ -48,6 +49,7 @@ export const signupCopy: Record<UiLanguage, Copy> = {
       title: '注册前请先知道',
       lines: [
         '和你聊天的是 AI，不是真人。',
+        'Momo 不能代替心理咨询或治疗。正在经历危机的话，请先不要参加。',
         '你的聊天内容会发给阿里云，用来生成回复。打开朗读后，要读的文字会发给 MiniMax 或阿里云。',
         '现在是调试期间。工作人员可以查看你的聊天和记忆，可以查到紧急联系人，也可以重置你的口令。每次都会留下记录。',
         '你可以随时导出或删除自己的数据。'
@@ -96,6 +98,7 @@ export const signupCopy: Record<UiLanguage, Copy> = {
       title: 'Before you sign up',
       lines: [
         'You will be chatting with an AI, not a person.',
+        'Momo is not a substitute for counseling or treatment. If you are going through a crisis, please don’t join for now.',
         'What you write is sent to Alibaba Cloud to generate replies. If you turn on reading aloud, the text to be read is sent to MiniMax or Alibaba Cloud.',
         'Momo is still being debugged. Staff can view your conversations and memory, look up your emergency contact and reset your password. Each time is recorded.',
         'You can export or delete your data at any time.'

@@ -204,7 +204,7 @@ test('D-23 · 全部删除后写明录音发给过谁；没录过音的账号不
   }
 });
 
-test('021 · 听起来的情绪只影响这一次回复，不写进数据库和日志，也不改变保存的情绪状态', async t => {
+test('021 · 听起来的情绪只影响这一次回复，不写进数据库、日志和导出文件，也不改变保存的情绪状态', async t => {
   const outside = await service(t);
   const { engine, prompts, account } = await setup(t, outside.url);
   const lines: string[] = [];
@@ -271,5 +271,14 @@ test('021 · 听起来的情绪只影响这一次回复，不写进数据库和�
   for (const table of ['turns', 'relations', 'emotion_changes', 'call_attempts', 'outbox'])
     for (const { row } of await spoke.query(sql`select to_jsonb(x)::text as row from ${sql.raw(table)} x`))
       assert.ok(!row.includes('fearful'), table);
+  // The file is made by the worker and read the way the user downloads it: the words are in it, how they sounded is not.
+  const worker = connect(process.env.TEST_WORKER_URL, 1);
+  t.after(() => worker.$client.end());
+  const ticket = await (await spoke.request('/exports', 'POST')).json();
+  const [job] = await spoke.query(sql`select id from outbox where operation='export'`);
+  await processJob(worker, await takeJob(worker, 20000, job.id), new Date(), async () => assert.fail('no request'));
+  const file = await (await spoke.request(`/exports/${ticket.id}`)).json();
+  assert.equal(file.turns[0].input, heard);
+  assert.doesNotMatch(JSON.stringify(file), /fearful|happy|mood/);
   assert.ok(!lines.join('\n').includes('fearful'));
 });

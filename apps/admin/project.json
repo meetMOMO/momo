@@ -8,9 +8,21 @@
     "build": {
       "options": {
         "command": "vite build"
-      }
+      },
+      "inputs": ["production", "^production", "{workspaceRoot}/docs/duty-handbook.md"]
     },
-    "test": {},
+    "test": {
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/docs/duty-handbook.md",
+        "{workspaceRoot}/apps/admin-api/src/**/*",
+        "{workspaceRoot}/deploy/server/momo.sh",
+        "{workspaceRoot}/deploy/server/compose.yaml",
+        "{workspaceRoot}/scripts/outside-check.sh",
+        "{workspaceRoot}/packages/database/**/*"
+      ]
+    },
     "test-browser": {
       "executor": "nx:run-commands",
       "options": {

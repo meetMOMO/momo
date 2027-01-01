@@ -105,10 +105,13 @@ test('017.2 · 「撤回」只是不再用，聊天和记录都还在，只有�
     expect(zh).toMatch(/「忘记这条」.*「删除这个人」.*「删除这条习惯」.*确认前会列给你看/);
     expect(zh).toMatch(/「撤回」[^。]*不再用[^。]*还在[^。]*删除那次会话/);
     expect(zh.indexOf('「撤回」')).toBeGreaterThan(zh.indexOf('确认前会列给你看'));
+    // What else was said in those messages goes with the plan (MOMO-US-016).
+    expect(zh).toMatch(/撤回安排以后，以前说起它的消息我也不再看.*再告诉我一次/);
     const en = productAnswers('en', setup).forget_one;
     expect(en).toMatch(/“Forget this”|“Forget it”|“Forget”/);
     expect(en).toMatch(/“Withdraw”[^.]*stop[^.]*\. The chat text and the entry stay/);
     expect(en.indexOf('“Withdraw”')).toBeGreaterThan(en.indexOf('before you confirm'));
+    expect(en).toMatch(/withdraw a plan I no longer read the earlier messages about it either.*tell me again/);
   }
 });
 

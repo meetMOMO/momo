@@ -614,7 +614,7 @@
             }
           },
           "403": {
-            "description": "`registration_closed`：现在不开放注册\n\n`invitation_refused`：邀请码不能用。不说明是哪里不对\n\n`adults_only`：没有满 18 周岁，不能注册\n\n`notice_changed`：App 里的说明不是现在这一版。请用户更新 App 再注册",
+            "description": "`registration_closed`：现在不开放注册\n\n`invitation_refused`：邀请码不能用。不说明是哪里不对\n\n`adults_only`：没有满 18 周岁，不能注册\n\n`notice_changed`：App 里的说明不是现在这一版。请用户更新 App，看过并同意新的说明",
             "content": {
               "application/json": {
                 "schema": {
@@ -1036,7 +1036,7 @@
             }
           },
           "403": {
-            "description": "`registration_closed`：现在不开放注册\n\n`invitation_refused`：邀请码不能用。不说明是哪里不对\n\n`adults_only`：没有满 18 周岁，不能注册\n\n`notice_changed`：App 里的说明不是现在这一版。请用户更新 App 再注册\n\n`apple_refused`：Apple 给的凭证不对、过期或者用过了，也可能是账号停用了。请用户重新通过 Apple 登录一次",
+            "description": "`registration_closed`：现在不开放注册\n\n`invitation_refused`：邀请码不能用。不说明是哪里不对\n\n`adults_only`：没有满 18 周岁，不能注册\n\n`notice_changed`：App 里的说明不是现在这一版。请用户更新 App，看过并同意新的说明\n\n`apple_refused`：Apple 给的凭证不对、过期或者用过了，也可能是账号停用了。请用户重新通过 Apple 登录一次",
             "content": {
               "application/json": {
                 "schema": {
@@ -1552,6 +1552,20 @@
                     "staff": {
                       "type": "boolean",
                       "description": "调试期间工作人员能不能看到聊天内容。常驻说明要跟着它变"
+                    },
+                    "filing": {
+                      "description": "这台服务器的网站备案号，网页写在登录和注册页的最下面。没有填就没有这一项",
+                      "type": "object",
+                      "properties": {
+                        "icp": {
+                          "description": "ICP 备案号",
+                          "type": "string"
+                        },
+                        "police": {
+                          "description": "公安联网备案号",
+                          "type": "string"
+                        }
+                      }
                     }
                   },
                   "required": [
@@ -1596,7 +1610,7 @@
       },
       "post": {
         "operationId": "agree",
-        "summary": "同意现在的说明。编号对不上就重新读一次再请用户看",
+        "summary": "同意现在的说明。编号对不上，就是 App 里的说明旧了，请用户更新 App",
         "parameters": [
           {
             "name": "X-Momo-App",
@@ -1656,8 +1670,8 @@
               }
             }
           },
-          "409": {
-            "description": "`changed`：别处已经改过，或者现在的状态不允许。重新读取以后再决定",
+          "403": {
+            "description": "`notice_changed`：App 里的说明不是现在这一版。请用户更新 App，看过并同意新的说明",
             "content": {
               "application/json": {
                 "schema": {
@@ -12883,7 +12897,7 @@
       "get": {
         "operationId": "voice",
         "summary": "和 Momo 通话（WebSocket）",
-        "description": "和 Momo 通话。这是一个 WebSocket 连接，请求头和别的接口一样，要带 `X-Momo-App` 和 `Authorization`。\n\n- 文字消息是 JSON，发的见 `x-send`，收的见 `x-receive`，用 `type` 区分。遇到不认识的 `type` 请忽略。\n- 二进制消息每条是一个 Opus 包，单声道，不加任何文件头。发送时每包 20 到 60 毫秒，一共不能比说话快 10 秒以上。\n- 先发 `start`，收到 `ready` 再发 `listen` 和声音。接不通时收到 `end`，里面有原因。\n- 一个账号同时只有一个通话，后接通的算数。\n- 断线后尽快重连，`start` 里带上 `resume`。网络断了不一定收得到关闭，12 秒没有收到任何消息（包括 `alive`）也算断线。接上以后继续听，只听新的连接，旧连接上晚到的都不算。断开时的声音不补发，按住说话要重新按。断开期间答好的，接上以后照样收到，没听完的求助提示从头再念。接不上会收到 `call_ended`，这时要用户自己重新接通，不要自动开始录音。\n- 断开前发出的消息可能没有送到。所以接上以后，最近一句的结果会再发一次：带编号的 `thinking`、`heard`，然后是 `reply` 或者没成的 `problem`，还没有的就不发。编号和内容不变，已经收到过的不用再处理。随后一条不带编号的 `state` 才是现在的状态。说到一半断线的那句不算，会收到 `no_speech`。\n- 对着已经断掉的连接说的话，服务器没有收到，也不知道有过。\n- 断线时刚说完一句，就在重连后用它的编号发 `check`，新的通话里也可以问。不要自动再发一遍。\n\n一句话没成时收到 `problem`，通话继续。最后一列是给用户看的意思，中间一列说明原样再说一次有没有用：\n\n| 代码 | 再说一次 | 意思 |\n| --- | --- | --- |\n| `no_speech` | 能 | 没有听清，或者说到一半断线了，请用户再说一次 |\n| `too_long` | 不能 | 一口气说了超过 90 秒，请用户分开说 |\n| `text_too_long` | 不能 | 这段话太长，请用户分开说 |\n| `too_fast` | 能 | 前面几句还没有回答完，等一下再说 |\n| `transcription_failed` | 能 | 没能转成文字，请用户再说一次 |\n| `transcription_limit` | 不能 | 今天能听的次数用完了，明天再来，或者打字 |\n| `not_sent` | 能 | 听到了，但没有存成消息，请用户再说一次 |\n| `no_reply` | 不能 | 消息已经保存，这次没能回答。不要再说一遍，到会话记录里看 |\n| `speech_off` | 不能 | 没有念：用户没打开朗读，或者朗读的服务换了要重新同意。文字照常显示 |\n| `speech_limit` | 不能 | 没有念：今天朗读的额度用完了。文字照常显示 |\n| `speech_failed` | 不能 | 念到一半出错了。文字照常显示 |\n\n没接通或者结束时收到 `end`，中间一列说明自动再接通一次有没有用：\n\n| 代码 | 再接通 | 意思 |\n| --- | --- | --- |\n| `hangup` | 不能 | 用户挂断了，或者说了「不聊了」「再见」这类话 |\n| `elsewhere` | 不能 | 同一个账号在另一台设备上接通了 |\n| `idle` | 不能 | 两分钟没有人说话，自动挂断 |\n| `call_ended` | 不能 | 断开太久，原来的通话已经挂断。请用户重新接通，不要自己开始录音 |\n| `flood` | 不能 | 发来的声音不对，或者比说话还快 |\n| `shutdown` | 能 | 服务正在更新，过几秒再接通 |\n| `recording_unavailable` | 不能 | 这台服务器现在不能用语音 |\n| `recording_consent` | 不能 | 用户还没同意由现在的服务转文字，或者服务换了。先说明再请用户同意 |\n| `not_found` | 不能 | 没有这个会话，可能已经删除 |\n| `invalid_request` | 不能 | 发来的内容不对 |\n| `signed_out` | 不能 | 访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录 |\n| `app_outdated` | 不能 | 这个版本的 App 不再支持。显示去更新的页面，不要重试 |\n| `too_many` | 能 | 连得太频繁，一分钟后再试 |\n| `busy` | 能 | 服务器忙，过几秒再接通 |\n\n下面的程序登录、接通、放一段 Ogg 录音、收到回答后挂断。存成 voice.mjs，用 Node 22 以上运行：\n\n`node voice.mjs https://momo.example 账号 口令 录音.ogg`\n\n```js\nimport { readFileSync } from 'node:fs';\nconst [, , server, user, password, file] = process.argv;\nconst app = { 'X-Momo-App': 'android/1.0.0' };\nconst login = await fetch(server + '/api/v1/login', {\n  method: 'POST',\n  headers: { ...app, 'Content-Type': 'application/json' },\n  body: JSON.stringify({ user, password })\n});\nconst { access } = await login.json();\n\n// 取出 Ogg 文件里的 Opus 包。前两个是文件头。\nfunction packets(data) {\n  const found = [];\n  let parts = [];\n  for (let at = 0; at < data.length; ) {\n    const sizes = data.subarray(at + 27, at + 27 + data[at + 26]);\n    at += 27 + sizes.length;\n    for (const size of sizes) {\n      parts.push(data.subarray(at, (at += size)));\n      if (size === 255) continue;\n      found.push(Buffer.concat(parts));\n      parts = [];\n    }\n  }\n  return found.slice(2);\n}\n\nconst socket = new WebSocket(server.replace(/^http/, 'ws') + '/api/v1/voice', {\n  headers: { ...app, Authorization: 'Bearer ' + access }\n});\nsocket.binaryType = 'arraybuffer';\nconst send = message => socket.send(JSON.stringify(message));\nlet sound = 0;\nsocket.onopen = () => send({ type: 'start' });\nsocket.onmessage = async ({ data }) => {\n  if (typeof data !== 'string') return void sound++;\n  const message = JSON.parse(data);\n  console.log(JSON.stringify(message));\n  if (message.type === 'ready') {\n    send({ type: 'listen', mode: 'manual' });\n    for (const packet of packets(readFileSync(file))) {\n      socket.send(packet);\n      await new Promise(resolve => setTimeout(resolve, 20));\n    }\n    send({ type: 'release' });\n  }\n  if (message.type === 'quiet') {\n    console.log('收到 ' + sound + ' 段声音');\n    send({ type: 'end' });\n  }\n};\n```\n",
+        "description": "和 Momo 通话。这是一个 WebSocket 连接，请求头和别的接口一样，要带 `X-Momo-App` 和 `Authorization`。\n\n- 文字消息是 JSON，发的见 `x-send`，收的见 `x-receive`，用 `type` 区分。遇到不认识的 `type` 请忽略。\n- 二进制消息每条是一个 Opus 包，单声道，不加任何文件头。发送时每包 20 到 60 毫秒，一共不能比说话快 10 秒以上。\n- 先发 `start`，收到 `ready` 再发 `listen` 和声音。接不通时收到 `end`，里面有原因。\n- 一个账号同时只有一个通话，后接通的算数。\n- 断线后尽快重连，`start` 里带上 `resume`。网络断了不一定收得到关闭，12 秒没有收到任何消息（包括 `alive`）也算断线。接上以后继续听，只听新的连接，旧连接上晚到的都不算。断开时的声音不补发，按住说话要重新按。断开期间答好的，接上以后照样收到，没听完的求助提示从头再念。接不上会收到 `call_ended`，这时要用户自己重新接通，不要自动开始录音。\n- 断开前发出的消息可能没有送到。所以接上以后，最近一句的结果会再发一次：带编号的 `thinking`、`heard`，然后是 `reply` 或者没成的 `problem`，还没有的就不发。编号和内容不变，已经收到过的不用再处理。随后一条不带编号的 `state` 才是现在的状态。说到一半断线的那句不算，会收到 `no_speech`。\n- 对着已经断掉的连接说的话，服务器没有收到，也不知道有过。\n- 断线时刚说完一句，就在重连后用它的编号发 `check`，新的通话里也可以问。不要自动再发一遍。\n\n一句话没成时收到 `problem`，通话继续。最后一列是给用户看的意思，中间一列说明原样再说一次有没有用：\n\n| 代码 | 再说一次 | 意思 |\n| --- | --- | --- |\n| `no_speech` | 能 | 没有听清，或者说到一半断线了，请用户再说一次 |\n| `too_long` | 不能 | 一口气说了超过 90 秒，请用户分开说 |\n| `text_too_long` | 不能 | 这段话太长，请用户分开说 |\n| `too_fast` | 能 | 前面几句还没有回答完，等一下再说 |\n| `transcription_failed` | 能 | 没能转成文字，请用户再说一次 |\n| `transcription_limit` | 不能 | 今天能听的次数用完了，明天再来，或者打字 |\n| `not_sent` | 能 | 听到了，但没有存成消息，请用户再说一次 |\n| `notice_needed` | 不能 | 说明更新过，用户还没有同意，这句没有存下来。先请用户看过并同意，再接着说 |\n| `no_reply` | 不能 | 消息已经保存，这次没能回答。不要再说一遍，到会话记录里看 |\n| `speech_off` | 不能 | 没有念：用户没打开朗读，或者朗读的服务换了要重新同意。文字照常显示 |\n| `speech_limit` | 不能 | 没有念：今天朗读的额度用完了。文字照常显示 |\n| `speech_failed` | 不能 | 念到一半出错了。文字照常显示 |\n\n没接通或者结束时收到 `end`，中间一列说明自动再接通一次有没有用：\n\n| 代码 | 再接通 | 意思 |\n| --- | --- | --- |\n| `hangup` | 不能 | 用户挂断了，或者说了「不聊了」「再见」这类话 |\n| `elsewhere` | 不能 | 同一个账号在另一台设备上接通了 |\n| `idle` | 不能 | 两分钟没有人说话，自动挂断 |\n| `call_ended` | 不能 | 断开太久，原来的通话已经挂断。请用户重新接通，不要自己开始录音 |\n| `flood` | 不能 | 发来的声音不对，或者比说话还快 |\n| `shutdown` | 能 | 服务正在更新，过几秒再接通 |\n| `recording_unavailable` | 不能 | 这台服务器现在不能用语音 |\n| `recording_consent` | 不能 | 用户还没同意由现在的服务转文字，或者服务换了。先说明再请用户同意 |\n| `not_found` | 不能 | 没有这个会话，可能已经删除 |\n| `invalid_request` | 不能 | 发来的内容不对 |\n| `signed_out` | 不能 | 访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录 |\n| `app_outdated` | 不能 | 这个版本的 App 不再支持。显示去更新的页面，不要重试 |\n| `too_many` | 能 | 连得太频繁，一分钟后再试 |\n| `busy` | 能 | 服务器忙，过几秒再接通 |\n\n下面的程序登录、接通、放一段 Ogg 录音、收到回答后挂断。存成 voice.mjs，用 Node 22 以上运行：\n\n`node voice.mjs https://momo.example 账号 口令 录音.ogg`\n\n```js\nimport { readFileSync } from 'node:fs';\nconst [, , server, user, password, file] = process.argv;\nconst app = { 'X-Momo-App': 'android/1.0.0' };\nconst login = await fetch(server + '/api/v1/login', {\n  method: 'POST',\n  headers: { ...app, 'Content-Type': 'application/json' },\n  body: JSON.stringify({ user, password })\n});\nconst { access } = await login.json();\n\n// 取出 Ogg 文件里的 Opus 包。前两个是文件头。\nfunction packets(data) {\n  const found = [];\n  let parts = [];\n  for (let at = 0; at < data.length; ) {\n    const sizes = data.subarray(at + 27, at + 27 + data[at + 26]);\n    at += 27 + sizes.length;\n    for (const size of sizes) {\n      parts.push(data.subarray(at, (at += size)));\n      if (size === 255) continue;\n      found.push(Buffer.concat(parts));\n      parts = [];\n    }\n  }\n  return found.slice(2);\n}\n\nconst socket = new WebSocket(server.replace(/^http/, 'ws') + '/api/v1/voice', {\n  headers: { ...app, Authorization: 'Bearer ' + access }\n});\nsocket.binaryType = 'arraybuffer';\nconst send = message => socket.send(JSON.stringify(message));\nlet sound = 0;\nsocket.onopen = () => send({ type: 'start' });\nsocket.onmessage = async ({ data }) => {\n  if (typeof data !== 'string') return void sound++;\n  const message = JSON.parse(data);\n  console.log(JSON.stringify(message));\n  if (message.type === 'ready') {\n    send({ type: 'listen', mode: 'manual' });\n    for (const packet of packets(readFileSync(file))) {\n      socket.send(packet);\n      await new Promise(resolve => setTimeout(resolve, 20));\n    }\n    send({ type: 'release' });\n  }\n  if (message.type === 'quiet') {\n    console.log('收到 ' + sound + ' 段声音');\n    send({ type: 'end' });\n  }\n};\n```\n",
         "parameters": [
           {
             "name": "X-Momo-App",

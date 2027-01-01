@@ -10,10 +10,12 @@ import { defaultManner, truthfulIdentity, withoutInventedLife } from '../../pack
 import { companion, chatCompletionsProvider, conversation, modelLabel } from '../../packages/llm/dist/index.js';
 import {
   mayPay,
+  needReply,
   option,
   ownModel,
   priceOf,
   readModels,
+  receipt,
   spent,
   trialLab,
   usesSettings,
@@ -552,7 +554,7 @@ export async function run(mode, args, results = folder) {
 
   const outside = usesSettings(args);
   const { reply: step, own } = outside ? await readModels() : {};
-  if (outside && !step) throw new Error('缺 MOMO_REPLY_BASE_URL、MOMO_REPLY_API_KEY 和 MOMO_REPLY_MODEL，见故事 408');
+  if (outside) needReply(step);
   // The database tools started below have no use for the key.
   delete process.env.MOMO_REPLY_API_KEY;
   const groups = positive(option(args, 'people') ?? '1,5,10', 'people');
@@ -601,11 +603,6 @@ export async function run(mode, args, results = folder) {
     });
   } finally {
     watched.stop();
-    if (step) {
-      const { requests: sent, tokens, uncounted, yuan: paid } = spent(watched.calls, price);
-      console.log(
-        `发给 ${step.model} ${sent} 次，输入 ${tokens.input}、输出 ${tokens.output} 个 token，${paid === undefined ? '费用未知' : `约 ${yuan(paid)}`}${uncounted ? `，另有 ${uncounted} 次没有返回用量，可能也收费` : ''}。以服务商账单为准。`
-      );
-    }
+    if (step) console.log(receipt(step.model, watched.calls, price));
   }
 }

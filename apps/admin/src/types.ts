@@ -20,11 +20,14 @@ export type Case = {
   claimed_at: string | null;
   mine: boolean;
   disposition: string | null;
+  contact: string | null;
   reviewed_at: string | null;
   reviewed_by: string | null;
 };
 export type Contact = {
   account: string;
+  // The person has deleted everything, and the contact went with it.
+  deleted: boolean;
   contact: { name: string; phone: string } | null;
   notices: { receiver: string; plan: string; shift: string; outcome: string; at: string }[];
 };

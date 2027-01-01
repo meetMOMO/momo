@@ -63,6 +63,7 @@ const words: Record<
       transcription_failed: '没能听出来，请再说一次',
       transcription_limit: '今天能听的次数用完了，请明天再来，或在手机和网页上打字',
       not_sent: '这句话没发出去，请再说一次',
+      notice_needed: '说明更新了，请先在手机或网页上看过并同意',
       no_reply: '这次没能回答，可以在手机或网页上看',
       speech_failed: '声音没有放完，可以在手机或网页上看文字',
       speech_limit: '今天朗读的额度用完了，请看文字'
@@ -84,6 +85,7 @@ const words: Record<
       transcription_failed: 'I could not make that out. Please say it again.',
       transcription_limit: 'No more listening today. Come back tomorrow, or type on your phone or the page.',
       not_sent: 'That was not sent. Please say it again.',
+      notice_needed: 'The notice has changed. Read it and agree to it on your phone or the page.',
       no_reply: 'I could not answer this time. Look on your phone or the page.',
       speech_failed: 'The sound stopped early. The text is on your phone and the page.',
       speech_limit: 'No more reading aloud today. Please read the text.'

@@ -11,6 +11,7 @@ import {
   start,
   workerReady
 } from './voice-fixture.ts';
+import { started } from './conversations.ts';
 import { problems, toast } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
@@ -219,10 +220,10 @@ test('306 · 声纹验证默认关闭，开启后显示本机录入流程', asyn
 
 test('连续对话可在后台继续，侧栏标记通话，新通话接管麦克风', async ({ page }) => {
   const state = await setup(page, ['second', 'first']);
-  const openConversation = async (name: '会话 1' | '会话 2') => {
+  const openConversation = async (name: 1 | 2) => {
     await button(page, '会话与设置').click();
-    await button(page, name).click();
-    await expect(page).toHaveURL(new RegExp(`/local/${name === '会话 1' ? 'first' : 'second'}$`));
+    await button(page, started(name)).click();
+    await expect(page).toHaveURL(new RegExp(`/local/${name === 1 ? 'first' : 'second'}$`));
   };
 
   await button(page, '连续对话').click();
@@ -234,25 +235,25 @@ test('连续对话可在后台继续，侧栏标记通话，新通话接管麦�
   });
   await signal(page, 'segment');
   await expect.poll(() => state.postConversations).toEqual(['first']);
-  await openConversation('会话 2');
+  await openConversation(2);
   await button(page, '会话与设置').click();
   await expect(page.getByTitle('通话中')).toHaveCount(1);
-  await button(page, '会话 2').click();
+  await button(page, started(2)).click();
   expect(await active(page)).toBe('live');
 
   // The active call receives another segment while the other transcript is open.
   await signal(page, 'segment');
   await expect.poll(() => state.postConversations).toEqual(['first', 'first']);
   await expect(page.getByText('识别文字：第2段')).toBeHidden();
-  await openConversation('会话 1');
+  await openConversation(1);
   await expect(button(page, '挂断')).toBeVisible();
   await expect(page.getByText('识别文字：第2段')).toBeVisible();
 
-  await openConversation('会话 2');
+  await openConversation(2);
   await button(page, '连续对话').click();
   await button(page, '会话与设置').click();
   await expect(page.getByTitle('通话中')).toHaveCount(1);
-  await button(page, '会话 2').click();
+  await button(page, started(2)).click();
   await expect
     .poll(() =>
       page.evaluate(() => {

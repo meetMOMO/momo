@@ -38,6 +38,7 @@ const item = {
   claimed_at: null,
   mine: false,
   disposition: null,
+  contact: null,
   reviewed_at: null,
   reviewed_by: null
 };
@@ -79,16 +80,30 @@ test('501.1 · 没登录时只有登录框，没有注册入口', async ({ page 
   await page.getByLabel('口令').fill('not-the-password');
   await page.getByRole('button', { name: '登录' }).click();
   await expect(alert(page)).toHaveText('账号或口令不对。');
-  await expect(page.getByRole('link')).toHaveCount(0);
+  await expect(page.getByRole('link')).toHaveText(['值班手册']);
   table['POST /login'] = { status: 429 };
   await page.getByRole('button', { name: '登录' }).click();
   await expect(alert(page)).toContainText('15 分钟后再试');
 });
 
+test('504 · 忘了后台口令的人，从登录页就能看手册，再回来登录', async ({ page }) => {
+  await open(page, '/', {}, { 'GET /me': { status: 401 } });
+  await page.getByRole('link', { name: '值班手册' }).click();
+  await expect(page.getByRole('heading', { name: '后台打不开' })).toBeAttached();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await page.getByRole('link', { name: '回到后台' }).click();
+  await expect(page.getByLabel('口令')).toBeVisible();
+});
+
 test('501.4, 503.5 · 值班员看不到管理员的页面，调试开关关着时谁都没有查看聊天', async ({ page }) => {
   await open(page, '/audit', { role: 'duty' });
   await expect(page.getByText('没有这一页')).toBeVisible();
-  await expect(page.getByRole('navigation').getByRole('link')).toHaveText(['危机个案', '投诉和申诉', '服务状态']);
+  await expect(page.getByRole('navigation').getByRole('link')).toHaveText([
+    '危机个案',
+    '投诉和申诉',
+    '服务状态',
+    '值班手册'
+  ]);
   await page.unrouteAll();
   await open(page, '/chats', { debug: false });
   await expect(page.getByText('没有这一页')).toBeVisible();
@@ -114,6 +129,152 @@ test('504.2 · 手机上打开通知里的链接，不用横着滚动就能认�
   await page.getByRole('dialog').getByRole('button', { name: '认领' }).click();
   await expect(alert(page)).toHaveText('别人已经认领了。');
   expect(sent.map(({ path }) => path)).toEqual([`POST /cases/${item.case}/claim`]);
+});
+
+test('504.5 · 结束个案要选结果，也要选有没有联系上，列表和操作记录里都看得到', async ({ page }) => {
+  const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
+  const done = { closed: true, disposition: 'handoff_confirmed', contact: 'not_reached', reviewed_by: 'lin' };
+  const { sent, table } = await open(
+    page,
+    '/cases',
+    {},
+    {
+      'GET /cases': { body: [mine] },
+      [`POST /cases/${item.case}/close`]: { status: 204 },
+      'GET /audit': {
+        body: [
+          {
+            id: 'a',
+            at: item.at,
+            operator_name: 'lin',
+            action: 'case_close',
+            target: item.case,
+            reason: null,
+            detail: { decision: 'handoff_confirmed', contact: 'not_reached' }
+          }
+        ]
+      }
+    }
+  );
+  await page.getByRole('button', { name: '结束个案' }).click();
+  const dialog = page.getByRole('dialog', { name: '结束这个个案' });
+  const confirm = dialog.getByRole('button', { name: '结束个案' });
+  const result = dialog.getByRole('group', { name: '处理结果' });
+  await result.getByLabel('复核后不联系').check();
+  await confirm.click();
+  await expect(dialog).toBeVisible();
+  expect(sent).toEqual([]);
+  const contact = dialog.getByRole('group', { name: '联系上紧急联系人了吗？' });
+  await expect(contact.getByRole('radio')).toHaveCount(3);
+  // The two contradict each other, and the page says which.
+  const close = `POST /cases/${item.case}/close`;
+  table[close] = { status: 400, body: { error: 'contradiction' } };
+  await contact.getByLabel('联系上了', { exact: true }).check();
+  await confirm.click();
+  await expect(alert(page)).toContainText('选了「联系上了」，就不能选「复核后不联系」');
+  expect(sent.splice(0)).toHaveLength(1);
+  table[close] = { status: 204 };
+  await result.getByLabel('已交接').check();
+  await contact.getByLabel('打了，没联系上').check();
+  table['GET /cases'] = { body: [{ ...mine, ...done, reviewed_at: item.at }] };
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([
+    { path: `POST /cases/${item.case}/close`, body: { decision: 'handoff_confirmed', contact: 'not_reached' } }
+  ]);
+  const row = page.getByRole('row').nth(1);
+  await expect(row).toContainText('已结束 · 已交接');
+  await expect(row).toContainText('紧急联系人：打了，没联系上 · lin');
+  await page.getByRole('link', { name: '操作记录' }).click();
+  await expect(page.getByRole('row').nth(1)).toContainText('结果：已交接，紧急联系人：打了，没联系上');
+});
+
+test('504.3 · 看着联系方式时打开手册里打电话的那一节，原来的页面还在', async ({ page, context }) => {
+  const contact = { account: 'chen', contact: { name: '小林', phone: '13800000000' }, notices: [] };
+  const mine = { ...item, claimed_by: 'lin', mine: true };
+  await context.route('**/api/me', route => route.fulfill({ json: { name: 'lin', role: 'duty', debug: false } }));
+  await context.route('**/api/cases', route => route.fulfill({ json: [mine] }));
+  await context.route('**/contact', route => route.fulfill({ json: contact }));
+  await page.goto('/admin/cases');
+  await page.getByRole('button', { name: '看联系方式' }).click();
+  const opened = context.waitForEvent('page');
+  await page.getByRole('link', { name: '打电话以前，先看怎么说' }).click();
+  const handbook = await opened;
+  await expect(handbook.getByRole('heading', { name: '打给紧急联系人' })).toBeInViewport();
+  await expect(handbook.getByRole('heading', { name: '值班手册' })).not.toBeInViewport();
+  await expect(page.getByText('紧急联系人：小林，13800000000')).toBeVisible();
+});
+
+test('504.4 · 手机上个案再多，点「看联系方式」以后号码就在屏幕里；用户删光了数据要写明', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mine = { ...item, claimed_by: 'lin', mine: true };
+  const closed = { ...item, closed: true, disposition: 'handoff_confirmed', reviewed_by: 'lin', reviewed_at: item.at };
+  const past = Array.from({ length: 8 }, (_, n) => ({ ...closed, case: item.case.replace(/1$/, `${n + 2}`) }));
+  const shown = { account: 'chen', deleted: false, contact: { name: '小林', phone: '13800000000' }, notices: [] };
+  const look = `POST /cases/${item.case}/contact`;
+  const { table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    { 'GET /cases': { body: [mine, ...past] }, [look]: { body: shown } }
+  );
+  const button = page.getByRole('button', { name: '看联系方式' }).first();
+  await button.click();
+  await expect(page.getByText('紧急联系人：小林，13800000000')).toBeInViewport();
+  await expect(page.getByRole('region', { name: '联系方式' })).toBeFocused();
+  table[look] = { body: { ...shown, deleted: true, contact: null } };
+  await button.click();
+  await expect(page.getByText('用户已经删除了全部数据，紧急联系人也一起删了。')).toBeInViewport();
+  await expect(page.getByText('这个账号没有填紧急联系人。')).toHaveCount(0);
+});
+
+test('504 · 按上线时的安全头打开值班手册，不去外面取东西，连不上后台时也看得到', async ({ page }) => {
+  const site = readFileSync(new URL('../../../deploy/server/console-path.caddy', import.meta.url), 'utf8');
+  const policy = /Content-Security-Policy "([^"]+)"/.exec(site)![1]!;
+  const refused: string[] = [];
+  const asked = new Set<string>();
+  page.on('console', message => {
+    if (message.text().includes('Content Security Policy')) refused.push(message.text());
+  });
+  page.on('request', request => asked.add(new URL(request.url()).host));
+  await page.route('**/admin/handbook', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { table } = await open(page, '/handbook', { role: 'duty' });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('值班手册');
+  await expect(page.getByText(/^建议 1 · 待/)).toBeVisible();
+  // A link within it goes to its heading, and nothing is wider than the phone.
+  await page.getByRole('link', { name: '最后有一张总表' }).click();
+  await expect(page.getByRole('heading', { name: '还没有定的事' })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(refused).toEqual([]);
+  expect([...asked]).toEqual([new URL(page.url()).host]);
+
+  table['GET /me'] = { status: 502 };
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '后台打不开' })).toBeAttached();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await page.goto('/admin/');
+  await expect(alert(page)).toContainText('连不上后台。');
+  await page.getByRole('link', { name: '看值班手册' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('值班手册');
+
+  // A server that takes the question and never answers.
+  await page.route('**/api/me', () => undefined);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '后台打不开' })).toBeAttached();
+});
+
+test('504 · 链接被截断或写坏时，手册照样从头显示', async ({ page }) => {
+  await open(page, '/', { role: 'duty' });
+  for (const broken of ['100%', '%E6', '没有这一节']) {
+    await page.goto(`/admin/handbook#${broken}`);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 }), broken).toHaveText('值班手册');
+    await expect(page.getByRole('navigation'), broken).toBeVisible();
+  }
 });
 
 test('505.5 · 申诉已经撤回时，说明答复没有保存', async ({ page }) => {
@@ -204,6 +365,7 @@ test('510.5 · 停用回复写明用户还能做什么，全部停用写明只�
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('只在内容正在泄露时用');
   await expect(dialog).toContainText('请改用「停用回复」');
+  await expect(dialog).toContainText('有人说自己有危险时，也没有求助信息和危机个案');
   await dialog.getByRole('button', { name: '取消' }).click();
   await page.getByRole('button', { name: '停用回复' }).click();
   await expect(dialog).toContainText('照常能登录、看以前的聊天、导出、删除和投诉');
@@ -487,6 +649,7 @@ test('511.1 · 运维登录后直接到区域和供应商，看不到用户的�
   await expect(page.getByRole('heading', { name: '区域和供应商' })).toBeVisible();
   await expect(page.getByRole('navigation').getByRole('link')).toHaveText([
     '服务状态',
+    '值班手册',
     '区域和供应商',
     '用量和费用',
     '当前设置'

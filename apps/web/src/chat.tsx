@@ -8,13 +8,14 @@ import { hasModelStatus, ModelPicker, useLocalModel, type ModelSelection } from 
 import { MusicBar, MusicToggle } from './music-bar';
 import { music, player, useMusicOf } from './music';
 import { serverBuild } from './server-build';
-import { LanguagePicker, uiText, useUiLanguage, type UiKey, type UiLanguage } from './i18n';
+import { LanguagePicker, uiText, useUiLanguage, when, type UiKey, type UiLanguage } from './i18n';
 import { PhraseGuide } from './phrase-guide';
 import { MessageLog, PendingMessage, ReplyMessage } from './chat-messages';
 import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
 import {
   AgreeNotice,
+  Filing,
   lost,
   newRecoveryCode,
   NewPasswordForm,
@@ -1189,7 +1190,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const [renewingCode, setRenewingCode] = useState(false);
   const [codeMissed, setCodeMissed] = useState<CodeMissed>();
   const [restricted, setRestricted] = useState(false);
-  const notice = useNotice(language);
+  const { notice, filing } = useNotice(language);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [protectionOpen, setProtectionOpen] = useState(false);
   const rest = useRestReminder(account?.user);
@@ -1552,7 +1553,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     if (!current || !account) return;
     const sure = await ask({
       title: uiText(language, 'removeConversation'),
-      text: uiText(language, 'removeConfirm'),
+      text: uiText(language, 'removeConfirm', { time: when(language, current.created_at) }),
       confirm: uiText(language, 'remove'),
       cancel: uiText(language, 'cancel'),
       danger: true
@@ -1605,15 +1606,19 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
             uiText(language, 'connecting')
           )
         ) : !account ? (
-          <Login
-            key={String(restricted)}
-            refresh={reloadAccount}
-            codeMissed={setCodeMissed}
-            models={models}
-            language={language}
-            expired={expired}
-            restricted={restricted}
-          />
+          <>
+            <Login
+              key={String(restricted)}
+              refresh={reloadAccount}
+              codeMissed={setCodeMissed}
+              models={models}
+              language={language}
+              expired={expired}
+              restricted={restricted}
+            />
+            {/* Around the chat in the pet's window there is only the desktop, and the site's first page has them. */}
+            {!pet && <Filing filing={filing} />}
+          </>
         ) : (
           <div className="chat-frame" data-guide={guide ? 'open' : undefined}>
             <aside ref={sidebar} className="chat-sidebar" data-open={menuOpen || undefined}>
@@ -1680,7 +1685,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 )}
                 <div className="chat-menu">
                   <nav aria-label={uiText(language, 'conversations')}>
-                    {account.conversations.map((item, i) => (
+                    {account.conversations.map(item => (
                       <button
                         key={item.id}
                         aria-current={item.id === current?.id}
@@ -1690,7 +1695,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                         }}
                       >
                         <MessageCircle size={16} />
-                        {uiText(language, 'conversation', { number: account.conversations.length - i })}
+                        {when(language, item.created_at)}
                         {item.client && item.client !== 'web' && (
                           <small className="conversation-origin">
                             {item.name ?? devicesCopy[language].clients[item.client]}

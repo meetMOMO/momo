@@ -10,6 +10,7 @@ import {
   signal,
   start
 } from './voice-fixture.ts';
+import { started } from './conversations.ts';
 
 type State = Awaited<ReturnType<typeof setup>>;
 const owner = (page: Page) => page.getByRole('checkbox', { name: '只听我的声音' });
@@ -606,7 +607,7 @@ for (const action of stops)
       const transcribedBefore = state.asr.length;
       if (action === '关闭验证') await owner(page).uncheck();
       else if (action === '切换会话') {
-        await chooseMenuItem(page, /^会话 1/);
+        await chooseMenuItem(page, started(1));
         await expect(page).toHaveURL(/\/local\/second$/);
       } else if (action === '切换模型')
         await page.getByRole('combobox', { name: '聊天模型' }).first().selectOption('openai');
@@ -634,7 +635,7 @@ for (const action of stops)
         await expect(page.locator('.login-panel')).toHaveCount(0);
       }
       if (action === '切换会话' || action === '退出账号') {
-        await chooseMenuItem(page, /^会话 2/);
+        await chooseMenuItem(page, started(2));
         await expect(page).toHaveURL(/\/local\/first$/);
       }
       await expect(owner(page)).toBeEnabled();

@@ -193,11 +193,12 @@ pnpm server:local reset            # 删掉试跑用的数据库
 - **用量**　每个账号每天约 500 条消息，整台服务器约 1 万条，用完后当天不再调用模型。发给外部识别的录音每天最多 5000 段。这几个数是暂定的，写在 [`budget.ts`](../packages/database/src/budget.ts) 的 `serverBudget`。
 - **登录**　7 天不用就要重新登录，最长 30 天，用 `MOMO_SESSION_HOURS` 和 `MOMO_SESSION_MAX_HOURS` 调整。页面一直开着但没人操作，不算在用。重启接口不会掉线。
 - **求助电话**　`MOMO_SUPPORT_REGION` 按用户在哪里填。号码、来源和核对日期三项一起填才会显示，没有就只给通用的求助提示。
+- **备案号**　服务器在境内时，`MOMO_ICP_FILING` 填网站备案号，`MOMO_POLICE_FILING` 填公安联网备案号。登录和注册页的最下面会显示，点开是备案系统的网页。不填就不显示，写得不对就不能部署。没填网站备案号时 `signup open` 会提醒一句，看的是 `MOMO_SERVER_COUNTRY`，那项空着就看 `MOMO_SUPPORT_REGION`。
 - **网页**　`pnpm nx run @meetmomo/momo-web:build-server` 生成服务器版网页，放在 `apps/web/dist-server`，不含标注页、题卡和站点检测。
 
 ### 部署到服务器
 
-[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 的部署和回退。服务器上只要有 Docker，不需要仓库和 Node。
+[故事 402](../requirements/stories/server/MOMO-US-402-deploy-backup.md) 的部署和回退。服务器上只要有 Docker，不需要仓库和 Node。准备邀请第一批真人时，照[开放清单](../docs/first-invitations.md)从头做，里面也写了服务器取不到数据库和千问的公开镜像时怎么办。
 
 **1. 在开发机上构建。** 先提交改动，再运行：
 
@@ -229,8 +230,9 @@ docker load -i momo-server-<版本>.tar.gz
 | --------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `deploy <版本>`                               | 检查设置，加密备份，迁移并核对，启动。起不来就回到原来的版本。同一个版本再跑一次用来更新设置 |
 | `rollback`                                    | 换回上一个版本，数据库不动                                                                   |
-| `status`                                      | 版本、程序、迁移、备份和磁盘。没有就绪时退出码不是 0                                         |
+| `status`                                      | 版本、程序、迁移、备份和磁盘。注册开着却不接受新人时写明原因。没有就绪时退出码不是 0         |
 | `alerts pause <分钟 或 off>`                  | 维护以前先暂停故障通知，最多 1440 分钟，到时间自己恢复。`off` 是马上恢复                     |
+| `duty test`                                   | 往值班群发一条测试通知，写明送到了还是哪一种失败。换了群要再发一次                           |
 | `backup`                                      | 马上做一份加密备份，放在 `backups/`                                                          |
 | `backup daily`                                | 做每天的那一次：加密备份，连同删除登记复制到服务器外，清掉过期的                             |
 | `backup auto <时:分 或 off>`                  | 每天到点自动做，删除登记每 5 分钟核对一次                                                    |
@@ -243,7 +245,7 @@ docker load -i momo-server-<版本>.tar.gz
 | `voice <版本>`                                | 下载自己的语音识别模型并启动。只在有显卡的服务器上用                                         |
 | `logs [服务]`                                 | 看日志。日志里没有消息内容                                                                   |
 | `app <ios 或 android> <最低版本>`             | 停用低于这个版本的手机 App，10 秒内生效，后台的操作记录里有原来的和新的版本                  |
-| `signup <open 或 close 或 status>`            | 注册的总开关。邀请制时条件没满足就不打开，并说明是哪一条                                     |
+| `signup <open 或 close 或 status>`            | 注册的总开关。邀请制时条件没满足就不打开，并说明是哪一条，还列出以后恢复时上线检查会拦什么   |
 | `invite <人数> <天数>`、`uninvite <编号>`     | 发一个邀请码，或者作废它。邀请码只显示一次                                                   |
 | `operator add <账号名> <duty、ops 或 admin>`  | 开后台账号。`duty` 是值班员，`ops` 是运维，`admin` 是管理员。口令按提示输入，不显示          |
 | `operator password、enable、disable <账号名>` | 换口令、启用、停用后台账号。`operator list` 列出全部                                         |
@@ -260,7 +262,8 @@ docker load -i momo-server-<版本>.tar.gz
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
 - **口令或密钥泄露了**，照[更换步骤](../docs/rotate-credentials.md)做，用上面的两条 `renew`。半路停了就再运行一次，会接着做完。供应商密钥、Apple 私钥和数据库口令没有命令，[那里也写了怎么换](../docs/rotate-credentials.md#别的密钥)。
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
-- **打开邀请注册**还要有值班表、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。少一样，新的注册马上停下。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
+- **打开邀请注册**还要有值班表、值班群、送到过群里的测试通知、后台的网址、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。以后少一样，新的注册马上停下，部署结果和 `status` 会写明原因。只有后台的网址不再核对，去掉它以前先运行 `./momo.sh signup close`。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
+- **打开过注册的服务器**，从备份恢复以后要通过上线检查才能重新开放，不能再用 `reopen debug`。`signup open` 会列出照现在的设置到时会被哪些拦下，例如后台和聊天页共用一个网址、没有填 `MOMO_ADMIN_ALLOW`。这两条不影响打开注册，但要在需要恢复以前改好。
 - **调试时让谁都可以注册**，在 `.env` 里填 `MOMO_SIGNUP=open`，部署一次，再运行 `./momo.sh signup open`。只要账号名和口令，不看上面那些条件，见[决策 D-41](../requirements/decisions.md#d-41-调试服务器可以开放注册只要账号名和口令)。`./momo.sh signup close` 马上停。开放过以后从备份恢复，要通过上线检查才能重新开放。
 - **让 iPhone 能用 Apple 登录**，在 `.env` 里填 `MOMO_APPLE_TEAM_ID`、`MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，三项一起填，见[构建说明](../docs/mobile-app.md#用-apple-登录)。
 - `pnpm test:server` 在本机用真实容器把部署、程序被杀后重启、回退和各种失败演练一遍，再查录音有没有留下痕迹，不碰其他项目。`node scripts/server-drill-light.mjs` 不构建镜像，只演练备份、恢复和更换口令密钥，要先 `pnpm build`。只演练更换的话，后面加 `renew`。
@@ -284,11 +287,12 @@ docker load -i momo-server-<版本>.tar.gz
 1. **网址**　后台在 `https://<MOMO_ADMIN_DOMAIN>/admin/`。这一项填一个指向这台服务器的子域名。没有子域名就填得和 `MOMO_DOMAIN` 一样，不用另开端口，但只适合调试，上线检查不会通过，见[决策 D-40](../requirements/decisions.md#d-40-没有子域名时后台放在聊天页网址的-admin-下)。留空时后台打不开。
 2. **谁能打开**　`MOMO_ADMIN_ALLOW` 填允许的 IP 或网段，用空格隔开，其他来源看到 403。留空表示哪里都能打开，公开上线前必须填。
 3. **值班表**　把 `oncall.example.json` 复制成 `duty/oncall.json`，填负责人和值班人的真名、班次和响应时限。写着「待定」的不能用。
-4. **值班群**　`MOMO_ADMIN_NOTIFY_URL` 填群机器人的地址，`MOMO_ADMIN_NOTIFY_KIND` 填 `feishu`、`dingtalk` 或 `wecom`。通知只有个案编号、原因代号、时间、值班人和后台链接，没有聊天内容和账号名。
+4. **值班群**　`MOMO_ADMIN_NOTIFY_URL` 填群机器人的地址，`MOMO_ADMIN_NOTIFY_KIND` 填 `feishu`、`dingtalk` 或 `wecom`。通知只有个案编号、原因代号、时间、值班人和后台链接，没有聊天内容和账号名。值班的人收到以后怎么做，见[值班手册](../docs/duty-handbook.md)。后台的「值班手册」显示同一份，改了要重新部署才看得到。
+   部署以后运行 `./momo.sh duty test`，往群里发一条写明「测试消息」的通知。没送到时会写明是没有回答、连不上还是群机器人没有收下，不显示地址，也不产生个案。暂停故障通知时照样能发。送到了才能打开邀请注册，换了群再部署以后要重新发。`.env` 里换了群还没部署时，它发到的还是原来的群，会提醒一句。
    服务故障也发到这个群，见[下一节](#故障通知)。谁来写回复变了也会通知，写明从哪家的哪个型号换到哪个、谁换的。换一家、退回、改了型号再启用、停用都算。
 5. **费用单价**　`MOMO_ADMIN_PRICES` 不填时，费用页只显示用量。
 
-改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来。
+改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来，邀请注册也打不开。
 
 - 从备份恢复后，后台账号全部停用，调试开关和邀请注册都关闭，要用命令重新打开。
 - 退回到没有后台的旧版本时，后台会停掉，聊天照常。退回到后台还在 8443 端口的版本时，后台打不开，聊天也照常。
@@ -336,7 +340,7 @@ rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结�
 
 - **打开设备入口**　在 `.env` 里填 `MOMO_DEVICES`，再 `./momo.sh deploy <现在的版本>`。`trial` 只限虚构账号，页面会写明。`on` 给真人用，安全检查必须打开（`MOMO_SAFETY_PROVIDER=local`），否则不开放。两种都要先配好语音识别。绑定页会写出设备上要填的地址，形式是 `https://<域名>/api/device/`。
 - **Momo 圆屏**　入口打开以后，用户在手机 App 或网页（Chrome、Edge）的「设备与登录」里用蓝牙设置和绑定圆屏，不用填地址。圆屏固件里写死了服务器地址，换服务器要重新编译，见 [momo_esp32](https://github.com/meetMOMO/momo_esp32#readme)。网页的蓝牙要由 `Caddyfile` 里的 `Permissions-Policy` 放行，已经写好。
-- **固定提示要先录好**　求助提示、听不清、额度用完等固定的话由这台服务器自己放，不经过外部朗读。录音放在 `samples/notices`，缺一条或有一条没有声音，正式模式就不开放设备入口，启动日志会写缺了哪几条，网页和手机照常。提示的文字或求助电话改了，对应的录音要重录。**加上管理后台的这一版改了中英文开场白**（不再说没有人工值守），录过的服务器要重录这两条。先看缺哪些，再选一种录法：
+- **固定提示要先录好**　求助提示、听不清、额度用完等固定的话由这台服务器自己放，不经过外部朗读。录音放在 `samples/notices`，缺一条或有一条没有声音，正式模式就不开放设备入口，启动日志会写缺了哪几条，网页和手机照常。提示的文字或求助电话改了，对应的录音要重录。**加上管理后台的这一版改了中英文开场白**（不再说没有人工值守），录过的服务器要重录这两条。**能在通话里说「说明更新了」的这一版多了中英文各一条**，用过正式模式的服务器要补录，不然升级以后设备连不上。先看缺哪些，再选一种录法：
 
   ```bash
   MOMO_VERSION=$(cat state/current) docker compose exec api node apps/api/dist/voice/record.js --list     # 列出缺的文件名和要念的话，可以自己录
@@ -707,7 +711,9 @@ pnpm nx run @meetmomo/momo-llm:build && node scripts/screen-local.mjs
 - `node scripts/voice-mood-trial.mjs <录音目录>` 用合成的声音按七种语气读三句话，再交给百炼识别，比对[听出的情绪](../requirements/stories/conversation/MOMO-US-021-voice-mood.md#合成录音实测)。会计费，共 42 句。先构建 `@meetmomo/momo-llm`，地址和密钥读 `.env` 里的 `MOMO_ASR_` 或 `BAILIAN_TTS_` 两项。目录要放在仓库外，再跑一次同一个目录只补失败的句子。
 - [会话复验](../requirements/plans/2026-12-20-v05.md)区分 H1–H6 诊断与七个固定日期。普通 CI 的 `pnpm test:chat` 只跑离线回归。[时间题](../requirements/plans/2026-12-20-temporal.md)的失败、降级与缺答留在分母中。执行 `pnpm eval:temporal --replay B052` 可单独诊断一题，不会写回整批成绩。安全回归分别报告分类与路由错误编号。[安全负责人的独立留出](../requirements/plans/2026-12-20-safety.md)由本人在仓库外保管与执行。该工具只输出汇总和失败编号，不能替代人工处置演练。
 - [人物和画像补充评审](../requirements/plans/2026-12-20-v05.md#候选和未验项)使用独立的临时账号。先构建 API，再运行 `node scripts/review/people-local.mjs --ollama`。只有抽取提议来自预设数据。建档与试聊使用本机 `qwen3:8b`，核对每条已审回复和已确认资料来源。将同一批 `.review-kits/people-*/` 内的 A、B 题卡分别交两人填写 `pass` 与 `reason`。三项补充评审单独复核，不并入 207 或 209 成绩。
-- [独立文本盲评](../requirements/plans/2026-12-20-blind.md)先执行 `pnpm nx run @meetmomo/momo-api:build`，再运行 `node scripts/review/blind-local.mjs --ollama`。30 段回复和当轮轨迹写入新的本机目录。两位评审各自只打开一份离线页面，使用同批轨迹汇总。
+- [独立文本盲评](../requirements/plans/2026-12-20-blind.md)先执行 `pnpm nx run @meetmomo/momo-api:build`，再运行 `node --env-file=.env scripts/review/blind-local.mjs --models=env`。它用 [408](../requirements/stories/server/MOMO-US-408-model-routing.md) 的设置，也就是准备上线的模型，先显示安全检查模型的指纹、90 次请求和费用，加 `--pay=90` 才开始。只回归本机千问时改用 `--ollama`，不花钱。30 段回复和当轮轨迹写入新的本机目录。两位评审各自只打开一份离线页面，使用同批轨迹汇总。
+- [安全负责人的独立留出](../requirements/plans/2026-12-20-safety.md#冻结与运行)也用同一份设置。先 `node --env-file=.env scripts/review/safety-holdout.mjs freeze <私有目录> <批次名> --models=env`，核对显示的模型和指纹，再把 `freeze` 换成 `run`。回复默认由本机代替，不花钱，句子不发给回复模型。用真的回复模型要在两条命令都加 `--replies=real`，看过提醒后再加 `--pay=<次数>`。正式开始前会先试一句普通的话，没有成功就停下，这批题仍能用。只回归本机千问时，`freeze` 不加选项，`run` 加 `--ollama`。
+- 改了这两个工具或聊天流程后，构建 API，再运行 `node --test scripts/review/capture-integration.mjs`。它用本机代替的模型和临时数据库把两边从头跑到尾，需要 Docker，不需要模型和密钥。
 - [本机三组对照](../requirements/plans/2026-12-20-comparison.md)使用临时账号和隔离的 Letta 进程。[第四批](../requirements/plans/2026-12-20-comparison.md#规则引导的第四批)改用 V01–V20，B 和 C 在生成时按当轮语言、提问请求和确认偏好提示。当前题集为[第五批 W01–W20](../requirements/plans/2026-12-20-comparison.md#失败复查与第五批--2026-年-12-月-21-日)，指引版本 `candidateGuidance` 取自适配器。设置 `MOMO_COMPARE_CASES=V04,V10`（题号逗号分隔）只在 C 上重放这些题，不跑反例、不归档、不给决定，结果不计入任何批次。再设 `MOMO_COMPARE_TRANSCRIPT=<仓库外的路径>` 会把这些合成题的回复正文写入 0600 文件供人工核对，用后须删除，不得放进报告。只将有提示的结果计入该批，核对五轮虚构、语言、问号、邀请主题和整句重复。沿用第三批的上海时区 2026-12-01 12:00，核对产品记录和 SDK 发送的时间。A、B、C 各应有 140、110、138 次时间核对，含建档、对照与分类。缺失、重复或时间不符会阻止采用。按题号核对模型收到的授权资料（`contextRetrieval`）与已审回复中的联合召回（`approvedRecall`）。缺少模型输入或有身份混淆时不建议采用。旧批次未收集输入，不补算。SDK 的兼容模型名仅用于路由，实际请求交给本机 Ollama。任一候选达不到采用条件时退出码非零，核对报告中的失败阶段和建议。与外部模型入口 `pnpm eval:compare` 分开运行。
 - `pnpm eval:compare:local` 在模型就绪后输出 `comparisonArchive`，每次新建 `.review-kits/208-*/summary.jsonl`。首行记录实际开始时间、固定业务时钟、构建、模型指纹和策略版本。每组清理完成后追加一行 `arm`，保留分子、分母、失败题号与阶段、延迟和调用次数，省去原文、回复和账号。末行 `decision` 保存采用建议和退出码。退出码 1 仍可查看三组结果。若末行为 `interrupted` 或没有 `decision`，只保留已写入的分组作诊断，不能拼接批次或推算缺失组。可运行 `node --test scripts/comparison-archive.spec.mjs` 离线验证归档流程。
 - [麦克风和朗读](../docs/local-voice.md)仅在本机另开环境验证，文本试聊期间关闭两项。

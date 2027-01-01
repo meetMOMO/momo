@@ -41,7 +41,7 @@ describe('623 · 固定提示', () => {
   const line = { region: 'CN', phone: '010-1234' };
   test('有号码的念两遍，屏幕上的文字不变', () => {
     const texts = noticeTexts('CN', line);
-    for (const id of ['crisis', 'other', 'fault', 'faultBlocked', 'faultBudget'])
+    for (const id of ['crisis', 'other', 'fault', 'faultBlocked', 'faultBudget', 'agree'])
       for (const language of ['zh-CN', 'en']) {
         const { text, spoken } = texts.find(entry => entry.id === id && entry.language === language)!;
         expect(text).toContain('010-1234');
@@ -53,6 +53,6 @@ describe('623 · 固定提示', () => {
     expect(noticeTexts('CN').every(({ text, spoken }) => text === spoken)).toBe(true);
     const files = (phone: string) => new Set(noticeTexts('CN', { region: 'CN', phone }).map(({ file }) => file));
     const [before, after] = [files('010-1234'), files('010-1235')];
-    expect([...after].filter(file => !before.has(file))).toHaveLength(10);
+    expect([...after].filter(file => !before.has(file))).toHaveLength(12);
   });
 });

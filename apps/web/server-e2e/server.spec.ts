@@ -142,6 +142,50 @@ test('404 · 有邀请码才注册：先看到说明，码不对时留在表单�
   expect(state.signups.at(-1)).toMatchObject({ user: 'xiaoyu', birthDate: '1990-05-06', agreed: true });
 });
 
+for (const width of [320, 1440])
+  test(`404 · 填了备案号时，登录和注册页的最下面都有，链到备案系统；没填就没有（${width} px）`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const state = await mockServer(page);
+    state.signupOpen = true;
+    const filing = page.locator('.filing');
+    const open = async () => {
+      const answered = page.waitForResponse(response => response.url().endsWith('/notice'));
+      await page.goto('/');
+      await answered;
+      await expect(page.getByRole('button', { name: '有邀请码，注册新账号' })).toBeVisible();
+    };
+    await open();
+    await expect(filing).toHaveCount(0);
+    await expect(page.getByText(/ICP备|公网安备/)).toHaveCount(0);
+
+    // Only one of the two numbers is there as long as the other is not.
+    state.filing = { icp: '京ICP备00000000号-1' };
+    await open();
+    await expect(filing.getByRole('link')).toHaveText(['京ICP备00000000号-1']);
+
+    state.filing.police = '京公网安备00000000000000号';
+    await open();
+    const shown = async () => {
+      await expect(filing.getByRole('link')).toHaveText(['京ICP备00000000号-1', '京公网安备00000000000000号']);
+      const links = await filing
+        .getByRole('link')
+        .evaluateAll(all => all.map(link => [(link as HTMLAnchorElement).href, (link as HTMLAnchorElement).target]));
+      expect(links).toEqual([
+        ['https://beian.miit.gov.cn/', '_blank'],
+        ['https://beian.mps.gov.cn/#/query/webSearch?code=00000000000000', '_blank']
+      ]);
+      // Below everything else, and nothing sticks out at the side.
+      const [panel, below] = [await page.locator('.login-panel').boundingBox(), await filing.boundingBox()];
+      expect(below!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);
+      expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBe(width);
+    };
+    await shown();
+    await clean(page, 'login with filing numbers');
+    await page.getByRole('button', { name: '有邀请码，注册新账号' }).click();
+    await expect(page.locator('.signup-form')).toBeVisible();
+    await shown();
+  });
+
 test('404 · 调试时谁都可以注册：只填账号名和口令，同意说明后直接进去', async ({ page }) => {
   const state = await mockServer(page);
   state.signupOpen = 'anyone';
@@ -670,6 +714,38 @@ for (const language of ['zh-CN', 'en'] as const) {
 
   test.describe(language, () => {
     test.use({ locale: zh ? 'zh-CN' : 'en-US' });
+
+    // What D-31 wants people told before they join. Accounts from before this line see it when they agree again.
+    test('404.5、503 · 注册时和再次同意说明时，都看得到 Momo 不能代替治疗、正在经历危机的先不参加', async ({
+      page
+    }) => {
+      const line = text(
+        'Momo 不能代替心理咨询或治疗。正在经历危机的话，请先不要参加。',
+        'Momo is not a substitute for counseling or treatment. If you are going through a crisis, please don’t join for now.'
+      );
+      const state = await mockServer(page);
+      Object.assign(state, { signupOpen: true, agreed: false, onboarding: 'done' });
+      await page.goto('/');
+      await page.getByRole('button', { name: text('有邀请码，注册新账号', 'I have an invitation code') }).click();
+      await expect(page.locator('.signup-form').getByText(line)).toBeVisible();
+      await page.getByRole('button', { name: text('已有账号，去登录', 'I already have an account') }).click();
+      await page.getByLabel(text('账号', 'Account'), { exact: true }).fill('xiaoyu');
+      await page.getByLabel(text('口令', 'Password'), { exact: true }).fill('sample-password');
+      await page.getByRole('button', { name: text('登录', 'Log in'), exact: true }).click();
+      const ask = page.locator('.access-panel');
+      await expect(ask.getByText(line)).toBeVisible();
+      // Nothing they write is answered before they agree, so it says where to turn.
+      await expect(ask).toContainText(
+        text(
+          '如果你正遇到难处，请告诉你信任的人。有眼前的危险时，请立即联系当地紧急服务。',
+          'please tell someone you trust. In immediate danger, contact local emergency services now.'
+        )
+      );
+      await ask.getByRole('checkbox').check();
+      await ask.getByRole('button', { name: text('同意并继续聊天', 'Agree and continue') }).click();
+      await expect(ask).toHaveCount(0);
+      expect(state.unexpected).toEqual([]);
+    });
 
     test('AC4 AC5 · from login to deletion, the wording fits a server and there is no voice control', async ({
       page
