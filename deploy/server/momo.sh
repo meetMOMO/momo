@@ -663,6 +663,13 @@ status() {
   fi
 }
 
+# A server in mainland China has to show its filing number (MOMO-US-404). Only a reminder: nobody can tell from here how far
+# the filing is. It asks what is running, which .env may be ahead of. Where the server stands is an optional setting. While
+# it is empty, the country of the users is the best guess.
+tell_filing() {
+  [ "$(dc "$1" exec -T api sh -c '[ -n "$MOMO_ICP_FILING" ] || printf %s "${MOMO_SERVER_COUNTRY:-$MOMO_SUPPORT_REGION}"' </dev/null 2>/dev/null)" != CN ] ||
+    say '提醒：登录页还没有写网站备案号。服务器在境内要先办好备案，再填 MOMO_ICP_FILING，重新部署一次。'
+}
 switched() { psql "$1" -c "select admin.switch_on('$2')" </dev/null; }
 signup() {
   local version open blockers missing later='' anyone=''
@@ -688,6 +695,7 @@ $later"
         say "这只适合调试。正式上线前还差：
 ${missing}"
         [ -z "$later" ] || say "$later"
+        tell_filing "$version"
         return
       fi
       [ -z "$missing" ] || fail "没有打开邀请注册，还差：
@@ -699,6 +707,7 @@ $later}"
       say '邀请注册已打开。拿到邀请码的人可以注册了。以后少了其中一条，新的注册会自动停下。'
       say '后台的网址只在打开时核对。以后要去掉它，先运行 ./momo.sh signup close。'
       say '提醒：打开前，负责人要按准入清单确认过。'
+      tell_filing "$version"
       [ -z "$later" ] || say "$later"
       ;;
     close)

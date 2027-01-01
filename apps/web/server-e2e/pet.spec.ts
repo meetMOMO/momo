@@ -599,7 +599,14 @@ test('608 · 没有登录时在卡片里登录，看不到别的内容', async (
   await inWindow(page);
   const state = await mockServer(page);
   Object.assign(state, { onboarding: 'done', conversations: [conversation] });
+  state.filing = { icp: '京ICP备00000000号-1', police: '京公网安备00000000000000号' };
+  const answered = page.waitForResponse(response => response.url().endsWith('/notice'));
   await page.goto('/pet');
+  await (await answered).finished();
+  await page.evaluate(() => new Promise(drawn => requestAnimationFrame(() => setTimeout(drawn))));
+  // Beside the card there is only the desktop. The site's first page has the numbers (MOMO-US-404).
+  await expect(page.getByLabel('账号')).toBeVisible();
+  await expect(page.getByText(/ICP备|公网安备/)).toHaveCount(0);
   await page.getByLabel('账号').fill('xiaoyu');
   await page.getByLabel('口令').fill('sample-password');
   await page.getByRole('button', { name: '登录', exact: true }).click();

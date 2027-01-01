@@ -34,6 +34,8 @@ export type AppCopy = {
     more: string;
   };
   loginIntro: string;
+  // Where a temporary password is taken.
+  openPage: string;
   // What reads differently from the page's signup (MOMO-US-615).
   signup: {
     outdated: string;
@@ -152,6 +154,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       more: '外部服务会按自己的规则保留收到的内容，Momo 删不掉那一份。'
     },
     loginIntro: '账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
+    openPage: '用浏览器打开 Momo 的网页',
     signup: {
       outdated: '要注册新账号，请先更新 App。',
       noticeChanged: '说明刚刚更新过。请更新 App，看过新的说明并同意。',
@@ -355,6 +358,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       more: 'Outside services keep what they receive under their own rules, and Momo cannot delete that copy.'
     },
     loginIntro: 'Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
+    openPage: 'Open Momo in the browser',
     signup: {
       outdated: 'To create a new account, please update the app first.',
       noticeChanged: 'The notice has just been updated. Update the app, then read the new one and agree to it.',

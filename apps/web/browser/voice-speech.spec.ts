@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createServer, type ServerResponse } from 'node:http';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { button, draft, setup } from './voice-fixture.ts';
+import { started } from './conversations.ts';
 import { answer, problems, toast } from './overlays.ts';
 
 // 305 AC6/AC7 in the real chat page: native Audio is muted and fed by a local streaming server,
@@ -205,14 +206,14 @@ test('305.6 · 切换会话立即停止播放，回来后不会自动重播', as
     await r.playingNow();
     await draft(page).fill('第一个会话的草稿');
     await button(page, '会话与设置').click();
-    await button(page, '会话 2').click();
+    await button(page, started(2)).click();
     await expect(page).toHaveURL(/\/chat\/second$/);
     await expect.poll(() => r.media.deletes).toEqual(['a1']);
     await expect.poll(r.player).toEqual(r.stopped);
     await expect.poll(() => r.media.sockets[0].destroyed).toBe(true);
     r.media.sockets[0].end(r.tail);
     await button(page, '会话与设置').click();
-    await page.getByRole('button', { name: /^会话 1/ }).click();
+    await page.getByRole('button', { name: started(1) }).click();
     await expect(page).toHaveURL(/\/chat\/first$/);
     await page.waitForTimeout(500);
     expect(await r.player()).toEqual(r.stopped);

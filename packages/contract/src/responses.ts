@@ -104,7 +104,14 @@ export const conversationRecord = z.object({
 // Who can read along on a server (MOMO-US-503). `staff`: people who work on Momo can, while it is being debugged.
 export const noticeState = z.object({
   version: z.string().meta({ description: '现在这一版说明的编号。同意时带回来' }),
-  staff: z.boolean().meta({ description: '调试期间工作人员能不能看到聊天内容。常驻说明要跟着它变' })
+  staff: z.boolean().meta({ description: '调试期间工作人员能不能看到聊天内容。常驻说明要跟着它变' }),
+  filing: z
+    .object({
+      icp: z.string().optional().meta({ description: 'ICP 备案号' }),
+      police: z.string().optional().meta({ description: '公安联网备案号' })
+    })
+    .optional()
+    .meta({ description: '这台服务器的网站备案号，网页写在登录和注册页的最下面。没有填就没有这一项' })
 });
 // GET /register
 export const signupState = z.object({

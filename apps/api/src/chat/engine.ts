@@ -27,6 +27,7 @@ import {
   staffCanRead,
   retireMisstated,
   staleCorrections,
+  withdrawnPlans,
   staleNotes,
   type Attempt,
   type Budget,
@@ -75,6 +76,7 @@ import {
   mentionsForgetting,
   noteReply,
   otherSupport,
+  overlaps,
   productQuestion,
   questionText,
   replyLanguage,
@@ -570,6 +572,8 @@ async function localHistory(
     ...(await staleNotes(tx, t.conversation_id)),
     ...(await staleCorrections(tx, t.conversation_id))
   ]);
+  const oldest = recent.rows.at(-1)?.received_at;
+  const withdrawn = oldest ? await withdrawnPlans(tx, oldest) : [];
   const history = [];
   const inputs = [];
   const controlInputs = [];
@@ -607,6 +611,15 @@ async function localHistory(
     // The fact stores only its last wrong value. Earlier city pairs can repeat a prior mistake or stale date.
     if (source_no <= lastCityCorrection && used_keys.includes('city')) continue;
     if (retracted.some(value => input.includes(value) || reply.includes(value))) continue;
+    // What was said about a plan until the user withdrew it would carry it along. The words that find a plan in use tell
+    // what that was. Brought up again later, it is a new matter (MOMO-US-016).
+    if (
+      withdrawn.some(
+        ({ title, until }) =>
+          new Date(received_at) <= new Date(until) && (overlaps(title, input) || overlaps(title, reply))
+      )
+    )
+      continue;
     // “放首歌” and its written answer are no example of how to talk (MOMO-US-701).
     if (await skills?.about(input, t.user_id)) continue;
     if (wrongUntil.some(w => source_no <= w.source && (input.includes(w.value) || reply.includes(w.value)))) continue;

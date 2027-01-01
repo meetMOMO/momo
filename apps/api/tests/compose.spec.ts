@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { afterEach, expect, test, vi } from 'vitest';
+import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import type { Engine } from '../dist/chat/engine.js';
 import { composeApi } from '../dist/compose.js';
@@ -69,6 +70,32 @@ test('412.4 · 没有人发消息，服务器版也每半分钟看一次在用�
     });
   } finally {
     vi.useRealTimers();
+    loud();
+  }
+});
+
+test('404 · 没登录也问得到这台服务器的备案号，没填就没有这一项', async () => {
+  const away = async () => {
+    throw new Error('offline');
+  };
+  vi.stubGlobal('fetch', away);
+  const db: any = { execute: async () => ({ rows: [{ staff: false }] }), transaction: away };
+  const loud = captureLog(() => {});
+  const notice = async (more: NodeJS.ProcessEnv) => {
+    const app = new Hono();
+    const env = { DATABASE_URL: 'postgres://momo_api@postgres/momo', ...server, ...more };
+    const composed = composeApi(app, db, loadConfig(env));
+    const answer = await app.request('/api/local/notice');
+    await composed.stop();
+    return [answer.status, await answer.json()];
+  };
+  try {
+    expect(await notice({})).toEqual([200, { version: signupNoticeVersion, staff: false }]);
+    expect(await notice({ MOMO_ICP_FILING: '京ICP备00000000号-1' })).toEqual([
+      200,
+      { version: signupNoticeVersion, staff: false, filing: { icp: '京ICP备00000000号-1' } }
+    ]);
+  } finally {
     loud();
   }
 });

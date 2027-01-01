@@ -94,12 +94,10 @@ const table = {
     draft: '草稿',
     restoreDraft: '恢复草稿',
     chatMenu: '会话与设置',
-    shortConversation: '会话 {number}',
     localPlaceholder: '给 {name} 发消息…',
     syntheticPlaceholder: '输入合成消息…',
     newConversation: '新建会话',
     conversations: '会话列表',
-    conversation: '会话 {number}',
     callActive: '通话中',
     agentSettings: '智能体设置',
     phraseGuide: '说法指南',
@@ -111,7 +109,7 @@ const table = {
     removed: '会话已移除。',
     logout: '退出 {user}',
     createConversationFailed: '没能确认新会话建好没有。请检查连接，没看到新会话再试一次。',
-    removeConfirm: '撤销本会话访问并移除消息？所有窗口都将无法再读取这段会话。',
+    removeConfirm: '移除 {time} 开始的会话和里面的消息？所有窗口都将无法再读取这段会话。',
     removeFailed: '会话移除失败，请重试。',
     logoutFailed: '退出失败，请检查连接。',
     welcome: '你好，我是 {name}',
@@ -199,12 +197,10 @@ const table = {
     draft: 'Draft',
     restoreDraft: 'Restore draft',
     chatMenu: 'Chat menu',
-    shortConversation: 'Chat {number}',
     localPlaceholder: 'Message {name}…',
     syntheticPlaceholder: 'Enter a synthetic message…',
     newConversation: 'New conversation',
     conversations: 'Conversations',
-    conversation: 'Conversation {number}',
     callActive: 'Call active',
     agentSettings: 'Agent settings',
     phraseGuide: 'Phrase guide',
@@ -218,7 +214,7 @@ const table = {
     createConversationFailed:
       'Could not confirm the new conversation. Check the connection, and try again if you don’t see it.',
     removeConfirm:
-      'Revoke access to this conversation and remove its messages? No window will be able to read it afterward.',
+      'Remove the conversation started on {time} and its messages? No window will be able to read it afterward.',
     removeFailed: 'Could not remove the conversation. Try again.',
     logoutFailed: 'Could not log out. Check the connection.',
     welcome: 'Hello, I’m {name}',
@@ -233,7 +229,7 @@ export const uiWording: Wording<typeof table> = {
     'zh-CN': {
       modelConflict: '消息没发出去，请再发一次。',
       submitUnknown: '不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。',
-      removeConfirm: '删掉这个会话和里面的消息？删掉以后找不回来。',
+      removeConfirm: '删掉 {time} 开始的会话和里面的消息？删掉以后找不回来。',
       localIntro:
         '账号、对话和记忆都存在 Momo 的服务器上。回复是外部模型服务写的，你的消息、最近几轮对话和用得上的记忆会发给它。长期记忆一开始是关着的，登录后可以在「记忆与数据」里打开。日期按你浏览器的时区算。',
       // Whether anything is reviewed depends on the server's settings, which the page does not know.
@@ -246,7 +242,7 @@ export const uiWording: Wording<typeof table> = {
     en: {
       modelConflict: 'Your message was not sent. Please send it again.',
       submitUnknown: 'We’re not sure that message went out. You can press send again. It will not be sent twice.',
-      removeConfirm: 'Delete this conversation and its messages? This cannot be undone.',
+      removeConfirm: 'Delete the conversation started on {time} and its messages? This cannot be undone.',
       localIntro:
         'Your account, conversations and memory are stored on Momo’s server. Replies are written by an external model service, which receives your messages, the last few turns and any memory that applies. Long-term memory starts off. You can turn it on under Memory & data after you log in. Dates use your browser’s time zone.',
       processing: 'Writing a reply',
@@ -258,3 +254,15 @@ export const uiWording: Wording<typeof table> = {
   }
 };
 export type UiKey = keyof (typeof table)['zh-CN'];
+// When something happened, as in “12/31 14:20”, with the year if it was another one. The lists of conversations call each one
+// by when it was started: a number would move on to another conversation as soon as one is removed.
+export const when = (language: UiLanguage, time: string) => {
+  const date = new Date(time);
+  return date.toLocaleString(language, {
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+};

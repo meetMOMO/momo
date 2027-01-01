@@ -21,6 +21,17 @@
   margin: 4vh auto;
   padding: clamp(24px, 5vw, 42px);
 }
+.filing {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 20px;
+  padding-bottom: 24px;
+  font-size: 13px;
+}
+.filing a {
+  color: var(--muted);
+}
 .login-panel h1 {
   font-size: 28px;
   letter-spacing: -1px;
@@ -179,8 +190,14 @@
   margin-left: auto;
   color: var(--accent);
 }
+.chat-frame aside nav button {
+  flex-wrap: wrap;
+}
+/* Where the time leaves no room for a few letters of it, such as with the year, the device gets a line of its own. */
 .chat-frame aside nav small.conversation-origin {
+  flex: 1 5em;
   min-width: 0;
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

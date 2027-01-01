@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { active, button, draft, released, setup, signal, start } from './voice-fixture.ts';
+import { started, startedWithDraft } from './conversations.ts';
 import { answer } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
 
 const refreshHistory = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
 
-async function chooseMenuItem(page: Page, name: string) {
+async function chooseMenuItem(page: Page, name: string | RegExp) {
   await button(page, '会话与设置').click();
   await button(page, name).click();
 }
@@ -66,10 +67,10 @@ test('303 · 浏览另一会话立即放弃单段录音，迟到的转写不进�
   await draft(page).fill('会话一的草稿');
   await start(page, '录音');
   await signal(page, 'segment');
-  await chooseMenuItem(page, '会话 2');
+  await chooseMenuItem(page, started(2));
   await released(page);
   expect(state.asr).toEqual([]);
-  await chooseMenuItem(page, '会话 1 草稿');
+  await chooseMenuItem(page, startedWithDraft(1));
   await expect(draft(page)).toHaveValue('会话一的草稿');
 
   const late = Promise.withResolvers<void>();
@@ -81,7 +82,7 @@ test('303 · 浏览另一会话立即放弃单段录音，迟到的转写不进�
   await signal(page, 'segment');
   await button(page, '结束录音').click();
   await expect.poll(() => state.asr.length).toBe(1);
-  await chooseMenuItem(page, '会话 2');
+  await chooseMenuItem(page, started(2));
   await start(page);
   late.resolve();
   await signal(page, 'segment');
@@ -131,7 +132,7 @@ test('304 · 后台通话转写中由另一会话开始录音，只提交新录�
   await start(page);
   await signal(page, 'segment');
   await expect.poll(() => state.asr.length).toBe(1);
-  await chooseMenuItem(page, '会话 2');
+  await chooseMenuItem(page, started(2));
   await page.evaluate(() => ((window as any).oldTrack = (window as any).track));
   await start(page, '录音');
   expect(await page.evaluate(() => (window as any).oldTrack.readyState)).toBe('ended');

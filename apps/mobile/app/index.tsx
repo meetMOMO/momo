@@ -58,8 +58,8 @@ export default function Conversations() {
       const { id } = await client.call<{ id: string }>('POST', '/conversations');
       router.push(`/chat/${id}`);
     });
-  const remove = ({ id }: ConversationRecord) =>
-    Alert.alert(own.remove, ui('removeConfirm'), [
+  const remove = ({ id, created_at }: ConversationRecord) =>
+    Alert.alert(own.remove, ui('removeConfirm', { time: when(created_at) }), [
       { text: devices.cancel, style: 'cancel' },
       {
         text: own.remove,
