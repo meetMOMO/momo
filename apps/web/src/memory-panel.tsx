@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { memo, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, RequestError, unanswered } from './chat-api';
 import { deletedNames, memoryCopy } from '@meetmomo/momo-wording';
@@ -123,7 +123,7 @@ function useSeen(part: RefObject<HTMLElement | null>) {
   return onScreen && shown;
 }
 
-export function MemoryPanel({
+export const MemoryPanel = memo(function MemoryPanel({
   user,
   deleted,
   speakerPersonRemoved,
@@ -581,7 +581,7 @@ export function MemoryPanel({
       )}
     </section>
   );
-}
+});
 
 export function Candidates({
   settings,
