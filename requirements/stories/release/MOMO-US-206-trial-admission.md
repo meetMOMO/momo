@@ -5,7 +5,7 @@ status: In Progress
 priority: Critical
 epic: MOMO-EPIC-003
 created: 2026-12-16
-updated: 2026-12-25
+updated: 2027-01-01
 tags: [release, privacy, safety]
 dependsOn:
   [
@@ -55,6 +55,8 @@ signoff: [1, 2, 3, 4, 5]
 开放说话另需 [410](../server/MOMO-US-410-self-hosted-asr.md)，开放朗读另需 [406](../server/MOMO-US-406-minimax-speech.md)，各自按[渠道启用条件](../../verification-report.md#渠道启用条件)决定，不拦文字聊天。
 
 **用户范围。** 第一批是住在中国大陆、用简体中文的成年熟人，先 10 人，见[决策 D-31](../../decisions.md#d-31-第一批只邀请住在中国大陆的熟人)。邀请前还要办完网站备案。签字按控制域进行，见 [D-33](../../decisions.md#d-33-安全与隐私验收按控制域签字)。
+
+**签字怎么算数。** 2026-12-25 定下按控制域签，检查脚本却一直只认逐项签字，也不核对每一项归在哪个域，[404](../server/MOMO-US-404-invited-signup.md) 第 10 项就这样漏在了外面。2027-01-01 起脚本认[签字单](../../CONVENTIONS.md#按控制域签字)，并核对准入要签的每一项正好归一个域。人不对、没看够、有疑问、还有没测的，都不算数，见[签字单测试](../../../scripts/audit/requirements-signoffs.spec.mjs)。现在还没有人签过，本故事的验收结果没有变。
 
 **当前缺口。** [API 配置](../../../apps/api/src/config.ts)已经支持候选档案、邀请、年龄、地区、cohort 和 receiver scope，并在合成环境中按请求重新检查。`pnpm test:admission` 已覆盖身份变更和撤回。真实用户入口仍需候选环境的实际接收方、四方确认和目标范围签署，当前保持关闭。沿用 [AC1、3、4 的合成记录](../../plans/2026-12-17-release.md#准入与恢复复测)，在候选配置上复验相应停用与回退路径。
 
