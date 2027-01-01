@@ -282,7 +282,7 @@ docker load -i momo-server-<版本>.tar.gz
 2. **谁能打开**　`MOMO_ADMIN_ALLOW` 填允许的 IP 或网段，用空格隔开，其他来源看到 403。留空表示哪里都能打开，公开上线前必须填。
 3. **值班表**　把 `oncall.example.json` 复制成 `duty/oncall.json`，填负责人和值班人的真名、班次和响应时限。写着「待定」的不能用。
 4. **值班群**　`MOMO_ADMIN_NOTIFY_URL` 填群机器人的地址，`MOMO_ADMIN_NOTIFY_KIND` 填 `feishu`、`dingtalk` 或 `wecom`。通知只有个案编号、原因代号、时间、值班人和后台链接，没有聊天内容和账号名。
-   服务故障也发到这个群，见[下一节](#故障通知)。
+   服务故障也发到这个群，见[下一节](#故障通知)。谁来写回复变了也会通知，写明从哪家的哪个型号换到哪个、谁换的。换一家、退回、改了型号再启用、停用都算。
 5. **费用单价**　`MOMO_ADMIN_PRICES` 不填时，费用页只显示用量。
 
 改完运行 `./momo.sh deploy <现在的版本>`。缺值班表或值班群时照常部署，但出现危机个案时通知不到人，部署结果和 `launch-check` 都会写出来。
@@ -312,6 +312,7 @@ docker load -i momo-server-<版本>.tar.gz
 
 - 开始配区域以后，只有服务器自己的区域还能用 `.env` 里的设置。别的区域没选回复供应商，就不回复，只给求助信息。
 - 有真实用户的区域，只能换成同一家公司、同样国家、[评测过](../requirements/stories/server/MOMO-US-409-external-eval.md)的模型。要换公司，先等[征得用户同意的功能](../requirements/stories/conversation/MOMO-US-020-provider-notice.md)做好。
+- 停用朗读的那家，用它的用户朗读会关掉。再启用也不会接着读，要用户自己重新打开，打开就是同意，音色还是原来的。
 - 从备份恢复以后，供应商全部停用，要逐个看过再启用。
 - 退回到没有这个功能的旧版本时，所有用户都改用 `.env` 里的设置。**有别的区域的用户时不要退回**，他们的话会发给 `.env` 里的那家。
 - 用了新模型，要在 `MOMO_ADMIN_PRICES` 里补单价，费用页才算得出钱。
@@ -341,7 +342,7 @@ rsync -a samples/ <另一台服务器>:/opt/momo/samples/  # 转移，目录结�
   录完再部署一次。每一条都要有人听过，尤其是求助提示和电话号码。
 
 - **手机的语音通话**　不需要另外打开。同意了录音和朗读就能用，没有录好的提示只显示文字。
-- **拿真机验收**　`node scripts/device-check.mjs display`，另有 `phone` 和 `watch`。它一项项问，随时可以停，下次接着做，没测的会再问一次。报告写在 `.device-checks/`，不进仓库。换了固件或 App 就加 `--new` 重新来。要测什么写在 [`device-checks`](device-checks) 里。
+- **拿真机验收**　`node scripts/device-check.mjs display`，另有 `xiaozhi`、`phone` 和 `watch`。它一项项问，随时可以停，下次接着做，没测的会再问一次。报告写在 `.device-checks/`，不进仓库。换了固件或 App 就加 `--new` 重新来。要测什么写在 [`device-checks`](device-checks) 里。
 - **停用旧版 App**　`./momo.sh app <ios|android> <最低版本>`，见[手机 App 的构建和发布](../docs/mobile-app.md#让旧版停用)。
 - **看 TestFlight 还剩几天**　`node scripts/testflight.mjs`，快到期时会在 GitHub 上提醒，见[手机 App 的构建和发布](../docs/mobile-app.md#testflight-到期提醒)。
 

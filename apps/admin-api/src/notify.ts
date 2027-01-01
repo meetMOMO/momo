@@ -1,7 +1,7 @@
 import type { Config } from './config.js';
 
-// Messages to the group of whoever is on duty: about a crisis case (MOMO-US-504) here, about the service itself
-// (MOMO-US-412) in faults.ts. Never an account, a contact or anything anyone wrote.
+// Messages to the group of whoever is on duty: about a crisis case (MOMO-US-504) or another reply model (MOMO-US-512)
+// here, about the service itself (MOMO-US-412) in faults.ts. Never an account, a contact or anything anyone wrote.
 export const notifyKinds = ['feishu', 'dingtalk', 'wecom'] as const;
 export type NotifyKind = (typeof notifyKinds)[number];
 export type Notice = { case: string; reason: string; at: Date | string; duty?: string };
@@ -25,6 +25,16 @@ export function noticeText({ case: id, reason, at, duty }: Notice, origin?: stri
     ...(origin ? [`后台：${origin}/admin/cases`] : [])
   ].join('\n');
 }
+// Names and models from the console only. Why it was changed stays in the audit, because somebody typed that.
+export type Switch = { changes: { region: string; from: string; to: string }[]; who: string; at: Date };
+export const switchText = ({ changes, who, at }: Switch, origin?: string) =>
+  [
+    'Momo 值班通知：换了回复模型',
+    ...changes.flatMap(({ region, from, to }) => [`区域：${region}`, `原来：${from}`, `现在：${to}`]),
+    `操作人：${who}`,
+    `时间：${time.format(at)}`,
+    ...(origin ? [`后台：${origin}/admin/providers`] : [])
+  ].join('\n');
 
 const bodies: Record<NotifyKind, (text: string) => object> = {
   feishu: text => ({ msg_type: 'text', content: { text } }),

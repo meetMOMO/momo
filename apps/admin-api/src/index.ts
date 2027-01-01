@@ -52,7 +52,7 @@ app.route(
     db,
     origin: config.origin,
     prices: config.prices,
-    oncall: { key, plan, notify },
+    oncall: { key, plan, notify, send },
     evidence: config.watch.evidence
   })
 );
