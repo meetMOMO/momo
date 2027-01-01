@@ -82,7 +82,7 @@
 | 故事                                                                                                                                                           | 是什么                   | 什么时候再看                                                                                                                       |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
 | [006](stories/conversation/MOMO-US-006-continuity.md)、[108](stories/memory/MOMO-US-108-projection.md)、[208](stories/release/MOMO-US-208-letta-evaluation.md) | Letta 的身份和记忆       | 有新的对照结果时，按 [D-09](decisions.md#d-09-letta-只留在评估应用) 重新评审                                                       |
-| [301](stories/beta/MOMO-US-301-greeting.md)                                                                                                                    | 固定的一句站内问候       | 改成关心用户确认过的安排时                                                                                                         |
+| [301](stories/beta/MOMO-US-301-greeting.md)                                                                                                                    | 固定的一句站内问候       | 不做，由 [308](stories/beta/MOMO-US-308-ask-after-event.md) 接替                                                                   |
 | [305](stories/beta/MOMO-US-305-local-tts.md)                                                                                                                   | 开发机上的本机朗读       | 需要不出本机的朗读时                                                                                                               |
 | [306](stories/beta/MOMO-US-306-speaker-verification.md)、[407](stories/server/MOMO-US-407-server-speaker.md)                                                   | 只听我的声音             | 真人用上连续聊天，旁人误入成为实际问题时                                                                                           |
 | [307](stories/beta/MOMO-US-307-speaker-identity.md)                                                                                                            | 记录旁人的声纹           | 不做。要恢复须先由隐私负责人重新评审                                                                                               |
@@ -129,13 +129,13 @@
 
 ## 还没登记的新需求
 
-[评审建议的 9 条](plans/2026-12-24-requirements-review.md#新需求建议)里，「帮我记住这个」已登记为 115，说「不聊了」就停下已登记为 [015](stories/conversation/MOMO-US-015-leave-freely.md)，停用时保留用户权利已登记为 [510](stories/admin/MOMO-US-510-keep-rights.md)。后两条的代码已写好，等验收，要不要列为准入前置还没定，见 [D-35](decisions.md#d-35-想走就能走和停用时保留用户权利提前开发)。[故障主动告警 412](stories/server/MOMO-US-412-fault-alerts.md) 和[密钥管理 413](stories/server/MOMO-US-413-secret-care.md) 在 2026-12-27 登记，见 [D-42](decisions.md#d-42-又有八条故事暂缓补登故障告警和密钥管理)。其余 4 条还没有登记，**上面的出口条件不含它们**。登记后再排进对应阶段：
+[评审建议的 9 条](plans/2026-12-24-requirements-review.md#新需求建议)里，「帮我记住这个」已登记为 115，说「不聊了」就停下已登记为 [015](stories/conversation/MOMO-US-015-leave-freely.md)，停用时保留用户权利已登记为 [510](stories/admin/MOMO-US-510-keep-rights.md)。后两条的代码已写好，等验收，要不要列为准入前置还没定，见 [D-35](decisions.md#d-35-想走就能走和停用时保留用户权利提前开发)。[故障主动告警 412](stories/server/MOMO-US-412-fault-alerts.md) 和[密钥管理 413](stories/server/MOMO-US-413-secret-care.md) 在 2026-12-27 登记，见 [D-42](decisions.md#d-42-又有八条故事暂缓补登故障告警和密钥管理)。[安排过后先问一句 308](stories/beta/MOMO-US-308-ask-after-event.md) 在 2027-01-01 登记，见 [D-49](decisions.md#d-49-momo-可以先开口只问用户确认过的安排)。其余 3 条还没有登记，**上面的出口条件不含它们**。登记后再排进对应阶段：
 
-| 建议放在  | 内容                       |
-| --------- | -------------------------- |
-| 第 1 阶段 | 在对话里确认记忆           |
-| 第 2 阶段 | 单人成本统计               |
-| 第 3 阶段 | 安排过后主动关心、每周回顾 |
+| 建议放在  | 内容             |
+| --------- | ---------------- |
+| 第 1 阶段 | 在对话里确认记忆 |
+| 第 2 阶段 | 单人成本统计     |
+| 第 3 阶段 | 每周回顾         |
 
 ## 历史安排
 
