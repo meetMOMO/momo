@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { phoneParts } from '@meetmomo/momo-wording';
-import { api, failure, useStep } from '../api';
+import { api, failure, nowKnown, useStep } from '../api';
 import { caseNo, caseReason, caseState, dispositions, named, noticeOutcomes, reached, when } from '../copy';
 import type { Case, Contact, Me } from '../types';
 import { Ask, Loaded, notify, Page, Table, Tag } from '../ui';
@@ -13,13 +13,16 @@ const Help = ({ about, children }: { about: string; children: string }) => (
     {children}
   </Link>
 );
-// The list is read again after a claim that was refused or that nobody answered, and it knows who has the case now.
-function claimed(now?: Case): Record<string, string> {
-  const other = '别人已经认领了。';
-  if (!now?.claimed_by) return { 409: other };
-  const says = now.mine ? '这条已经是你认领的。' : other;
-  return Object.fromEntries([0, 409, 500, 502, 503, 504].map(status => [status, says]));
-}
+const claimed = (now: Case): Record<string, string> =>
+  now.claimed_by ? nowKnown(now.mine ? '这条已经是你认领的。' : '别人已经认领了。') : { 409: '别人已经认领了。' };
+const ended = (now: Case, me: Me): Record<string, string> =>
+  now.closed
+    ? nowKnown(
+        now.reviewed_by === me.name
+          ? '这个个案已经由你结束，记下的结果在列表里。'
+          : '别人已经结束了这个个案，原来的结果没有变。'
+      )
+    : { 409: '这个个案已经结束，或者由别人处理，原来的结果没有变。' };
 // The red number in the menu is the first of these.
 function Count({ open }: { open: Case[] }) {
   const [free, mine] = [open.filter(item => !item.claimed_by).length, open.filter(item => item.mine).length];
@@ -67,6 +70,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
     setOpened({ item, contact: await api<Contact>(`/cases/${item.case}/contact`, {}) })
   );
   const close = () => setAsking(undefined);
+  const now = (item: Case) => from.data?.find(one => one.case === item.case) ?? item;
   const contact = opened?.contact;
   const closing = asking?.step === 'close' ? asking.item : undefined;
   // Two cases can look the same but for the number, and a closed one cannot be opened again.
@@ -175,7 +179,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
           )}
           <p className="intro">这次查看已经写进操作记录。</p>
           <div className="buttons">
-            {!opened.item.closed && (
+            {!now(opened.item).closed && (
               <button type="button" onClick={() => setAsking({ step: 'close', item: opened.item })}>
                 结束个案
               </button>
@@ -198,7 +202,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
           confirm="认领"
           said={`认领了，个案 ${caseNo(asking.item)} 由你处理。`}
           close={close}
-          errors={claimed(from.data?.find(({ case: id }) => id === asking.item.case))}
+          errors={claimed(now(asking.item))}
           run={() => api(`/cases/${asking.item.case}/claim`, {})}
         />
       )}
@@ -220,7 +224,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
           }}
           close={close}
           errors={{
-            409: '这个个案已经结束，或者由别人处理，原来的结果没有变。',
+            ...ended(now(closing), me),
             contradiction: '选了「联系上了」，就不能选「复核后不联系」。没有提交，请改一项。'
           }}
           run={form =>

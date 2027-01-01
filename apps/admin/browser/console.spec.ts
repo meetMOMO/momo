@@ -1281,6 +1281,86 @@ test('505 · 同一个浏览器的另一个窗口里换了人登录，这里写�
   await expect(box).toHaveValue('');
 });
 
+test('505.2 · 答复的回音丢了，窗口照列表写明是自己答复的还是别人答复的，不再说写到一半', async ({ page }) => {
+  const answer = `POST /complaints/complaint/${grievance.id}/answer`;
+  const { table } = await open(page, '/complaints', lin, {
+    'GET /complaints': { body: [grievance] },
+    'POST /login': { body: {} },
+    [answer]: { status: 0 }
+  });
+  const dialog = page.getByRole('dialog');
+  const write = async () => {
+    await page.getByRole('button', { name: '答复' }).click();
+    await page.getByRole('textbox', { name: '答复' }).fill('查过了。');
+    await dialog.getByRole('button', { name: '答复并结案' }).click();
+  };
+  const done = { ...grievance, answer: '查过了。', answered_at: '2026-12-24T10:00:00Z' };
+  // Nobody knows yet.
+  await write();
+  await expect(dialog.getByRole('alert')).toContainText('没有得到答复，不确定有没有生效。');
+  // The server did it, and only its answer got lost.
+  table['GET /complaints'] = { body: [{ ...done, answered_by: 'lin' }] };
+  table[answer] = { status: 409, body: { error: 'refused' } };
+  const mine = '这一条已经由你答复，保存下来的答复在列表里。';
+  await dialog.getByRole('button', { name: '答复并结案' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(mine);
+  // What is typed after that is no answer that can still be sent.
+  await page.getByRole('textbox', { name: '答复' }).fill('查过了。还有一句。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  table['GET /me'] = table['GET /status'] = { status: 401 };
+  await page.getByRole('link', { name: '服务状态' }).click();
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await expect(page.getByText('写到一半的答复还在')).toHaveCount(0);
+
+  table['GET /me'] = { body: lin };
+  table['GET /complaints'] = { body: [grievance] };
+  table[answer] = { status: 0 };
+  await login(page);
+  await page.getByRole('link', { name: '投诉和申诉' }).click();
+  await expect(page.getByRole('button', { name: '答复' })).toBeVisible();
+  table['GET /complaints'] = { body: [{ ...done, answered_by: 'mei' }] };
+  await write();
+  await expect(dialog.getByRole('alert')).toHaveText('别人已经答复了这一条，原来的答复没有变。');
+});
+
+test('504.5 · 结束个案的回音丢了，窗口照列表写明是自己结束的还是别人结束的', async ({ page }) => {
+  const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
+  const close = `POST /cases/${item.case}/close`;
+  const { table } = await open(
+    page,
+    '/cases',
+    { role: 'admin' },
+    {
+      'GET /cases': { body: [mine] },
+      [`POST /cases/${item.case}/contact`]: {
+        body: { account: 'chen', deleted: false, contact: null, notices: [] }
+      },
+      [close]: { status: 0 }
+    }
+  );
+  const dialog = page.getByRole('dialog');
+  const card = page.getByRole('region', { name: '联系方式' });
+  const done = { ...mine, closed: true, disposition: 'handoff_confirmed', contact: 'reached', reviewed_at: item.at };
+  await page.getByRole('button', { name: '看联系方式' }).click();
+  await card.getByRole('button', { name: '结束个案' }).click();
+  await dialog.getByLabel('已交接').check();
+  await dialog.getByLabel('联系上了', { exact: true }).check();
+  table['GET /cases'] = { body: [{ ...done, reviewed_by: 'lin' }] };
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('这个个案已经由你结束，记下的结果在列表里。');
+  table[close] = { status: 409, body: { error: 'refused' } };
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('button', { name: '结束个案' })).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toHaveText('这个个案已经由你结束，记下的结果在列表里。');
+  table['GET /cases'] = { body: [{ ...done, reviewed_by: 'mei' }] };
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('别人已经结束了这个个案，原来的结果没有变。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  // The card does not offer it again either.
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: '结束个案' })).toHaveCount(0);
+});
+
 const service = {
   id: '00000000-0000-4000-8000-0000000000a1',
   name: '甲家',

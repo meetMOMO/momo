@@ -165,7 +165,7 @@ function Shell({ me }: { me: Me }) {
         {duty && (
           <>
             <Route path="/cases" element={<Cases from={cases} me={me} />} />
-            <Route path="/complaints" element={<Complaints />} />
+            <Route path="/complaints" element={<Complaints me={me} />} />
           </>
         )}
         <Route path="/status" element={<StatusPage me={me} />} />

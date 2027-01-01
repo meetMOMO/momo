@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { api, useLoad } from '../api';
+import { useEffect, useState } from 'react';
+import { api, nowKnown, useLoad } from '../api';
 import { complaintCategories, complaintKinds, mayBeLeak, named, when } from '../copy';
-import type { Complaint } from '../types';
+import type { Complaint, Me } from '../types';
 import { Ask, Loaded, Page, Table, Tag } from '../ui';
-import { keep, unsent } from '../unsent';
+import { keep, keepOnly, unsent } from '../unsent';
 
 const name = (item: Complaint) => `${item.source}/${item.id}`;
 
@@ -25,12 +25,18 @@ const Consequence = ({ item: { stopped, suspended, minor } }: { item: Complaint 
 );
 
 // MOMO-US-505
-export function Complaints() {
+export function Complaints({ me }: { me: Me }) {
   const queue = useLoad<Complaint[]>('/complaints', 15_000);
   const [asking, setAnswering] = useState<Complaint>();
+  const listed = asking && queue.data?.find(item => name(item) === name(asking));
+  const open = !!listed && !listed.answered_at;
   // An admin may stop or start the account while the answer is being written.
-  const now = asking && queue.data?.find(item => name(item) === name(asking) && !item.answered_at);
-  const answering = asking && { ...asking, suspended: (now ?? asking).suspended, minor: (now ?? asking).minor };
+  const now = open ? listed : asking;
+  const answering = asking && now && { ...asking, suspended: now.suspended, minor: now.minor };
+  // One whose confirmation got lost, or that somebody else answered, cannot be gone on with.
+  useEffect(() => {
+    if (queue.data) keepOnly(queue.data.filter(item => !item.answered_at).map(name));
+  }, [queue.data]);
   return (
     <Page
       title="投诉和申诉"
@@ -95,7 +101,14 @@ export function Complaints() {
           }}
           close={() => setAnswering(undefined)}
           errors={{
-            409: '这一条已经有人答复，原来的答复没有变。',
+            409: '这一条已经答复过了，原来的答复没有变。',
+            ...(listed?.answered_at
+              ? nowKnown(
+                  listed.answered_by === me.name
+                    ? '这一条已经由你答复，保存下来的答复在列表里。'
+                    : '别人已经答复了这一条，原来的答复没有变。'
+                )
+              : {}),
             410: '对方已经撤回，或者删除了那条消息，答复没有保存。'
           }}
           run={form =>
@@ -126,7 +139,7 @@ export function Complaints() {
               maxLength={2000}
               rows={6}
               defaultValue={unsent(name(answering))}
-              onChange={event => keep(name(answering), event.target.value)}
+              onChange={event => keep(name(answering), open ? event.target.value : '')}
             />
           </label>
         </Ask>

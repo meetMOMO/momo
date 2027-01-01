@@ -57,6 +57,11 @@ export function failure(error: unknown, own: Record<string, string> = {}) {
   );
 }
 
+// After a step that was refused or that nobody answered the list is read again, and it may know how things stand now. This
+// is what the window says then, in place of not being sure.
+export const nowKnown = (says: string): Record<string, string> =>
+  Object.fromEntries([0, 409, 500, 502, 503, 504].map(status => [status, says]));
+
 // A login that ended while a page was open. Everything already on the screen goes with it.
 export const signedOut = (error: unknown) => error instanceof Failed && error.status === 401;
 
