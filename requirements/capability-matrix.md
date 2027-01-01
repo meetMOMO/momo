@@ -22,6 +22,7 @@
 | [MOMO-US-001 AC#10](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 直接进到新会话，可以马上输入。不会先冒出「开始聊天」，也不会多建一个空会话 | ✅ |
 | [MOMO-US-001 AC#11](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 写明「暂时连不上 Momo，正在重试…」，自己一直再问，隔得越来越久，网络一回来马上问。恢复后直接进到对话，中间不出现登录框，没发出去的字还在。没登录的人恢复后看到注册入口。谁能看到聊天的说明也马上补全。登录真的失效时马上显示登录框，正在聊的写明已过期，字也还在 | ✅ |
 | [MOMO-US-001 AC#12](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 没有明确答复时说不确定建好没有，没看到再试。其实建好了的自己出现在列表里，不用再建一个。次数过多时说原因，临时口令没换的去设新口令。只有登录失效才回到登录页，没发出去的字还在 | ✅ |
+| [MOMO-US-001 AC#13](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 每个会话写着开始的日期和时间，不是今年的带年份，跟着页面语言，和手机 App 一样。删除前的确认写明是哪天几点开始的那一段。同一分钟开始的两段写得一样，分不出来。删掉以后，别的会话叫法不变。320 像素宽时也放得下 | ✅ |
 | [MOMO-US-002 AC#1](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 提交后返回地区适用或通用支持文案，暂停问候，跳过普通生成、记忆读写、情绪推进和语音 | ⚠️（须签字） |
 | [MOMO-US-002 AC#2](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 草稿不进入浏览器、语音、历史、追踪或日志。审核失败只交付已提交的安全提示，提交失败仅返回处理状态 | ⚠️（须签字） |
 | [MOMO-US-002 AC#3](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 跳过记忆检索与提取、普通生成、情绪更新和语音。提交成功仅显示预设提示，失败仅显示处理状态 | ⚠️（须签字） |

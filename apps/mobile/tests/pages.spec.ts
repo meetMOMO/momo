@@ -289,7 +289,7 @@ test('503 · App 里的说明旧了，同意不了时说明要更新 App，不�
 test.each([
   ['zh', '2025/12/30 21:40', /^删掉 12\/30 21:40 开始的会话/],
   ['en', '12/30/2025, 09:40 PM', /^Delete the conversation started on 12\/30, 09:40\sPM and/]
-])('001.11 · 手机上删除会话前，写明是哪天几点开始的那一段，不是今年的带年份（%s）', async (language, old, question) => {
+])('001.13 · 手机上删除会话前，写明是哪天几点开始的那一段，不是今年的带年份（%s）', async (language, old, question) => {
   vi.setSystemTime(new Date(2026, 11, 31, 12));
   const [mine, other] = [2026, 2025].map(year => ({
     id: String(year),
