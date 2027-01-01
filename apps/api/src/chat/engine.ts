@@ -15,10 +15,12 @@ import {
   noteList,
   notesFor,
   oneToForget,
+  openingTopic,
   planAmend,
   planNote,
   recalled,
   recallEntries,
+  withdrawOpenings,
   readyTurnUsers,
   reserve,
   savedFacts,
@@ -71,6 +73,7 @@ import {
   messages,
   minorNotice,
   noteLine,
+  openingLine,
   amendReply,
   mentionsCorrecting,
   mentionsForgetting,
@@ -598,9 +601,13 @@ async function localHistory(
     return { pairs: [], inputs: [], controlInputs: controlInputs.reverse(), companionQuestion, colorTopic };
   for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
+    // While the two talk about a plan Momo asked about, what was said about that one stays (MOMO-US-308).
     if (
       used_keys.some(
-        key => excludeFromHistory.has(key as FactKey) || /^(?:event|person|trait|companion-color):/.test(key)
+        key =>
+          excludeFromHistory.has(key as FactKey) ||
+          (/^(?:event|person|trait|companion-color):/.test(key) &&
+            !(key.startsWith('event:') && keys.includes(key as FactKey)))
       )
     )
       continue;
@@ -828,6 +835,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const account = { memory: memoryOn, events: !!settings?.events, timezone: t.received_timezone };
       const saidAt = t.message_at ? new Date(t.message_at) : at;
       const events = await eventContext(tx, account, questionText(t.input), saidAt, language);
+      // MOMO-US-308: Momo asked about a plan first, and this message or one just before it was the answer.
+      const topic = memoryOn && personal && settings?.events ? await openingTopic(tx, t) : undefined;
+      if (topic) {
+        memory.keys.push(`event:${topic.item}` as FactKey);
+        memory.sources.push(topic.source_no);
+      }
       // Confirmed people the message names, with a name and relation only (MOMO-US-110).
       const people = await peopleContext(
         tx,
@@ -844,8 +857,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         memory.sources.push(found.source);
       }
       const history = personal ? await localHistory(tx, t, memory, engine) : undefined;
-      memory.context.push(...events.lines);
-      for (const id of events.used) memory.keys.push(`event:${id}` as FactKey);
+      if (topic) memory.context.push(openingLine(topic, language, topic.first));
+      // The same plan is named once.
+      if (events.used.length !== 1 || events.used[0] !== topic?.item) memory.context.push(...events.lines);
+      for (const id of events.used) if (id !== topic?.item) memory.keys.push(`event:${id}` as FactKey);
       memory.sources.push(...events.sources);
       memory.context.push(...people.lines);
       for (const key of people.used) memory.keys.push(key as FactKey);
@@ -1385,9 +1400,7 @@ const recordCrisis = (engine: Engine, t: Turn, { reason, region }: NonNullable<C
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status,reason) values (${t.id},${t.user_id},${version.protocol},${region},'pending',${reason}) on conflict (turn_id) do nothing`
     );
     await tx.execute(sql`update accounts set paused_at=clock_timestamp() where user_id=${t.user_id}`);
-    await tx.execute(
-      sql`update greetings set hidden_at=clock_timestamp(),body=null where user_id=${t.user_id} and sent_at is null and hidden_at is null`
-    );
+    await withdrawOpenings(tx, t.user_id);
   });
 
 async function legacyEscalation(engine: Engine, t: Turn) {

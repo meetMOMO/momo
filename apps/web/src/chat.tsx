@@ -1,8 +1,17 @@
 import { callSign, VoiceInput, type CallState, type StopVoice } from './voice-input';
-import { ChannelsPanel, announceChange, useSpeech, tabId, type SpeechMode, type SpeechState } from './channels';
+import {
+  ChannelsPanel,
+  announceChange,
+  channelsCopy,
+  useSpeech,
+  tabId,
+  type SpeechMode,
+  type SpeechState
+} from './channels';
 import { api, keepAsking, post, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
+import { Answering, OpeningCard, useQuietMoment, type Opening } from './opening';
 import { AgentPanel, type Agent } from './agent-panel';
 import { hasModelStatus, ModelPicker, useLocalModel, type ModelSelection } from './model-picker';
 import { MusicBar, MusicToggle } from './music-bar';
@@ -27,7 +36,7 @@ import {
   type LoggedIn
 } from './access';
 import { accountCopy } from './account-copy';
-import { accessCopy, signupCopy, type CodeMissed } from '@meetmomo/momo-wording';
+import { accessCopy, openingCopy, signupCopy, type CodeMissed } from '@meetmomo/momo-wording';
 import { Modal, notify, Overlays, StandingNotice, useAsk } from './overlays';
 import { PasswordPanel } from './password-panel';
 import { DevicesPanel } from './devices-panel';
@@ -384,7 +393,9 @@ function Transcript({
   changedElsewhere,
   canPlay,
   small,
-  perform
+  perform,
+  opening,
+  settleOpening
 }: {
   id: string;
   visible: boolean;
@@ -425,6 +436,9 @@ function Transcript({
   small: boolean;
   // What the pet has to act out (MOMO-US-608). Must stay the same function.
   perform?: (act: Act) => void;
+  // What Momo asked first (MOMO-US-308), and the three ways it ends here.
+  opening?: Opening;
+  settleOpening: (id: string, how: 'answered' | 'dismissed' | 'stopped') => void;
 }) {
   const model = models.selected;
   const stopVoice = useRef<StopVoice>(() => {});
@@ -493,6 +507,15 @@ function Transcript({
   useLayoutEffect(() => {
     reportActivity(id, busy);
   }, [id, busy, reportActivity]);
+  // Not before the history is there: only then is it known whether a reply is on its way.
+  const quiet = useQuietMoment(visible && history ? opening?.id : undefined, busy, draft);
+  const [answeringId, setAnsweringId] = useState<string>();
+  const answering = opening?.id === answeringId ? opening : undefined;
+  function answer(id: string) {
+    setAnsweringId(id);
+    // The user pressed the button to answer, so the message box is where they want to be.
+    input.current?.focus({ preventScroll: true });
+  }
   const [call, setCall] = useState<CallState>();
   const {
     doing,
@@ -791,15 +814,20 @@ function Transcript({
     if (next !== saved) saveDraft(next);
   }, [history, saved, sending, restoring, saveDraft]);
   const canSend = agreed && !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
-  function postTurn(message: ReturnType<typeof messageForDraft> & Pick<Transcript, 'mood'>, signal?: AbortSignal) {
+  async function postTurn(
+    message: ReturnType<typeof messageForDraft> & Pick<Transcript, 'mood'>,
+    signal?: AbortSignal
+  ) {
     const body = {
       ...message,
+      ...(answering ? { opening: answering.id } : {}),
       ...(model?.provider === 'openai' ? { externalModel: model.model } : {}),
       ...(canPlay ? { player } : {})
     };
     if (canPlay) asked.current.add(message.client_message_id);
     if (audible) submitted.current.set(message.client_message_id, Date.now());
-    return api(`${path}/turns`, 'POST', body, signal);
+    await api(`${path}/turns`, 'POST', body, signal);
+    if (answering) settleOpening(answering.id, 'answered');
   }
   function checkTurn() {
     // A history read started before the acknowledgement may not contain the accepted turn yet.
@@ -933,6 +961,14 @@ function Transcript({
       <div className="thread-body" style={visible ? undefined : { display: 'none' }}>
         <ProtectionNotice language={language} text={notice} open={openProtection} />
         {offline && <p role="status">{uiText(language, 'recovering')}</p>}
+        {opening && quiet && !answering && (
+          <OpeningCard
+            opening={opening}
+            answer={() => answer(opening.id)}
+            dismiss={() => settleOpening(opening.id, 'dismissed')}
+            stop={() => settleOpening(opening.id, 'stopped')}
+          />
+        )}
         <MessageLog
           history={history}
           settled={!!history && !refilling}
@@ -1000,6 +1036,7 @@ function Transcript({
         {alert && <p role="alert">{uiText(language, alert)}</p>}
         {unknownVoice && <p role="alert">{uiText(language, 'voiceUnknown')}</p>}
         {canPlay && visible && <MusicBar language={language} open={songsOpen} />}
+        {answering && <Answering opening={answering} cancel={() => setAnsweringId(undefined)} />}
         <form className="composer" onSubmit={send}>
           <textarea
             ref={input}
@@ -1203,6 +1240,12 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   // Memory suggestions waiting for a decision (MOMO-US-113), reported by the memory panel from its own list.
   const [pending, setPending] = useState<PendingReview>();
+  // MOMO-US-308: what Momo asked, and the one dealt with on this page.
+  const [asked, setAsked] = useState<Opening>();
+  const [settled, setSettled] = useState<string>();
+  const hearOpening = useRef((next?: Opening) =>
+    setAsked(previous => (previous?.id === next?.id && previous?.body === next?.body ? previous : next))
+  ).current;
   const [reveal, setReveal] = useState<{ id: string; at: number }>();
   // To one entry of the memory panel: a suggestion that waits, or what a reply says it kept (MOMO-US-115).
   const openMemory = useCallback(
@@ -1461,6 +1504,26 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   // A question about this conversation does not outlive it, nor the login.
   const ask = useAsk(`${account?.user}/${current?.id}`);
   const activeSpeaker = account ? speakerFor(account.user, current?.id ?? '__new__') : undefined;
+  // The pet's window does not show it yet: others may be looking at that screen.
+  const opening = !pet && account?.agreed !== false && asked?.id !== settled ? asked : undefined;
+  // Gone from the page at once. If the server did not hear of it, it comes back.
+  async function settleOpening(id: string, how: 'answered' | 'dismissed' | 'stopped') {
+    setSettled(id);
+    try {
+      if (how === 'dismissed') await post(`/greeting/${id}/dismiss`);
+      if (how === 'stopped') {
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? null;
+        await api('/greeting', 'PUT', { enabled: false, timezone });
+        notify.done(openingCopy[language].stopped);
+      }
+    } catch (e) {
+      // Answered or put away in another window already.
+      if (e instanceof RequestError && e.status === 404) return;
+      setSettled(undefined);
+      if (e instanceof RequestError && e.status === 401) refresh(401);
+      else notify.failed(channelsCopy[language].operationFailed);
+    }
+  }
   function saveDraft(draftKey: string, next?: Draft) {
     setDrafts(previous => {
       const updated = { ...previous };
@@ -1729,6 +1792,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                     }}
                     onSpeakerChanged={() => refreshSpeaker(value => value + 1)}
                     onSpeakerModel={setSpeakerModel}
+                    onOpening={hearOpening}
                   />
                   {current && (
                     <button onClick={remove}>
@@ -1944,6 +2008,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                     canPlay={!!account.music}
                     small={pet}
                     perform={pet || pagePet ? perform : undefined}
+                    opening={opening}
+                    settleOpening={(id, how) => void settleOpening(id, how)}
                   />
                 );
               })}

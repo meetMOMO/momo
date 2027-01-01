@@ -227,6 +227,7 @@ export const ReplyMessage = memo(function ReplyMessage({
   const label = uiText(language, 'copyReply');
   return (
     <article data-reply-id={item.reply_id} data-reply-kind={item.kind}>
+      {item.asked && <p className="asked">{item.asked}</p>}
       {recordingUrl ? (
         <div className="mine voice-message">
           <VoicePlayback src={recordingUrl} transcript={item.input} language={language} />
@@ -443,6 +444,7 @@ export function PendingMessage({
 
   return (
     <article>
+      {item.asked && <p className="asked">{item.asked}</p>}
       <p className="mine">{item.input}</p>
       <div className="turn-progress">
         <span role="status">

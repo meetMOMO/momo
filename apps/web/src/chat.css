@@ -305,6 +305,10 @@
   margin: 0 auto 16px;
   font-size: 13px;
 }
+/* MOMO-US-308: what Momo had asked, before the answer to it. */
+.messages article .asked {
+  margin: 0 0 12px;
+}
 /* MOMO-US-114: one quiet line under the message. Not a bubble, no timer, no focus, never repeated in the conversation. */
 .messages .unsaved-notice {
   margin: -6px 0 10px auto;
@@ -2095,6 +2099,60 @@ div.agent-preference {
   background: var(--surface);
 }
 /* MOMO-US-113: one quiet line above the conversation. It takes no focus, has no timer and never covers the composer. */
+.opening-card {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  color: var(--ink);
+}
+.thread-body .opening-card p {
+  flex: 1 1 200px;
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.opening-card div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.opening-card button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.opening-card .primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+}
+.answering {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 16px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.answering span {
+  overflow-wrap: anywhere;
+}
+.answering button {
+  flex: none;
+}
+.channel-panel p {
+  margin: 0;
+  color: var(--muted);
+}
 .pending-notice {
   display: flex;
   flex: none;

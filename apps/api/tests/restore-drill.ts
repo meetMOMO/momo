@@ -13,7 +13,7 @@ import {
 } from '@meetmomo/momo-database';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine, executeTurn } from '../dist/chat/engine.js';
-import { greet } from '../dist/chat/greetings.js';
+import { speakFirst } from '../dist/chat/openings.js';
 import { claim } from '../dist/chat/store.js';
 import { syntheticProvider } from '@meetmomo/momo-llm';
 import { asTest } from './fixture.ts';
@@ -207,7 +207,11 @@ if (action === 'close') {
           await rows(
             sql`select state,lease_until is null as released from outbox where user_id=${user} and operation='reflect'`
           ),
-          [{ state: user === 'control' ? 'queued' : 'cancelled', released: true }]
+          // The control answered a question too, which is one more message to look at.
+          Array(user === 'control' && process.env.DRILL_CHANNEL === 'greeting' ? 2 : 1).fill({
+            state: user === 'control' ? 'queued' : 'cancelled',
+            released: true
+          })
         );
       }
       if (user !== 'control') {
@@ -318,8 +322,8 @@ if (action === 'close') {
           : (await query(sql`select id from conversations`))[0].id;
       const path = `/conversations/${id}`;
       const memory = async (enabled?) => assert.equal((await request('/memory', 'PUT', { enabled })).status, 204);
-      async function send(input?, clientId = randomUUID()) {
-        const res = await request(`${path}/turns`, 'POST', { input, client_message_id: clientId });
+      async function send(input?, clientId = randomUUID(), extra = {}) {
+        const res = await request(`${path}/turns`, 'POST', { input, client_message_id: clientId, ...extra });
         assert.equal(res.status, 202);
         await executeTurn(engine, await claim(db, user, 15000));
       }
@@ -416,10 +420,33 @@ if (action === 'close') {
           const at = new Date(Date.now() + 3 * 86400000);
           at.setUTCHours(3, 0, 0, 0);
           engine.clock = () => at;
-          if (user === 'control') assert.equal(await greet(engine, user), true);
-          else
+          // MOMO-US-308: a confirmed plan that is over the day before. The synthetic chat proposes none by itself.
+          assert.equal((await request('/memory/features', 'PUT', { events: true })).status, 204);
+          const plan = JSON.stringify({ title: '看房', date: new Date(+at - 86400000).toISOString().slice(0, 10) });
+          await query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,decided_at,consent_version,data_version)
+            select t.user_id,t.id,t.source_no,'event','event',${plan}::jsonb,'confirmed',now(),t.memory_version,t.data_version
+            from turns t order by t.source_no desc limit 1`);
+          // Answered in the backup, still open in it, and about to appear.
+          if (['control', 'city', 'mistaken'].includes(user)) {
+            assert.equal(await speakFirst(engine, user), true);
+            const [asked] = (await (await request('/channels')).json()).inbox;
+            assert.match(asked.body, /「看房」/);
+            if (user !== 'mistaken') {
+              // Only a model that is told about the plan bases its reply on it. The synthetic one never is.
+              engine.provider.localModel = 'drill';
+              await send('还行吧', randomUUID(), { opening: asked.id });
+              engine.provider.localModel = undefined;
+              assert.deepEqual(
+                await query(
+                  sql`select m.kind from memory_items m join turns t on 'event:'||m.id=any(t.used_keys) where t.greeting_id is not null`
+                ),
+                [{ kind: 'event' }]
+              );
+              assert.match((await (await request(`${path}/turns`)).json()).replies.at(-1).asked, /「看房」/);
+            }
+          } else
             await assert.rejects(
-              greet(engine, user, async () => {
+              speakFirst(engine, user, async () => {
                 throw new Error('before delivery');
               }),
               /before delivery/
@@ -522,8 +549,15 @@ if (action === 'close') {
         const state = await (await request('/channels')).json();
         if (channel !== 'text') assert.equal(state[channel], user !== 'disabled');
         if (channel === 'greeting') {
-          assert.equal(state.inbox.length, user === 'control' ? 1 : 0);
-          assert.deepEqual(await query(sql`select id from greetings where sent_at is null and hidden_at is null`), []);
+          // Since the backup it may have been answered or put away, so none of them is asked again.
+          assert.deepEqual(state.inbox, []);
+          assert.deepEqual(await query(sql`select id from greetings where hidden_at is null`), []);
+          // The one that was answered stays in the conversation, until its plan is forgotten.
+          if (user === 'control') assert.match(await (await request(`${path}/turns`)).text(), /「看房」/);
+          if (user === 'city') {
+            assert.doesNotMatch(await (await request(`${path}/turns`)).text(), /看房/);
+            assert.doesNotMatch(await download(), /看房/);
+          }
         }
         if (channel === 'speech') {
           const [prior] = await query(sql`select id from audio_requests`);

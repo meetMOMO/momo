@@ -72,6 +72,8 @@ const schema = z.object({
   MOMO_NOTICES: text,
   // What Momo can do besides talking (MOMO-US-701). Off on a server until somebody turns it on.
   MOMO_SKILLS: z.preprocess(blank, z.enum(['off', 'on'], '只能填 off 或 on').optional()),
+  // Whether Momo may ask how a confirmed plan went (MOMO-US-308). Each user still has to turn it on for themselves.
+  MOMO_SPEAK_FIRST: z.preprocess(blank, z.enum(['off', 'on'], '只能填 off 或 on').default('off')),
   MOMO_LOCAL_PROJECT: text,
   MOMO_GREETING: channel,
   MOMO_SPEECH: channel,
@@ -409,6 +411,7 @@ function readServer(e: Env, problems: string[]) {
     transcription: readTranscription(e, problems),
     devices: readDevices(e, true, problems),
     skills: e.MOMO_SKILLS === 'on',
+    speakFirst: e.MOMO_SPEAK_FIRST === 'on',
     // Recordings of the fixed notices, for devices and phones (MOMO-US-623).
     notices: e.MOMO_NOTICES,
     // Read again for every case. Without a plan the console still sends one notice by itself.
@@ -501,6 +504,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
           externalSpeech: externalSpeech!,
           devices,
           skills: e.MOMO_SKILLS !== 'off',
+          speakFirst: e.MOMO_SPEAK_FIRST === 'on',
           notices: e.MOMO_NOTICES,
           preferOpenai: e.MOMO_CHAT_PROVIDER === 'openai',
           ollama: { origin: e.MOMO_OLLAMA_ORIGIN.replace(/\/+$/, ''), model: e.MOMO_OLLAMA_MODEL },

@@ -101,6 +101,7 @@ export * from './minor.js';
 export * from './feedback.js';
 export * from './memory.js';
 export * from './notes.js';
+export * from './openings.js';
 export * from './amend.js';
 export * from './apple.js';
 export * from './recall.js';

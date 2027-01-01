@@ -5,6 +5,8 @@ services:
       MOMO_LOCAL_INPUT: ${MOMO_LOCAL_INPUT:-mlx}
       MOMO_LOCAL_SPEAKER_MODEL: ${MOMO_LOCAL_SPEAKER_MODEL:-off}
       MOMO_LOCAL_SPEECH: ${MOMO_LOCAL_SPEECH:-off}
+      # Momo may ask how a confirmed plan went (MOMO-US-308). Each account still has to turn it on.
+      MOMO_SPEAK_FIRST: ${MOMO_SPEAK_FIRST:-}
       MOMO_CHAT_PROVIDER: ${MOMO_CHAT_PROVIDER:-ollama}
       # Local chat model. Empty means http://host.docker.internal:11434 and qwen3:8b.
       MOMO_OLLAMA_ORIGIN: ${MOMO_OLLAMA_ORIGIN:-}

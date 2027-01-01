@@ -22,6 +22,7 @@ const { channelsCopy } = await import('../src/channels.tsx');
 const { memoryCopy, deletionSummary } = await import('../src/memory-panel.tsx');
 const { peopleCopy } = await import('../src/people-panel.tsx');
 const { pendingCopy } = await import('../src/pending-notice.tsx');
+const { openingCopy } = await import('@meetmomo/momo-wording');
 const { notFoundCopy } = await import('../src/not-found.tsx');
 const { petCopy } = await import('../src/pet/copy.ts');
 const { parseModels, modelLabel } = await import('../src/model-picker.tsx');
@@ -48,6 +49,7 @@ const tables: Record<string, { wording: Wording<any>; unused?: RegExp }> = {
   channels: { wording: unchanged(channelsCopy), unused: /^(speaker|identity)/ },
   memory: { wording: unchanged(memoryCopy), unused: /^localVoiceBound$/ },
   people: { wording: unchanged(peopleCopy), unused: /^localVoiceBound$/ },
+  opening: { wording: unchanged(openingCopy) },
   pending: { wording: unchanged(pendingCopy) },
   notFound: { wording: unchanged(notFoundCopy) },
   pet: { wording: unchanged(petCopy) }

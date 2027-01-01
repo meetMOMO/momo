@@ -48,4 +48,4 @@
 
 ## 渠道启用条件
 
-文本版验收时两个 Beta 均关闭。开启[问候](stories/beta/MOMO-US-301-greeting.md)或[语音](stories/beta/MOMO-US-302-speech.md)前，保持另一项关闭，按候选配置分别复测成功与拒绝路径、撤权、[删除传播](../docs/data-lifecycle.md#3-删除验证表)、[费用](stories/release/MOMO-US-202-budget.md)、[新增数据流](stories/release/MOMO-US-205-data-routing.md)及[渠道指标](../README.md#beta-与回退)。关闭时的拒绝访问记录仅覆盖关闭状态。向真实用户提供时，限于已获准的试用范围，并另附该渠道的启用决定和停用演练记录。缺证时该渠道保持关闭。
+文本版验收时两个 Beta 均关闭。开启[主动开口](stories/beta/MOMO-US-308-ask-after-event.md)或[语音](stories/beta/MOMO-US-302-speech.md)前，保持另一项关闭，按候选配置分别复测成功与拒绝路径、撤权、[删除传播](../docs/data-lifecycle.md#3-删除验证表)、[费用](stories/release/MOMO-US-202-budget.md)、[新增数据流](stories/release/MOMO-US-205-data-routing.md)及[渠道指标](../README.md#beta-与回退)。关闭时的拒绝访问记录仅覆盖关闭状态。向真实用户提供时，限于已获准的试用范围，并另附该渠道的启用决定和停用演练记录。缺证时该渠道保持关闭。

@@ -161,6 +161,9 @@ export const messageRequest = z.strictObject({
   externalModel: z.string().min(1).max(128).optional(),
   // The page can play music under this number, which it makes up when it is opened (MOMO-US-702).
   player: uuid.optional(),
+  opening: uuid
+    .optional()
+    .meta({ description: '这条消息回答 Momo 主动问的那一句，填 channels 里 inbox 的编号。那一句已经没有了也照常收下' }),
   input: z
     .string()
     .min(1)

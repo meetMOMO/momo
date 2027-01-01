@@ -493,3 +493,11 @@ test('403 · 服务器默认不做安全检查，填 local 才打开；填错时
     expect.stringContaining('只用于服务器模式')
   ]);
 });
+
+// MOMO-US-308: off unless the operator turns it on, on a server and on a developer's machine alike.
+test('speaking first is off by default', () => {
+  expect(loadConfig(developer).local?.speakFirst).toBe(false);
+  expect(loadConfig({ ...developer, MOMO_SPEAK_FIRST: '' }).local?.speakFirst).toBe(false);
+  expect(loadConfig({ ...developer, MOMO_SPEAK_FIRST: 'on' }).local?.speakFirst).toBe(true);
+  expect(() => loadConfig({ ...developer, MOMO_SPEAK_FIRST: 'true' })).toThrow();
+});

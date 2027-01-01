@@ -1,8 +1,11 @@
 import {
+  answerOpening,
   asUser,
   conversationFeedback,
+  openingsAsked,
   sql,
   stopReplies,
+  withdrawOpenings,
   type AccountRow,
   type Database,
   type Transaction,
@@ -198,7 +201,9 @@ export async function register(
   accepts = (stored: string | null) => stored === externalTarget,
   limits: Limits = { recall: true, remember: 'auto' },
   // Whether somebody answers appeals, so that a stop can be ended again. A developer's machine has nobody.
-  staffed = false
+  staffed = false,
+  // The question of Momo's this message answers (MOMO-US-308). One that is gone by now is no reason to refuse the message.
+  opening?: string
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
@@ -238,8 +243,11 @@ export async function register(
     sql`update accounts set source_no=${source},last_input=${at},paused_at=case when ${kind}='crisis' then clock_timestamp() else paused_at end where user_id=${account.user_id}`
   );
   await tx.execute(
-    sql`update greetings set hidden_at=${at},body=null where user_id=${account.user_id} and sent_at is null and hidden_at is null`
+    sql`update greetings set hidden_at=${at},body=null,result='changed' where user_id=${account.user_id} and sent_at is null and hidden_at is null`
   );
+  const answers = opening !== undefined && (await answerOpening(tx, account, opening, at)) ? opening : null;
+  // Nobody who needs help is asked how the interview went.
+  if (kind === 'crisis') await withdrawOpenings(tx, account.user_id);
   // MOMO-US-015: whoever says “不聊了” does not get the answers that were still being written. Help is never dropped.
   if (kind !== 'crisis' && kind !== 'other' && asksToStop(input))
     await cancelTurns(tx, account.user_id, conversationId);
@@ -247,9 +255,9 @@ export async function register(
   const calendarTime = kind === 'normal' && account.memory && calendar?.zone ? calendar : undefined;
   const playback =
     kind === 'normal' && account.speech && account.speech_version === speechVersion ? speechVersion : null;
-  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings,speech_version,recall,remember)
+  await tx.execute(sql`insert into turns(id,user_id,conversation_id,client_message_id,source_no,input,kind,message_at,received_timezone,data_version,memory_version,external_target,screen,screen_keyword,screen_version,timings,speech_version,recall,remember,greeting_id)
     values (${id},${account.user_id},${conversationId},${clientId},${source},${input},${kind},${calendarTime?.messageAt ?? null},${calendarTime?.zone ?? null},${account.data_version},${account.memory_version},${externalTarget},
-      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb,${playback},${limits.recall},${limits.remember})`);
+      ${typeof screening === 'string' ? null : result},${typeof screening === 'string' ? null : checked.keyword},${typeof screening === 'string' ? null : checked.version},${timings}::jsonb,${playback},${limits.recall},${limits.remember},${answers})`);
   if (kind === 'crisis')
     await tx.execute(
       sql`insert into safety_cases(turn_id,user_id,protocol,region,status) values (${id},${account.user_id},${version.protocol},${account.region},'pending')`
@@ -295,21 +303,39 @@ export async function read(
     memory_version: number;
     used_keys: string[];
     reply_tone: Reply['tone'] | null;
+    greeting_id: string | null;
   }>(sql`
-    select reply_id,client_message_id,input,reply,kind,cursor,memory_version,used_keys,reply_tone from turns where conversation_id=${conversationId}
+    select reply_id,client_message_id,input,reply,kind,cursor,memory_version,used_keys,reply_tone,greeting_id from turns where conversation_id=${conversationId}
     and state='committed' and removed_at is null and cursor>${after}
     ${before === undefined ? sql`order by cursor` : sql`and cursor<${before} order by cursor desc`} limit ${size + 1}`);
   // One more than asked for says that there are others.
   const more = rows.length > size;
   if (more) rows.pop();
   if (before !== undefined) rows.reverse();
+  const pending = (
+    await tx.execute<{ client_message_id: string; state: string; input: string; greeting_id: string | null }>(
+      sql`select client_message_id,state,input,greeting_id from turns
+        where conversation_id=${conversationId} and state in ('queued','processing','paused') and removed_at is null order by source_no`
+    )
+  ).rows;
+  // MOMO-US-308: what Momo had asked stands before the answer, for as long as the plan is there to ask about.
+  const openings = await openingsAsked(
+    tx,
+    account.memory,
+    [...rows, ...pending].map(({ greeting_id }) => greeting_id)
+  );
+  const asked = (id: string | null) => {
+    const question = id && openings.get(id);
+    return question ? { asked: question } : {};
+  };
   // MOMO-US-114: a message with a kind of information that is never kept, sent while long-term memory is on, carries
   // `unsaved` so the page can say so once. Worked out from the message on every read. Nothing about it is stored.
   const replies = {
-    rows: rows.map(({ memory_version, used_keys, reply_tone, ...row }) => {
+    rows: rows.map(({ memory_version, used_keys, reply_tone, greeting_id, ...row }) => {
       const noted = used_keys.flatMap(key => (key.startsWith('noted:') ? [key.slice('noted:'.length)] : []));
       return {
         ...row,
+        ...asked(greeting_id),
         // MOMO-US-608: the face that goes with it.
         ...(reply_tone ? { tone: reply_tone } : {}),
         ...(account.memory &&
@@ -325,12 +351,6 @@ export async function read(
       };
     })
   };
-  const pending = await tx.execute<{
-    client_message_id: string;
-    state: string;
-    input: string;
-  }>(sql`select client_message_id,state,input from turns
-    where conversation_id=${conversationId} and state in ('queued','processing','paused') and removed_at is null order by source_no`);
   // Each reply carries the caller's own feedback on it, so a reload shows what they already said (MOMO-US-012).
   const [first, last] = [replies.rows[0], replies.rows.at(-1)];
   const feedback =
@@ -343,7 +363,7 @@ export async function read(
     replies: replies.rows.map(row =>
       feedback.has(row.reply_id) ? { ...row, feedback: feedback.get(row.reply_id) } : row
     ),
-    pending: pending.rows
+    pending: pending.map(({ greeting_id, ...row }) => ({ ...row, ...asked(greeting_id) }))
   };
 }
 

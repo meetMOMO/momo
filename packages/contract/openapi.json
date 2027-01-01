@@ -2992,6 +2992,10 @@
                             "description": "用户在这条消息里说了不聊或道别。正在连续收音的页面收到后停止收音",
                             "type": "boolean",
                             "const": true
+                          },
+                          "asked": {
+                            "description": "这条消息回答的是 Momo 主动问的哪一句，显示在用户的话前面。忘记那件安排后就没有了",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -3016,6 +3020,10 @@
                             "type": "string"
                           },
                           "input": {
+                            "type": "string"
+                          },
+                          "asked": {
+                            "description": "这条消息回答的是 Momo 主动问的哪一句，显示在用户的话前面。忘记那件安排后就没有了",
                             "type": "string"
                           }
                         },
@@ -3145,6 +3153,11 @@
                       "disgusted",
                       "surprised"
                     ]
+                  },
+                  "opening": {
+                    "description": "这条消息回答 Momo 主动问的那一句，填 channels 里 inbox 的编号。那一句已经没有了也照常收下",
+                    "type": "string",
+                    "format": "uuid"
                   },
                   "input": {
                     "type": "string",
@@ -4117,7 +4130,7 @@
     "/channels": {
       "get": {
         "operationId": "channels",
-        "summary": "朗读、录音和主动问候能不能用、开着没有、内容发给谁",
+        "summary": "朗读、录音和主动开口能不能用、开着没有、内容发给谁，还有 Momo 在等回答的那一句",
         "parameters": [
           {
             "name": "X-Momo-App",
@@ -4203,13 +4216,15 @@
                       ]
                     },
                     "greeting": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "Momo 可以先问用户确认过的安排"
                     },
                     "speech": {
                       "type": "boolean"
                     },
                     "paused": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "因为求助暂停了主动开口，只有用户自己能恢复"
                     },
                     "timezone": {
                       "type": [
@@ -4224,7 +4239,8 @@
                         "properties": {
                           "id": {
                             "type": "string",
-                            "format": "uuid"
+                            "format": "uuid",
+                            "description": "用户点「回复」后，把它放进第一条消息的 opening"
                           },
                           "body": {
                             "type": "string"
@@ -4257,7 +4273,18 @@
                           "sent_at",
                           "read_at"
                         ]
-                      }
+                      },
+                      "description": "等用户回答的问句，最多一条。没有就是空的"
+                    },
+                    "quieted": {
+                      "description": "连续两句没有回应，主动开口自动关掉了。用户重新打开或关掉后消失",
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "plans": {
+                      "description": "长期记忆和「安排」都开着。没有这一项，打开主动开口也没有可问的",
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -5170,7 +5197,7 @@
     "/greeting": {
       "put": {
         "operationId": "switch_greeting",
-        "summary": "打开或关掉主动问候",
+        "summary": "打开或关掉主动开口，只问用户确认过的安排",
         "parameters": [
           {
             "name": "X-Momo-App",
@@ -5296,7 +5323,7 @@
     "/greeting/resume": {
       "post": {
         "operationId": "resume_greeting",
-        "summary": "暂停以后恢复主动问候",
+        "summary": "暂停以后恢复主动开口",
         "parameters": [
           {
             "name": "X-Momo-App",
@@ -5371,7 +5398,91 @@
     "/greeting/{id}/read": {
       "post": {
         "operationId": "read_greeting",
-        "summary": "标记问候已读",
+        "summary": "标记问句已读。不算回答，也不会收起",
+        "parameters": [
+          {
+            "name": "X-Momo-App",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:ios|android)/\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$",
+              "examples": [
+                "android/1.0.0"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "完成，没有内容"
+          },
+          "400": {
+            "description": "`invalid_request`：请求的内容不对，改了再发",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`：访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`：没有这一项，可能已经删除，或者这台服务器没有这个功能",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "`app_outdated`：这个版本的 App 不再支持。显示去更新的页面，不要重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`busy`：服务器忙或者正在维护，过几秒用同样的内容再发一次（可以重试）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/greeting/{id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_greeting",
+        "summary": "别再问这件。编号是 channels 里 inbox 的",
         "parameters": [
           {
             "name": "X-Momo-App",

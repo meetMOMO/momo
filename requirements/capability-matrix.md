@@ -310,6 +310,15 @@
 | [MOMO-US-302 AC#3](stories/beta/MOMO-US-302-speech.md#验收标准) | 旧证据不足时保持关闭，补验记录绑定本渠道及配置，另一 Beta 关闭时仍可独立验收 | ⚠️（须签字） |
 | [MOMO-US-302 AC#4](stories/beta/MOMO-US-302-speech.md#验收标准) | 停止播放和后续传输，迟到结果丢弃，旧访问被拒绝且不再触发合成 | ⚠️（须签字） |
 | [MOMO-US-302 AC#5](stories/beta/MOMO-US-302-speech.md#验收标准) | 提交至可播放 P95 ≤ 3 秒，发送至可播放 P95 ≤ 8 秒，至少 27 条获两人认可，文本先行显示 | ⚠️ |
+| [MOMO-US-308 AC#1](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 只在 09:00 到 20:00 之间出现，只有一句，只提最近确认的那件。时区未知不出现 | ⚠️（须签字） |
+| [MOMO-US-308 AC#2](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 到期时关着的都不出现，重新打开也不补问。已经出现的，关掉任何一个就消失 | ⚠️（须签字） |
+| [MOMO-US-308 AC#3](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 全部作废，不算进 7 天两句的额度 | ⚠️（须签字） |
+| [MOMO-US-308 AC#4](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 不问 | ✅ |
+| [MOMO-US-308 AC#5](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 说话之前一句都没有。7 天内不超过两句。连续两句没点「回复」，开关关掉，设置里写明原因，重新打开要用户自己来 | ⚠️（须签字） |
+| [MOMO-US-308 AC#6](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 问句不再出现。忘记时，用到它的回答也一起清。改期和结束不影响已经回复过的。数据库、日志和变化通知里没有问句 | ⚠️（须签字） |
+| [MOMO-US-308 AC#7](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 最多一句。关掉以后看不到没回复的。别人的编号不起作用，也看不到内容 | ⚠️（须签字） |
+| [MOMO-US-308 AC#8](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | Momo 知道说的是面试，也记得用户怎么答的，不编细节。会话里留着问句，刷新后还在。没点「回复」的新话题不提面试 | ⚠️ |
+| [MOMO-US-308 AC#9](stories/beta/MOMO-US-308-ask-after-event.md#验收标准) | 不抢焦点，不动草稿，空下来才出现。两个按钮各停一件和全部，3 天没理自动收起 | ✅ |
 
 ## MOMO-EPIC-005
 

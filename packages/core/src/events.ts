@@ -107,6 +107,7 @@ export function localDate(at: Date, zone: string) {
   );
 }
 const shift = (date: string, days: number) => new Date(Date.parse(date) + days * day).toISOString().slice(0, 10);
+export { shift as shiftDate };
 export const valid = (date: string) =>
   Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
 export function resolveDate(expression: string, at: Date, zone: string): string | undefined {

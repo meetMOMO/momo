@@ -11,6 +11,7 @@ export const switches = {
     MOMO_SPEECH: 'off',
     MOMO_LOCAL_INPUT: 'off',
     MOMO_LOCAL_SPEECH: 'off',
+    MOMO_SPEAK_FIRST: '',
     MOMO_INTENT_MODEL: '',
     MOMO_RECALL_MODEL: '',
     MOMO_UNDERSTAND_TRIAL: '',

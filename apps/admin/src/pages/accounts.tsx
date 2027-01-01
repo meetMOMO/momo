@@ -10,7 +10,7 @@ type Step = 'suspend' | 'unsuspend' | 'disable' | 'enable' | 'logout' | 'passwor
 const steps: Record<Step, { title: string; says: string; confirm: string; said?: string }> = {
   suspend: {
     title: '停用 ',
-    says: '马上停止回复和主动问候。对方照常能登录、看以前的聊天、导出、删除和申诉，说到危机时照样给求助信息。',
+    says: '马上停止回复，也不再主动开口。对方照常能登录、看以前的聊天、导出、删除和申诉，说到危机时照样给求助信息。',
     confirm: '停用',
     said: '已停用，不再回复。'
   },

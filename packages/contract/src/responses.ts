@@ -167,6 +167,10 @@ export const replyFeedback = z.object({
   note: z.string().nullable(),
   improve: z.boolean()
 });
+const asked = z
+  .string()
+  .optional()
+  .meta({ description: '这条消息回答的是 Momo 主动问的哪一句，显示在用户的话前面。忘记那件安排后就没有了' });
 export const reply = z.object({
   reply_id: id,
   client_message_id: id,
@@ -190,9 +194,11 @@ export const reply = z.object({
   // MOMO-US-115: what this reply says it kept, so the page can lead to it. Gone once that is forgotten.
   noted: z.array(id).optional().meta({ description: '这条回复按用户的要求记下的事，编号对应 /memory 里的 notes' }),
   // MOMO-US-015: worked out from the message on every read, never stored.
-  leaving: yes.optional().meta({ description: '用户在这条消息里说了不聊或道别。正在连续收音的页面收到后停止收音' })
+  leaving: yes.optional().meta({ description: '用户在这条消息里说了不聊或道别。正在连续收音的页面收到后停止收音' }),
+  // MOMO-US-308: put together from the plan on every read, so it goes with the plan.
+  asked
 });
-export const pendingTurn = z.object({ client_message_id: id, state: z.string(), input: z.string() });
+export const pendingTurn = z.object({ client_message_id: id, state: z.string(), input: z.string(), asked });
 export const history = z.object({
   revision: count.meta({ description: '会话的版本。和事件里的对比，知道有没有落下' }),
   cursor: count.meta({ description: '下次从这里往后取' }),
@@ -204,7 +210,13 @@ export const history = z.object({
 });
 
 // ── Reading aloud, greetings, voices ──────────────────────────────────────────────────────────────────────
-export const inboxItem = z.object({ id, body: z.string(), sent_at: time, read_at: time.nullable() });
+// What Momo asked first (MOMO-US-308).
+export const inboxItem = z.object({
+  id: id.meta({ description: '用户点「回复」后，把它放进第一条消息的 opening' }),
+  body: z.string(),
+  sent_at: time,
+  read_at: time.nullable()
+});
 export const channels = z.object({
   user: z.string(),
   available: z.object({
@@ -226,11 +238,13 @@ export const channels = z.object({
     inputReceiver: z.enum(externalServices).optional().meta({ description: '录音发给哪个外部服务转文字' }),
     speaker: z.enum(['campplus', 'eres2netv2']).optional()
   }),
-  greeting: z.boolean(),
+  greeting: z.boolean().meta({ description: 'Momo 可以先问用户确认过的安排' }),
   speech: z.boolean(),
-  paused: z.boolean(),
+  paused: z.boolean().meta({ description: '因为求助暂停了主动开口，只有用户自己能恢复' }),
   timezone: z.string().nullable(),
-  inbox: z.array(inboxItem)
+  inbox: z.array(inboxItem).meta({ description: '等用户回答的问句，最多一条。没有就是空的' }),
+  quieted: yes.optional().meta({ description: '连续两句没有回应，主动开口自动关掉了。用户重新打开或关掉后消失' }),
+  plans: yes.optional().meta({ description: '长期记忆和「安排」都开着。没有这一项，打开主动开口也没有可问的' })
 });
 export const speechTicket = z.object({
   id: id.meta({ description: '拿它取声音，一分钟内有效，只能取一次' }),
