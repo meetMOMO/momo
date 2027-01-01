@@ -15,6 +15,7 @@ import {
   signupCopy,
   uiWording,
   watchNotice,
+  day as dayOf,
   when as at,
   type UiKey,
   type UiLanguage
@@ -56,3 +57,4 @@ export const failed = ({ code, retry }: Failure) =>
     }) as Record<string, string>
   )[code] ?? (retry ? own.failures.busy : own.failures.refused);
 export const when = (time: string) => at(language, time);
+export const day = (time: string) => dayOf(language, time);

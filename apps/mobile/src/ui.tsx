@@ -216,10 +216,16 @@ export const Standing = ({ children }: { children: ReactNode }) => (
 );
 // A page without a title bar is `bare` and keeps clear of the status bar itself. Left to the system, the page would stay
 // moved up under it once the keyboard has been open.
+// A page without a title bar ends below the clock of the phone. Otherwise its text scrolls through it.
+export function BelowClock({ children }: { children: ReactNode }) {
+  const colors = useColors();
+  const { top } = useSafeAreaInsets();
+  return <View style={{ flex: 1, paddingTop: top, backgroundColor: colors.page }}>{children}</View>;
+}
 export function Page({ children, bare }: { children: ReactNode; bare?: boolean }) {
   const colors = useColors();
-  const { top, bottom, left, right } = useSafeAreaInsets();
-  return (
+  const { bottom, left, right } = useSafeAreaInsets();
+  const page = (
     <ScrollView
       style={{ backgroundColor: colors.page }}
       contentInsetAdjustmentBehavior={bare ? 'never' : 'automatic'}
@@ -227,13 +233,13 @@ export function Page({ children, bare }: { children: ReactNode; bare?: boolean }
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={[
         styles.page,
-        { paddingBottom: 24 + bottom, paddingLeft: 16 + left, paddingRight: 16 + right },
-        bare && { paddingTop: 16 + top }
+        { paddingBottom: 24 + bottom, paddingLeft: 16 + left, paddingRight: 16 + right }
       ]}
     >
       {children}
     </ScrollView>
   );
+  return bare ? <BelowClock>{page}</BelowClock> : page;
 }
 export const Problem = ({ error, retry }: { error?: Failure; retry?: () => void }) =>
   error ? (

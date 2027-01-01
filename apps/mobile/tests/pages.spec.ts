@@ -7,7 +7,9 @@ import { show } from './page.ts';
 // What single pages do by themselves (MOMO-US-509, 611, 612). The phone and the server are stand-ins.
 const phone = vi.hoisted(() => ({
   spoken: [] as string[],
-  pushed: [] as string[],
+  pushed: [] as unknown[],
+  // What a page was opened with.
+  params: {} as object,
   app: {} as object,
   // Whoever wants to know that the app came to the front or left it.
   front: new Set<(state: string) => void>(),
@@ -60,8 +62,8 @@ vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ t
 vi.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useIsFocused: () => true,
-  useLocalSearchParams: () => ({ id: 'c' }),
-  useRouter: () => ({ back() {}, push: (page: string) => void phone.pushed.push(page), dismissTo() {} })
+  useLocalSearchParams: () => ({ id: 'c', ...phone.params }),
+  useRouter: () => ({ back() {}, push: (page: unknown) => void phone.pushed.push(page), dismissTo() {} })
 }));
 vi.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageCode: phone.language }] }));
@@ -104,6 +106,8 @@ vi.mock('../src/watch.ts', () => ({ useWatch: () => undefined }));
 vi.mock('../src/sound.ts', () => ({ microphone: { state: async () => 'granted' }, phoneSound() {} }));
 vi.mock('../src/apple.ts', () => ({}));
 vi.mock('expo-apple-authentication', () => ({}));
+vi.mock('expo-file-system', () => ({}));
+vi.mock('expo-sharing', () => ({}));
 const { Stack } = await import('expo-router');
 const { Running } = await import('../app/call/[id].tsx');
 const { default: Chat } = await import('../app/chat/[id].tsx');
@@ -114,6 +118,7 @@ const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { default: Settings } = await import('../app/settings/index.tsx');
 const { default: LoginPage } = await import('../app/login.tsx');
 const { default: Momo } = await import('../app/settings/momo.tsx');
+const { default: Memory } = await import('../app/settings/memory.tsx');
 const { default: DevicesPage, Link, Login } = await import('../app/settings/devices.tsx');
 const { default: VoicePage } = await import('../app/settings/voice.tsx');
 const { Choices } = await import('../src/choices.tsx');
@@ -126,6 +131,7 @@ const { appCopy } = await import('../src/copy.ts');
 let page: ReturnType<typeof show>;
 beforeEach(() => {
   Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
+  phone.params = {};
   phone.reload = phone.save = async () => {};
   phone.unsaved = undefined;
   vi.useFakeTimers();
@@ -990,8 +996,8 @@ test.each([
   ['zh', '2025/12/30 21:40', /^删掉 12\/30 21:40 开始的会话、里面的消息，还有从里面记下的事？/],
   [
     'en',
-    '12/30/2025, 09:40 PM',
-    /^Delete the conversation started on 12\/30, 09:40\sPM, its messages and anything remembered from them\?/
+    'Dec 30, 2025, 09:40 PM',
+    /^Delete the conversation started on Dec 30, 09:40\sPM, its messages and anything remembered from them\?/
   ]
 ])('001.13 · 手机上删除会话前，写明是哪天几点开始的那一段，不是今年的带年份（%s）', async (language, old, question) => {
   vi.setSystemTime(new Date(2026, 11, 31, 12));
@@ -1122,7 +1128,7 @@ test.each([
     const button = page.all(Pressable).find(({ props }) => props.children.props?.children === line)!;
     expect(button.props.accessibilityRole).toBe('button');
     button.props.onPress();
-    expect(phone.pushed).toEqual(['/settings/memory']);
+    expect(phone.pushed).toEqual([{ pathname: '/settings/memory', params: { waiting: 'first' } }]);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(mine.looked).toBe(1);
     // Nothing waits any more: known as soon as the app is back in front.
@@ -1135,3 +1141,26 @@ test.each([
     expect(mine.looked).toBe(3);
   }
 );
+
+test('113.6 · 从聊天页点进来，等确认的排在最前面；从设置进来还在开关后面', async () => {
+  const proposal = { title: '体检', date: '2027-01-08' };
+  phone.call = async () => ({
+    enabled: true,
+    facts: [],
+    notes: [],
+    candidates: [{ id: 'a', kind: 'event', state: 'proposed', revision: 0, source_no: 1, proposal }]
+  });
+  const headings = async () => {
+    page = show(Memory);
+    const said = () => page.all(Words).map(({ props }) => [props.children].flat().join(''));
+    await vi.waitFor(() => expect(said()).toContain('待确认的记忆变化 · 1'));
+    return said();
+  };
+  const plain = await headings();
+  expect(plain.indexOf('待确认的记忆变化 · 1')).toBeGreaterThan(plain.findIndex(text => text.includes('帮我记住')));
+  page.close();
+  phone.params = { waiting: 'first' };
+  const first = await headings();
+  expect(first[0]).toBe('待确认的记忆变化 · 1');
+  expect(first.filter(text => text.startsWith('待确认的记忆变化'))).toHaveLength(1);
+});

@@ -11,6 +11,7 @@ import {
   type ComplaintRecord,
   type StopReason
 } from '@meetmomo/momo-contract';
+import { day } from '@meetmomo/momo-wording';
 import { api, limit, localChat, post, RequestError, unanswered } from './chat-api';
 import { Modal } from './overlays';
 import { fill } from './protection-notice';
@@ -20,7 +21,6 @@ import type { UiLanguage } from './i18n';
 
 // User protection (MOMO-US-013): the complaint and exit panel, and the clock behind the rest reminder. The notice and
 // the reminder text are in protection-notice.tsx. None of them blocks the chat, and none reads what was said.
-const date = (iso: string, language: UiLanguage) => new Date(iso).toLocaleDateString(language);
 
 // What somebody wrote but has not sent. `about`: the stop it was written under.
 export type ComplaintDraft = {
@@ -185,7 +185,7 @@ export function ProtectionPanel({
           {receipt && (
             <div className="protection-receipt" role="status">
               <b>{fill(text.received, { id: receipt.id })}</b>
-              <span>{fill(text.due, { days: receipt.days, date: date(receipt.due_at, language) })}</span>
+              <span>{fill(text.due, { days: receipt.days, date: day(language, receipt.due_at) })}</span>
               <span>{text.keep}</span>
             </div>
           )}
@@ -200,12 +200,12 @@ export function ProtectionPanel({
                     <code>{item.id}</code>
                     <span>
                       {item.source === 'notice' ? text.fromNotice : text.kindNames[item.kind]} ·{' '}
-                      {text.categories[item.category]} · {text.states[item.state]} · {date(item.created_at, language)}
+                      {text.categories[item.category]} · {text.states[item.state]} · {day(language, item.created_at)}
                     </span>
                     {item.source === 'form' && item.text === null && <small>{text.cleared}</small>}
                     {item.answer && item.answered_at && (
                       <p className="protection-answer">
-                        {fill(text.answer, { date: date(item.answered_at, language), text: item.answer })}
+                        {fill(text.answer, { date: day(language, item.answered_at), text: item.answer })}
                       </p>
                     )}
                   </li>
