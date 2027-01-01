@@ -1,5 +1,5 @@
 import { protection } from '@meetmomo/momo-contract';
-import type { ReplyLanguage } from './language.js';
+import { simplified, type ReplyLanguage } from './language.js';
 import { helpLine, type SupportLine } from './policy.js';
 
 // Whether a message says that whoever wrote it is under 18 (MOMO-US-013 AC6). Rules only, so nothing is sent anywhere
@@ -14,8 +14,10 @@ const zhWords =
 const zhStart = `${zhMe}((?:${zhWords})*)`;
 const zhAdult = '(?:(?:18|十八)(?:周?岁)?|成年)';
 const zhWait =
-  '(?:快要?|就快|马上|即将|明年|后年|下个?月|下周|(?:还有?|还差|还要|差|再过|过)(?:不到|大概|差不多)?[一两二三四五六七八九十几半\\d]+个?半?多?(?:年|月|天|周|岁|星期)[多半]?)';
+  '(?:快要?|就快|马上|即将|明年|后年|下个?月|下周|(?:还有?|还差|还要|差|再过|过)(?:不到|大概|差不多)?[一两二三四五六七八九十几半\\d]+个?半?多?(?:年|月|天|周|岁|星期)[多半]?|过[完了](?:年|生日|这个月))';
 const zhGrade = '(?:小学(?:[一二三四五六]年级)?|初中|初[一二三]|高中|高[一二]|[五六七八九]年级)';
+// A grade that is only one of children. “三年级” can be one of a university, unless somebody 上 or 读 it.
+const zhClass = '(?:小学[一二三四五六]年级|初[一二三]|高[一二]|[五六七八九]年级)';
 
 // What may follow. `done`: the clause ends here. `more`: it says when something happened, or whose age it was.
 const zhDone = /^(?:的|了|啦|呢|呀|啊|哦|喔|噢|哈|嘛|吧|耶|而已|罢了|半|多)*(?:$|[，,、~～…(（:：])/;
@@ -24,7 +26,7 @@ const zhMore =
 const zhYoung =
   /^的?(?:普通|小|男|女|初|高|中|大)*(?:学生|中生|男生|女生|男孩|女孩|孩子|孩|少年|少女|朋友|未成年人?)(?:$|[，,了啊呀])/;
 const zhNow = /今年|今天|现在|目前/;
-const zhStill = /今年|今天|现在|目前|才|还|仍|刚|只有|只是|仅/;
+const zhStill = /今年|今天|现在|目前|才|还|仍|刚|只有|只是|仅|[虚周]岁/;
 
 // “我 17 岁，那年高考” goes on about years ago. “我 13 岁，当时他让我别说” may have happened yesterday, so it counts: an adult
 // can appeal, a child who is missed cannot.
@@ -36,6 +38,7 @@ type Rule = {
   fits: (words: string, rest: string, found: RegExpExecArray, now: Date) => boolean;
   lasting?: true;
 };
+const festive = (now: Date) => now.getUTCMonth() === 1 || (now.getUTCMonth() === 0 && now.getUTCDate() > 15);
 const born = (year: number, now: Date) => now.getUTCFullYear() - year < 18 && year <= now.getUTCFullYear();
 const zhRules: Rule[] = [
   // “我今年 15 岁”, “我是一个 15 岁的女生”. Without a word for now it has to end there: “我 15 岁去了北京” is a memory.
@@ -48,7 +51,8 @@ const zhRules: Rule[] = [
   // “我今年 15”, “我 15 了”. A bare number is often something else.
   {
     pattern: new RegExp(`${zhStart}(?:1[0-7]|十[一二三四五六七])(?!\\d)`, 'g'),
-    fits: (words, rest) => (zhStill.test(words) && zhDone.test(rest)) || /^了(?:$|[，,])/.test(rest)
+    fits: (words, rest, found) =>
+      ((zhStill.test(words) || found[0].startsWith('本人')) && zhDone.test(rest)) || /^了(?:$|[，,])/.test(rest)
   },
   {
     pattern: new RegExp(`${zhStart}未成年(?:人|学生|少年|少女)?`, 'g'),
@@ -56,10 +60,27 @@ const zhRules: Rule[] = [
   },
   {
     pattern: new RegExp(
-      `${zhStart}(?:(?:没有?|未|尚未|不)(?:满|到|有|足)*(?:18|十八)(?:周?岁)?|(?:没有?|未|尚未)(?:到)?成年|不是成年人)`,
+      `${zhStart}(?:(?:没有?|未|尚未|不)(?:满|到|有|足)*(?:18|十八)(?:周?岁)?|(?:没有?|未|尚未|不)[满到足]${zhAge}(?:周?岁)|未满${zhAge}|(?:没有?|未|尚未)(?:到)?成年|不是成年人)`,
       'g'
     ),
     fits: (words, rest) => zhDone.test(rest) || (zhStill.test(words) && !zhMore.test(rest))
+  },
+  // “我下个月满十六岁”, “我过完年就15了”, “我刚过完十四岁生日”.
+  {
+    lasting: true,
+    pattern: new RegExp(
+      `${zhStart}${zhWait}(?:就|才|要|会)*(?:[满到]${zhAge}(?:周?岁)?|${zhAge}岁|${zhAge}(?=了))`,
+      'g'
+    ),
+    fits: (_, rest) => zhDone.test(rest) || /^生日(?!那|时|的时)/.test(rest)
+  },
+  {
+    pattern: new RegExp(`${zhStart}(?:昨天|前天|上周|上个?月)?过(?:完|了|的)?(?:我的?)?${zhAge}岁?的?生日`, 'g'),
+    fits: (words, rest, found) => /刚|才|昨天|前天|上周|上个?月/.test(words + found[0]) && zhDone.test(rest)
+  },
+  {
+    pattern: new RegExp(`${zhMe}()的?(?:年龄|年纪|岁数)(?:是|才|只有|今年)*${zhAge}岁?`, 'g'),
+    fits: (_, rest) => zhDone.test(rest)
   },
   // “我明年才 18”, “我还有两年成年”, “等我满 18 岁”.
   {
@@ -72,11 +93,11 @@ const zhRules: Rule[] = [
     pattern: new RegExp(`()等${zhMe}(?:长大|以后|将来)*(?:满|到|过|有)*${zhAdult}`, 'g'),
     fits: (_, rest) => /^(?:$|[了，,就再]|以后|之后|后(?!的))/.test(rest)
   },
-  { lasting: true, pattern: new RegExp(`(${zhMe})(?:距离?|离)成年还(?:有|差|早)`, 'g'), fits: () => true },
+  { lasting: true, pattern: new RegExp(`(${zhMe})(?:距离?|离)${zhAdult}还(?:有|差|早)`, 'g'), fits: () => true },
   // “我是 2012 年出生的”, “我 12 年的”, “我是 10 后”. The year someone gave birth is not the year they were born.
   {
     lasting: true,
-    pattern: new RegExp(`${zhStart}((?:20)?\\d\\d)年(?:[^，,]{0,6}出生的?|的|生的)`, 'g'),
+    pattern: new RegExp(`${zhStart}((?:20)?\\d\\d)年(?:[^，,]{0,6}出生的?|的|生的|生人)`, 'g'),
     fits: (words, rest, found, now) => {
       const year = Number(found[2]);
       return (
@@ -88,12 +109,17 @@ const zhRules: Rule[] = [
   },
   {
     lasting: true,
+    pattern: new RegExp(`${zhStart}(?:出生[于在]|生于)(20\\d\\d)年?`, 'g'),
+    fits: (_, rest, found, now) => zhDone.test(rest) && born(Number(found[2]), now)
+  },
+  {
+    lasting: true,
     pattern: new RegExp(`${zhStart}(?:(?:10|一零|幺零)|(?:15|一五))后`, 'g'),
     fits: (_, rest, __, now) => zhDone.test(rest) && born(2010, now)
   },
   // “我上初二”. The first days of the lunar year have the same names as the years of middle school.
   {
-    pattern: new RegExp(`${zhStart}(?:上|读|念)${zhGrade}`, 'g'),
+    pattern: new RegExp(`${zhStart}(?:上|读|念)(?:${zhGrade}|[一二三四]年级)`, 'g'),
     fits: (words, rest) =>
       zhDone.test(rest) ||
       /^(?:压力|作业|学业|每天|明年|马上|下学期)/.test(rest) ||
@@ -106,14 +132,49 @@ const zhRules: Rule[] = [
     fits: (words, rest) =>
       words.includes('是') && (zhDone.test(rest) || /^(?:可以|能|不|没|还|马上|平时|每天|住校)/.test(rest))
   },
-  { pattern: new RegExp(`${zhStart}(?:高[一二]|[五六七八九]年级)`, 'g'), fits: (_, rest) => zhDone.test(rest) },
+  // “我初三学生”, “我是高中在读”, “我还是学生，初三”.
+  {
+    pattern: new RegExp(
+      `${zhStart}(?:在读)?(?:${zhClass}的?学?生|${zhGrade}(?:在读|学生在读|生在读)|[初高]中生|小学生)(?:一[枚个名])?`,
+      'g'
+    ),
+    fits: (_, rest) => zhDone.test(rest)
+  },
+  {
+    pattern: new RegExp(`${zhStart}(?:学生|上学|读书|念书)[，,、](?:我|现在|今年|刚|才|在|上|读|念)*${zhClass}`, 'g'),
+    fits: (_, rest) => zhDone.test(rest)
+  },
+  // “我下学期上初二”, “我还没上高中”, “我今年初中毕业”.
+  {
+    pattern: new RegExp(
+      `${zhStart}(?:下学期|开学后?|明年|今年|马上|九月份?|暑假后|过完年)(?:就|要|该|会)*(?:上|升|读|念)${zhGrade}`,
+      'g'
+    ),
+    fits: (_, rest) => zhDone.test(rest)
+  },
+  {
+    pattern: new RegExp(`${zhStart}没有?(?:上|读|念|到|升)(?:初中|高中)`, 'g'),
+    fits: (words, rest) => /还/.test(words) && zhDone.test(rest)
+  },
+  {
+    pattern: new RegExp(`${zhStart}(?:小学|初中)毕业`, 'g'),
+    fits: (words, rest) => /刚|今年/.test(words) && zhDone.test(rest)
+  },
+  {
+    pattern: new RegExp(`${zhStart}(?:小学[一二三四五六]年级|高[一二]|[五六七八九]年级)`, 'g'),
+    fits: (_, rest) => zhDone.test(rest)
+  },
   {
     pattern: new RegExp(`${zhStart}初[一二三]`, 'g'),
-    fits: (words, rest) => /是|才|刚|今年|现在/.test(words) && zhDone.test(rest)
+    // “我初二” alone can be the day somebody travels, around the Spring Festival.
+    fits: (words, rest, _, now) =>
+      /是|才|刚|今年|现在/.test(words)
+        ? zhDone.test(rest)
+        : !words && !festive(now) && /^了?(?:$|[，,](?!.*(?:回|拜|去|走|出发|班|过年)))/.test(rest)
   },
   {
     lasting: true,
-    pattern: new RegExp(`${zhStart}(?:要|快|马上|明年|下学期)*(?:就|要|参加)*中考`, 'g'),
+    pattern: new RegExp(`${zhMe}((?:${zhWords}|要|快|马上|明年|下学期|参加)*)(?:中考|小升初)`, 'g'),
     fits: (words, rest, found) => /今年|明年|马上|快|要|下学期/.test(found[0]) && zhDone.test(rest)
   }
 ];
@@ -162,7 +223,20 @@ const enRules = [
     'i'
   ),
   new RegExp(
-    `${enMe} an? (?:elementary|primary|middle|high)[- ]?school(?:er| (?:student|kid|freshman|sophomore))\\b(?!['’]s)`,
+    `${enMe} an? (?:elementary|primary|middle|high)[- ]?school(?:er| (?:student|kid|freshman|sophomore|junior))\\b(?!['’]s)`,
+    'i'
+  ),
+  new RegExp(`${enMe} a (?:freshman|sophomore|junior) (?:in|at) high school\\b`, 'i'),
+  new RegExp(
+    `${enMe} an? (?:(?:[1-9]|1[01])(?:st|nd|rd|th)|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh)[- ]grader\\b(?!['’]s)`,
+    'i'
+  ),
+  new RegExp(
+    `\\bi(?:['’]?m| am|['’]ll| will)? (?:turn|turning|be|gonna be|going to be) ${enAge} (?:next|soon|tomorrow|in (?!an? |\\d+ (?:sec|min|hour)))`,
+    'i'
+  ),
+  new RegExp(
+    `\\bi (?:still )?(?:go to|attend) (?:elementary|primary|middle|junior high|high) school(?=$|[,;]| (?:and|but|so|now)\\b)`,
     'i'
   )
 ];
@@ -202,6 +276,37 @@ function grownUp(text: string) {
   });
 }
 
+// “今年15岁” and “15岁，女” leave out 我. They are about the user unless the message has named somebody else before, or
+// does right after. A bare number needs 今年: “现在15” can be a price.
+const zhAlone = [
+  `(?:今年|现在|目前|[刚才也都就满]|只有|[虚周]岁)+${zhAge}岁半?`,
+  '今年(?:[刚才也都就满]|[虚周]岁)*(?:1[0-7]|十[二三四五六七])(?!\\d)',
+  `${zhAge}岁[，,]?[女男][生孩的]?|[女男]生?[，,]${zhAge}岁?`,
+  `(?:今年|现在|目前|[刚才正在还])+[上读念](?:${zhGrade}|[一二三四]年级)`,
+  `${zhGrade}(?:学?生一枚|在读)`,
+  `还(?:没有?|未)(?:[满到]|成年|(?:18|十八)岁?)+`
+].map(pattern => new RegExp(`^(?:${pattern})`));
+const zhYounger = '[女儿]儿|儿子|闺女|孩子?|[娃宝弟妹侄甥孙]|[他她它]|学[生员]|[猫狗兔]';
+const zhAfter = new RegExp(zhYounger);
+const zhSomebody = new RegExp(
+  `${zhYounger}|(?<!从)小(?![时学心])|[爸妈哥姐爷奶叔伯姑姨舅婶嫂]|老[公婆师板]|[朋友邻]|同[学事桌]|对象|人家|对方|主角|公司|结婚|[教驾工党]龄|[车房楼店树酒]`
+);
+function saysAlone(text: string, earlier: string) {
+  let start = 0;
+  for (const part of text.split(/(?<=[，,、：:~～…])/)) {
+    const clause = text.slice(start);
+    const found = zhAlone.map(pattern => pattern.exec(clause)?.[0]).find(words => words);
+    const rest = found && clause.slice(found.length);
+    if (rest !== undefined && zhDone.test(rest)) {
+      // The first one decides. Another one behind it has the same people in front of it.
+      const before = earlier + text.slice(0, start);
+      return ![zhSomebody, zhUnreal, zhPast, zhTold].some(pattern => pattern.test(before)) && !zhAfter.test(rest);
+    }
+    start += part.length;
+  }
+  return false;
+}
+
 function saysInChinese(sentence: string, asked: boolean, now: Date, grown: boolean) {
   const text = tight(sentence);
   return zhRules.some(({ pattern, fits, lasting }) =>
@@ -226,17 +331,30 @@ function saysInEnglish(sentence: string, asked: boolean, now: Date) {
   const year = enBorn.exec(sentence);
   return enRules.some(rule => own(rule.exec(sentence))) || (own(year) && born(Number(year![1]), now));
 }
-const simplified: Record<string, string> = { 歲: '岁', 還: '还', 沒: '没', 滿: '满', 讀: '读', 個: '个', 剛: '刚' };
 export function saysMinor(input: string, now = new Date()) {
-  const text = input
-    .normalize('NFKC')
-    .replace(/[歲還沒滿讀個剛]/g, char => simplified[char]!)
-    .replace(/“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|《[^》]*》/g, '…');
+  // “一一年” and “二零一一年” are years. “一二年级” and “一两年” are not.
+  const years = (text: string) =>
+    text.replace(
+      /(?:二[零〇])?(?:[零〇]|一(?=[零〇一二三四五六七八九]))[零〇一二三四五六七八九]年(?![级前后多来])/g,
+      year => year.replace(/[^年]/g, digit => String('零一二三四五六七八九'.indexOf(digit === '〇' ? '零' : digit)))
+    );
+  const text = years(simplified(input.normalize('NFKC'))).replace(
+    /“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|《[^》]*》/g,
+    '…'
+  );
   if (invented.test(text) || joking.test(text)) return false;
   const grown = grownUp(text);
+  let earlier = '';
   return [...text.matchAll(/([^。！？!?；;.\n]+)([。！？!?；;.\n]*)/g)].some(([, sentence = '', mark = '']) => {
     const said = sentence.trim();
-    return saysInChinese(said, mark.includes('?'), now, grown) || saysInEnglish(said, mark.includes('?'), now);
+    const asked = mark.includes('?');
+    const before = earlier;
+    earlier += said;
+    return (
+      saysInChinese(said, asked, now, grown) ||
+      (!asked && !grown && saysAlone(tight(said), before)) ||
+      saysInEnglish(said, asked, now)
+    );
   });
 }
 
