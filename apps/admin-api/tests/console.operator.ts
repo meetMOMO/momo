@@ -423,6 +423,7 @@ test('505 · 三种投诉在一个队列里，答复一次，本人看得到，�
   assert.equal((await answer('complaint', complaint.id, '我们已经改了')).status, 204);
   assert.equal((await answer('complaint', complaint.id, '第二次答复')).status, 409);
   const notice = waiting.find((row: any) => row.source === 'notice');
+  assert.equal(Date.parse(notice.due_at) - Date.parse(notice.created_at), 7 * 86400000);
   assert.equal((await answer('notice', notice.id, '提示是对的')).status, 204);
   const mine = (await someone.page('/complaints')).body;
   assert.deepEqual(
