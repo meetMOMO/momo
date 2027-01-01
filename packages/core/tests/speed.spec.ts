@@ -142,6 +142,31 @@ test('114.6 · 忘掉我的名字 · 客气话和动词重复到上限', () => {
     for (const read of [forgetRequest, mentionsForgetting, soundsFinal, (text: string) => thingsToForget(text, [], [])])
       inTime(() => read(long('', part, '忘掉我的名字')));
 });
+// Each of these held the server for seconds at a hundred characters, and for hours at the limit: two ways to read every
+// repeated word, and an end that does not fit.
+test.each([
+  ['删掉我的名字，', '谢谢', 'x'],
+  ['删掉我的名字，', '好不好', 'x'],
+  ['我', '想要', 'x删x'],
+  ['我', '刚刚', 'x删x'],
+  ['我', '早就', 'x忘x'],
+  ['你', '不会', 'x忘掉x'],
+  ['我', '从来', 'x删x'],
+  ['忘掉', '把我从名', 'x'],
+  ['你把', '把我', 'x好不好'],
+  ['已经', '在', 'x删x'],
+  ['忘掉', '这条记忆', 'x'],
+  ['i ', 'happily ', 'deleted x'],
+  ['delete my name ', 'and ', 'x']
+])('114.6 · 请它忘掉 · 「%s」后面「%s」重复到上限', (start, part, end) => {
+  for (const length of [110, message]) {
+    const text = long(start, part, end, length);
+    inTime(() => forgetRequest(text));
+    inTime(() => mentionsForgetting(text));
+    inTime(() => thingsToForget(text, [], []));
+    for (const language of ['zh-CN', 'en'] as const) inTime(() => withoutForgetting(language, text, true));
+  }
+});
 test('115.4 · 不保存的内容 · 数字、金额和身体部位重复到上限', () => {
   for (const part of [
     '1',

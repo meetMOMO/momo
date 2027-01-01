@@ -311,11 +311,22 @@ const claimsChange =
   /(?:改好|改过来|更正(?:好|过来)?|更新(?:好)?|修改(?:好)?|纠正(?:好|过来)?)了|(?:已经?|帮你|给你|这就)(?:把.{1,20})?(?:改成|改为|改到|更新|更正|修正|修改)|\b(?:i(?:['’]ve| have|['’]ll| will)?|it['’]?s been|that['’]?s been) (?:just |now )?(?:updated?|corrected?|changed?|fix(?:ed)?)\b/i;
 // What comes after a colon or on the next line is often a text the user asked for: “帮你改成周日了：……”. Only the claim goes.
 // “18:30” and “3.5” are one thing.
-export const pieces = /[^]*?(?:[。！？!?]+[”’」』）)"]*\s*|\.+[”’)"]*(?:\s+|$)|[：:](?!\d)\s*|\n\s*|$)/g;
+export function pieces(draft: string) {
+  const found: string[] = [];
+  let from = 0;
+  for (const { 0: mark, index } of draft.matchAll(/[。！？!?]+[”’」』）)"]*|\.+[”’)"]*|[：:\n]/g)) {
+    let to = index + mark.length;
+    if (index < from || (mark[0] === '.' && /^\S/.test(draft.slice(to, to + 1)))) continue;
+    if (/[：:]/.test(mark) && /^\d/.test(draft.slice(to, to + 1))) continue;
+    while (to < draft.length && !draft[to]!.trim()) to++;
+    found.push(draft.slice(from, to));
+    from = to;
+  }
+  return from < draft.length ? [...found, draft.slice(from)] : found;
+}
 export function withoutChange(language: ReplyLanguage, draft: string) {
   if (!claimsChange.test(draft)) return draft;
-  const kept = draft
-    .match(pieces)!
+  const kept = pieces(draft)
     .filter(piece => !claimsChange.test(piece))
     .join('')
     .trim();

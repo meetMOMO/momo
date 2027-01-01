@@ -89,7 +89,7 @@ const zhMe = '(?:我(?:们|家)?|咱们?)';
 // “你记的那个……”, “让你记住的……”, “告诉你的……”, “昨天跟你说的……”
 const zhTold = [
   /(?:你|您|momo|帮我|替我|给我)[^,]{0,8}?(?:记(?!性)|存|保存|保留|知道|了解|掌握)[^,]{0,2}?(?:的|下|住|着|过)|让(?:你|您)[^,]{0,4}记|告诉(?:过|了)?(?:你|您)|(?:跟|和|对|向|给|同)(?:你|您)[^,]{0,4}(?:说|讲|提|聊|透露)/,
-  /^(?:把|刚才?|刚刚|上次|之前|昨天|以前|上面|最近|今天)*(?:你|您)?记(?:的|下的|住的|下来的|录的|了的)/,
+  /^(?:把|刚才?|上次|之前|昨天|以前|上面|最近|今天)*(?:你|您)?记(?:的|下的|住的|下来的|录的|了的)/,
   /(?:你|您)(?:的?(?:脑子|脑海|脑袋|心)[里中]|对我|(?:那|这)(?:里|儿|边)?[^,]{0,6}(?:关于|有关|我))/
 ];
 const zhAttribute = some(
@@ -115,7 +115,7 @@ const zhKept = [
 ];
 const zhSaid = [
   // “我昨天晚上喝多了说的话” as well. “他说的话” is somebody else's.
-  /^(?:我们?|咱们?)?(?:刚才?|刚刚|昨天|昨晚|之前|上次|今天|上面|前面)*(?:说|讲|提|聊)(?:的|过|到)|^(?!.*[他她人]们?说)[^,]{0,16}(?:我|咱)们?[^,他她]{0,8}(?:说|讲|聊|提|发)(?:过|出来|出|着玩)?的/,
+  /^(?:我们?|咱们?)?(?:刚才?|昨天|昨晚|之前|上次|今天|上面|前面)*(?:说|讲|提|聊)(?:的|过|到)|^(?!.*[他她人]们?说)[^,]{0,16}(?:我|咱)们?[^,他她]{0,8}(?:说|讲|聊|提|发)(?:过|出来|出|着玩)?的/,
   /^我?(?:刚才?|刚刚|上面|前面)(?:的|那|这|些|句|段|件|番|个)*(?:话|事情?|内容)?$/,
   /^[^他她它]{1,6}这个人$|^(?:小|老|阿)(?!时候|事)\p{Script=Han}{1,2}$/u,
   /^我们?的(?:所有|全部)?的?(?:东西|数据)$/,
@@ -137,7 +137,7 @@ const zhDirect = [
   ),
   /(?:你|您)(?:听|看)完(?:就|也)*忘/,
   new RegExp(
-    `(?:你|您|momo)(?=[^,]*(?:[吧呗嘛]|好吗|好不好|行吗|行不行|可以吗|成吗|谢谢)$|[^,]*(?:能不能|可不可以|可以|麻烦|帮我|给我|赶紧))(?:就|也|都|全|能不能|可不可以|可以|能|快|赶紧|麻烦|帮我|给我|给|最好|干脆|直接|一起|统统|把[^,]{1,12}?)*(?:忘|删|抹|清(?=[除掉空]))(?:掉|除|空|光|干净|了)*(?:[吧呗嘛啊呀]|好吗|好不好|行吗|行不行|可以吗|成吗|谢谢)*$`
+    `(?:你|您|momo)(?=[^,]*(?:[吧呗嘛]|好吗|好不好|行吗|行不行|可以吗|成吗|谢谢)$|[^,]*(?:能不能|可不可以|可以|麻烦|帮我|给我|赶紧))(?:就|也|都|全|能不能|可不可以|可以|能|快|赶紧|麻烦|帮我|给我|给|最好|干脆|直接|一起|统统)*(?:把[^,]{1,24}?)?(?:忘|删|抹|清(?=[除掉空]))(?:掉|除|空|光|干净|了)*(?:[吧呗嘛啊呀]|好吗|好不好|行吗|行不行|可以吗|成吗|谢谢)*$`
   )
 ];
 // People put the same request in many orders. Where no form above fits, a verb and something Momo knows or was told is
@@ -146,24 +146,27 @@ const zhAnyOrder = new RegExp(
   `${zhForget}|(?!${zhWeak})${zhDelete}|(?:别|不要|不用|不必|不需要)(?:再|继续)${zhKeep}|(?:不想|不希望|不该)[^,]*(?:你|您)的?(?:记忆|脑子|脑海|记录)`
 );
 const zhMention = new RegExp(
-  `记忆(?!力|卡|棉)|(?:你|您)(?:刚才?|刚刚|之前|帮我)*(?:记|存|知道|保存)|(?:告诉|跟|和|对)过?(?:你|您)|让(?:你|您).{0,4}记|${zhMe}(?:的|那个|这个|现在|以前|之前|自己)+${zhAttribute}|${zhMe}(?:叫|住|喜欢|讨厌)|(?:关于|有关)|(?:记|存)的(?:那|这)|(?:^|把)喜欢|这个人`
+  `记忆(?!力|卡|棉)|(?:你|您)(?:刚才?|之前|帮我)*(?:记|存|知道|保存)|(?:告诉|跟|和|对)过?(?:你|您)|让(?:你|您).{0,4}记|${zhMe}(?:的|那个|这个|现在|以前|之前|自己)+${zhAttribute}|${zhMe}(?:叫|住|喜欢|讨厌)|(?:关于|有关)|(?:记|存)的(?:那|这)|(?:^|把)喜欢|这个人`
 );
+// A row of these can be read in one way only: 刚刚 is 刚 twice, 早就 is 早 and 就. What 把 or 从 takes runs on to the verb, so it
+// comes once and last. With two ways to read each word, “我想要想要……删” held the server for hours.
 const zhDidWords =
-  '真的?|就|都|也|又|还|已经?|刚才?|刚刚|差点|总是?|老是?|居然|竟然|好像|可能|早就?|快|今天|昨天|经常|开始|会|要|从来|没|不|把[^,]+|从[^,]+';
-const zhDid = `(?:${zhDidWords})*`;
+  '真的?|就|都|也|又|还|已经?|刚才?|差点|总是?|老是?|居然|竟然|好像|可能|早|快|今天|昨天|经常|开始|会|要|从来|没|不';
+const zhDidTo = '(?:[把从][^,]+)?';
+const zhDid = `(?:${zhDidWords})*${zhDidTo}`;
 // Somebody else says it: “他说你别记着了”.
 const zhReported = /对[他她它]|[他她们妈爸友师事学人](?:跟我|对我)?(?:说|讲|问)(?!的)|(?<!你)[让叫]我|如果|假如|要是/;
 const zhNotAsked = [
   // “我忘了”, “我想把他忘掉”, “我已经把它删了”
   new RegExp(
-    `(?<![帮替给让])我们?(?:有点|能|怎么|决定|打算|努力|永远|得|再|想要?|${zhDidWords})*(?:忘|遗忘|不[^,]{0,3}记)`
+    `(?<![帮替给让])我们?(?:有点|能|怎么|决定|打算|努力|永远|得|再|想|${zhDidWords})*${zhDidTo}(?:忘|遗忘|不[^,]{0,3}记)`
   ),
   new RegExp(`(?<![帮替给让])我们?${zhDid}(?:删|清|抹|撤|取消)`),
   // “他忘了我的生日”, “你怎么忘了我叫什么”
   new RegExp(
     `(?:[他她它们妈爸爷奶哥姐弟妹友师板学谁家公婆医生]|同事|人(?!忘|删)|孩子|儿子|女儿|系统)${zhDid}(?:忘|遗忘|删|清|抹|撤|取消)(?!掉?(?:吧|好吗|行吗|可以))`
   ),
-  new RegExp(`(?:你|您)(?:怎么|是不是|为什么|不会|${zhDidWords})*(?:忘|不记得|没记)(?!掉?(?:吧|好吗|行吗|可以))`),
+  new RegExp(`(?:你|您)(?:怎么|是不是|为什么|${zhDidWords})*${zhDidTo}(?:忘|不记得|没记)(?!掉?(?:吧|好吗|行吗|可以))`),
   // “别忘了”, “忘不掉”, “忘了告诉你”, “忘了保存”
   /(?:别|不要|不会|没|未|不能|不想|从不|怕|怎么|为什么|是不是|会不会|有没有)[^,]{0,6}?(?:忘|删|清掉|抹)|忘不|忘(?:了|记)(?![我你您那这它]|关于|掉|[吧呗啦好行,]|可以|$)/,
   /^想|怎么|为什么|什么时候|会不会|^(?!.*(?:能|可以|行|好)).*[吗么]$/,
@@ -184,14 +187,14 @@ const zhBare =
 const zhWhether = /了(?:吗|么|没有?)$|没有?$/;
 const zhMayI = /可以|能|麻烦|请|帮|行/;
 const zhDone =
-  /(?:已经|刚才|刚刚)(?:都|全|被|自己|在[^,]{1,8}|把[^,]{1,10})*(?:忘|删|抹|清)(?:掉|除|空|光|干净|好|完)*(?:了|啦)?$|(?:删|清|抹)(?:好|完)了$/;
+  /(?:已经|刚才|刚刚)(?:都|全|被|自己)*(?:[在把][^,]{1,20}?)?(?:忘|删|抹|清)(?:掉|除|空|光|干净|好|完)*(?:了|啦)?$|(?:删|清|抹)(?:好|完)了$/;
 const zhAsksDone = new RegExp(
   `^(.*?)(?:你|momo)?(?:把(.+?))?(?:是不是|有没有|都|全|已经?|真的?)*(?:删|抹|清)(?:掉|除|空|光|干净|好|完)*(?:(?:了|过)?(?:吗|么)|(?:了|过)没有?|了?(?:对吧|对吗|是吧|是吗))$`
 );
 const zhNamesKind = new RegExp(`^(?:我的?)?${zhAttribute}$`);
 // What may come with a request without needing a reply of its own.
 const zhPolite =
-  /^(?:谢谢?你?了?|多谢|感谢|拜托了?|麻烦你?了?|辛苦了?|好[吗么不嘛]?|好不好|行[吗么不]|可以吗|成吗|ok|嗯|啊|呀|哈|momo|求你了?|快点?|马上|现在|立刻|就这样|知道[吗了]|不用了|没用了|用不[着上]了?|不需要了?|我?不(?:想)?要了|一(?:条|点)(?:都|也)?(?:不|别)(?:剩|留))*$/;
+  /^(?:谢你?了?|多谢|感谢|拜托了?|麻烦你?了?|辛苦了?|好[吗么不嘛]?|行[吗么不]|可以吗|成吗|ok|嗯|啊|呀|哈|momo|求你了?|快点?|马上|现在|立刻|就这样|知道[吗了]|不用了|没用了|用不[着上]了?|不需要了?|我?不(?:想)?要了|一(?:条|点)(?:都|也)?(?:不|别)(?:剩|留))*$/;
 
 const enAsking = some(
   "hey|hi|ok|okay|so|well|and|but|actually|honestly|sorry|please|momo|now|just|then|also|oh|no|wait|alright|pls|plz|kindly|maybe|anyway|yeah|yes|never ?mind|i think|i guess|i'm sorry|thanks",
@@ -247,7 +250,7 @@ const enTold = [
 const enOwn =
   'name|nickname|surname|(?:phone |cell |mobile )?number|birthday|birth ?date|date of birth|age|job|work|workplace|employer|company|occupation|profession|address|city|town|hometown|school|college|university|major|hobby|hobbies|interests?|preferences?|habits?|favou?rite(?: \\w+)?|details|info(?:rmation)?|secrets?|identity|personal life|(?:star|zodiac) sign';
 const enAfter =
-  '(?: (?:now|please|too|again|any ?more|completely|entirely|forever|for me|for good|right now|as well|just now|earlier|today|before|yesterday|a (?:minute|second|moment) ago|last night|to you|and .*|or .*|is .*))*';
+  '(?: (?:now|please|too|again|any ?more|completely|entirely|forever|for me|for good|right now|as well|just now|earlier|today|before|yesterday|a (?:minute|second|moment) ago|last night|to you))*(?: (?:and|or|is) .*)?';
 const enKept = [
   new RegExp(`^(?:about )?my (?:[\\w'-]+ ){0,3}?(?:${enOwn})${enAfter}$`),
   /^(?:that |the fact that )?(?:i(?:'m| am)?|my .{1,30}? (?:is|are|was)) (?!(?:said|asked|told (?!you)|wrote|did|ordered|ever|just)\b)\w+/,
@@ -589,7 +592,7 @@ const relationsIn = (text: string) => {
 // “你记的我女儿的小名那条” is about “我女儿的小名”.
 const zhAround = [
   /^(?:(?:刚才|刚刚|昨天|昨晚|之前|以前|上次|那天)|(?:关于|有关)|[这那](?:条|个|件|些)(?!名字)|(?:所有|全部)|的|(?:你|您)(?:的?(?:记忆|脑子|记录|心)[里中]|[这那](?:里|儿|边))?(?:帮我|替我|给我)?(?:记住|记下|记着|记得|记|存|保存|知道)(?:了|过)?的|我?(?:让|叫|请)(?:你|您)(?:帮我)?(?:记住|记下|记着|记|存|保存)(?:了|过)?的|我?(?:告诉|跟|和|对)过?(?:你|您)(?:说|讲|提|聊)?过?的|我?(?:说|讲|提)过?的(?:话)?)+/,
-  /(?:的?(?:[这那](?:一)?(?:条|件|个|些|点|段)?)?(?:事情?|事儿|记忆|记录|信息|内容|资料|东西)?|[,了])+$/
+  /(?:的|[这那]一?[条件个些点段]?|事[情儿]?|记忆|记录|信息|内容|资料|东西|[,了])+$/
 ];
 const enAround = [
   /^(?:(?:about|regarding|that|where|saying) |(?:the|that|this|those|these|all|everything|anything|what(?:ever)?|your) (?:[\w']+ ){0,7}?(?:about|regarding|on|that says|saying) |(?:the|that) fact that )/,
@@ -759,7 +762,7 @@ function zhClaims(part: string, asked: boolean, led: boolean) {
 const enErased =
   '(?:forgot(?:ten)?|forget(?:ting)?|delet(?:ed?|ing)|eras(?:ed?|ing)|remov(?:ed?|ing)|wip(?:ed?|ing)|clear(?:ed|ing)?|scrubb?(?:ed|ing)?|purg(?:ed?|ing)|dropp?(?:ed|ing)?|scratch(?:ed|ing)?|unlearn(?:ed|ing)?|got rid of|let(?:ting)? (?:go of|(?:it|that|this|him|her|them) go)|(?:took|tak(?:e|en|ing)) .{1,20}? (?:out|off|away)|stop(?:ped)? (?:remembering|keeping))';
 const enMe =
-  "\\b(?:i|i've|i'll|i'm|i'd)(?: (?:have|will|am|just|now|already|also|fully|completely|happily|gladly|officially|'?ve|to|going|gonna|then|can|hereby|\\w+ly|(?:gone|went|go) ahead))*";
+  "\\b(?:i|i've|i'll|i'm|i'd)(?: (?:have|will|am|just|now|already|also|'?ve|to|going|gonna|then|can|hereby|\\w+ly|(?:gone|went|go) ahead))*";
 const enIt =
   '(?:it|that|this|they|those|everything|(?:the|that|your) (?:\\w+ )?(?:memory|memories|records?|info\\w*|details?|note|entry)|your .{1,20}?)';
 const enMemory = '(?:my|your) (?:memory|records?|notes?|mind|head|brain|data)';
@@ -868,7 +871,7 @@ export function withoutForgetting(language: ReplyLanguage, draft: string, asked:
   const whole = asked
     ? draft.replace(/(?<=[\p{L}\p{N}*])[ \t]*\n[ \t]*(?=[\p{L}*])(?![a-z]?[*\-•])/gu, language === 'en' ? ' ' : '')
     : draft;
-  const said = whole.replaceAll(notDeleted[language], '').match(pieces)!.filter(Boolean);
+  const said = pieces(whole.replaceAll(notDeleted[language], ''));
   const left = said.filter(piece => !claimsForgotten(piece, asked));
   if (!asked && left.length === said.length) return draft;
   const kept = left.join('').trim();
