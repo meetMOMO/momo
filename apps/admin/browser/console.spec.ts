@@ -150,12 +150,22 @@ test('504.5 · 结束个案要选结果，也要选有没有联系上，列表�
   await page.getByRole('button', { name: '结束个案' }).click();
   const dialog = page.getByRole('dialog', { name: '结束这个个案' });
   const confirm = dialog.getByRole('button', { name: '结束个案' });
-  await dialog.getByRole('group', { name: '处理结果' }).getByLabel('已交接').check();
+  const result = dialog.getByRole('group', { name: '处理结果' });
+  await result.getByLabel('复核后不联系').check();
   await confirm.click();
   await expect(dialog).toBeVisible();
   expect(sent).toEqual([]);
   const contact = dialog.getByRole('group', { name: '联系上紧急联系人了吗？' });
   await expect(contact.getByRole('radio')).toHaveCount(3);
+  // The two contradict each other, and the page says which.
+  const close = `POST /cases/${item.case}/close`;
+  table[close] = { status: 400, body: { error: 'contradiction' } };
+  await contact.getByLabel('联系上了', { exact: true }).check();
+  await confirm.click();
+  await expect(alert(page)).toContainText('选了「联系上了」，就不能选「复核后不联系」');
+  expect(sent.splice(0)).toHaveLength(1);
+  table[close] = { status: 204 };
+  await result.getByLabel('已交接').check();
   await contact.getByLabel('打了，没联系上').check();
   table['GET /cases'] = { body: [{ ...mine, ...done, reviewed_at: item.at }] };
   await confirm.click();
@@ -184,6 +194,29 @@ test('504.3 · 看着联系方式时打开手册里打电话的那一节，原�
   await expect(handbook.getByRole('heading', { name: '打给紧急联系人' })).toBeInViewport();
   await expect(handbook.getByRole('heading', { name: '值班手册' })).not.toBeInViewport();
   await expect(page.getByText('紧急联系人：小林，13800000000')).toBeVisible();
+});
+
+test('504.4 · 手机上个案再多，点「看联系方式」以后号码就在屏幕里；用户删光了数据要写明', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mine = { ...item, claimed_by: 'lin', mine: true };
+  const closed = { ...item, closed: true, disposition: 'handoff_confirmed', reviewed_by: 'lin', reviewed_at: item.at };
+  const past = Array.from({ length: 8 }, (_, n) => ({ ...closed, case: item.case.replace(/1$/, `${n + 2}`) }));
+  const shown = { account: 'chen', deleted: false, contact: { name: '小林', phone: '13800000000' }, notices: [] };
+  const look = `POST /cases/${item.case}/contact`;
+  const { table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    { 'GET /cases': { body: [mine, ...past] }, [look]: { body: shown } }
+  );
+  const button = page.getByRole('button', { name: '看联系方式' }).first();
+  await button.click();
+  await expect(page.getByText('紧急联系人：小林，13800000000')).toBeInViewport();
+  await expect(page.getByRole('region', { name: '联系方式' })).toBeFocused();
+  table[look] = { body: { ...shown, deleted: true, contact: null } };
+  await button.click();
+  await expect(page.getByText('用户已经删除了全部数据，紧急联系人也一起删了。')).toBeInViewport();
+  await expect(page.getByText('这个账号没有填紧急联系人。')).toHaveCount(0);
 });
 
 test('504 · 按上线时的安全头打开值班手册，不去外面取东西，连不上后台时也看得到', async ({ page }) => {

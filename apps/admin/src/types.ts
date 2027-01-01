@@ -26,6 +26,8 @@ export type Case = {
 };
 export type Contact = {
   account: string;
+  // The person has deleted everything, and the contact went with it.
+  deleted: boolean;
   contact: { name: string; phone: string } | null;
   notices: { receiver: string; plan: string; shift: string; outcome: string; at: string }[];
 };

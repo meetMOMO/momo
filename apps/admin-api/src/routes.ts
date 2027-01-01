@@ -246,9 +246,13 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
     const { decision, contact } = z
       .strictObject({
         decision: z.enum(['handoff_confirmed', 'reviewed_no_contact', 'false_positive']),
-        contact: z.enum(['reached', 'not_reached', 'not_tried'])
+        // Left out only by a page that was open while the console was updated. It does not know the question, and the case
+        // has to be closed from there all the same. The answer stays empty, as with a program from before.
+        contact: z.enum(['reached', 'not_reached', 'not_tried']).optional()
       })
       .parse(await c.req.json());
+    // None of it can be changed later, and the one says that nobody was to be called.
+    if (decision === 'reviewed_no_contact' && contact === 'reached') throw new Refusal(400, 'contradiction');
     await ask(c, 'close_case', uuid.parse(c.req.param('id')), decision, contact);
     return c.body(null, 204);
   });

@@ -43,6 +43,17 @@ BEGIN
   ORDER BY s.created_at DESC LIMIT 200) x);
 END $$;
 --> statement-breakpoint
+-- As in 0019, and whether the person has deleted everything. The contact went with it, and that is not the same as never
+-- having named one. A page from before this does not look at it.
+CREATE OR REPLACE FUNCTION admin.read_case(token text,view uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE who admin.operators:=admin.enter(token,'duty'); item uuid:=admin.view_subject(who,'contact',view)::uuid;
+BEGIN
+ RETURN (SELECT jsonb_build_object('case',item,'account',substr(s.user_id,7),'deleted',a.deleted_at IS NOT NULL,
+   'contact',CASE WHEN r.contact_name IS NULL THEN null ELSE jsonb_build_object('name',r.contact_name,'phone',r.contact_phone) END,
+   'notices',admin.case_notices(item)) FROM public.safety_cases s JOIN public.accounts a ON a.user_id=s.user_id
+   LEFT JOIN public.registrations r ON r.user_id=s.user_id WHERE s.turn_id=item);
+END $$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION admin.close_case(text,uuid,text,text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION admin.close_case(text,uuid,text,text) TO momo_console;

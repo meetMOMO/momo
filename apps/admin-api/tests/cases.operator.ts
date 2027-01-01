@@ -322,10 +322,12 @@ test('504 · 危机时用户照常拿到求助信息，值班群收到不含内�
   await rows(sql`update safety_cases set created_at=created_at-interval '1 hour' where turn_id=${item.id}`);
   await rows(sql`update escalation_attempts set started_at=started_at-interval '1 hour' where turn_id=${item.id}`);
   await lookAfter({ db: consoleDb, key, plan: () => duty, notify: async () => assert.fail('already taken') });
-  // Whether the contact was reached is one of three answers, and it cannot be left out.
+  // Whether the contact was reached is one of three answers, in no other words.
   const close = (who: typeof first, body: object) => who(`/cases/${item.id}/close`, { body });
-  assert.equal((await close(holder, { decision: 'handoff_confirmed' })).status, 400);
   assert.equal((await close(holder, { decision: 'handoff_confirmed', contact: '打给了小林' })).status, 400);
+  // It can never be changed, so two answers that contradict each other are not kept.
+  const against = await close(holder, { decision: 'reviewed_no_contact', contact: 'reached' });
+  assert.deepEqual([against.status, against.body], [400, { error: 'contradiction' }]);
   assert.equal((await close(other, { decision: 'false_positive', contact: 'not_tried' })).status, 409);
   assert.equal((await listed(holder)).closed, false);
   assert.equal((await close(holder, { decision: 'handoff_confirmed', contact: 'not_reached' })).status, 204);
@@ -345,7 +347,7 @@ test('504 · 危机时用户照常拿到求助信息，值班群收到不含内�
   );
 });
 
-test('504 · 有没有联系上只留一个代号，删掉全部数据以后也不多；以前的程序照样能结束个案', async t => {
+test('504 · 有没有联系上只留一个代号，删掉全部数据以后也不多；以前的程序和更新前打开的页面照样能结束个案', async t => {
   const { signIn, user, engine, consoleDb } = site(t);
   engine.unchecked = false;
   engine.safety = { screen: async () => ({ label: 'crisis' }), review: async () => ({ approved: true }) } as any;
@@ -361,7 +363,7 @@ test('504 · 有没有联系上只留一个代号，删掉全部数据以后也�
   const row = async (id: string) => (await duty('/cases')).body.find((item: any) => item.case === id);
   const first = await open();
   await duty(`/cases/${first.id}/claim`, { method: 'POST' });
-  const answer = { decision: 'reviewed_no_contact', contact: 'reached' };
+  const answer = { decision: 'handoff_confirmed', contact: 'reached' };
   assert.equal((await duty(`/cases/${first.id}/close`, { body: answer })).status, 204);
 
   // The program from before asks without the answer, and nothing is made up for it (MOMO-US-402).
@@ -373,9 +375,27 @@ test('504 · 有没有联系上只留一个代号，删掉全部数据以后也�
   assert.deepEqual([before.disposition, before.contact, before.reviewed_by], ['false_positive', null, name]);
   const closed = (await audit('case_close')).find(({ target }) => target === second.id);
   assert.deepEqual(Object.keys(closed.detail).sort(), ['decision', 'evidence']);
+  // So does a page that was open while the console was updated. Nobody can answer there what it does not ask.
+  const third = await open();
+  await duty(`/cases/${third.id}/claim`, { method: 'POST' });
+  assert.equal((await duty(`/cases/${third.id}/close`, { body: { decision: 'false_positive' } })).status, 204);
+  assert.deepEqual([(await row(third.id)).closed, (await row(third.id)).contact], [true, null]);
 
+  // Somebody in danger may delete everything while the case is open. That is not the same as never naming anybody.
+  const last = await open();
+  // A reply that comes in between would make the preview of the deletion out of date.
+  await until(
+    async () => (await rows(sql`select 1 from turns where id=${last.id} and state='committed'`)).length,
+    'help'
+  );
+  await duty(`/cases/${last.id}/claim`, { method: 'POST' });
+  const look = async () => (await duty(`/cases/${last.id}/contact`, { method: 'POST' })).body;
+  assert.deepEqual([(await look()).deleted, (await look()).contact?.name], [false, '小林']);
   const { revision } = (await someone.page('/deletions/preview', { body: { key: 'all' } })).body;
   assert.equal((await someone.page('/deletions', { body: { key: 'all', revision } })).status, 201);
+  assert.deepEqual([(await look()).deleted, (await look()).contact], [true, null]);
+  const none = { decision: 'handoff_confirmed', contact: 'not_tried' };
+  assert.equal((await duty(`/cases/${last.id}/close`, { body: none })).status, 204);
   const [left] =
     await rows(sql`select d.*,(select count(*)::integer from registrations r where r.user_id=s.user_id) as contacts
     from safety_ops.dispositions d join safety_cases s on s.turn_id=d.case_id where d.case_id=${first.id}`);

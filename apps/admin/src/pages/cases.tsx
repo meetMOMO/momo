@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api, failure, useStep } from '../api';
@@ -28,6 +28,12 @@ const Choice = ({ legend, name, options }: { legend: string; name: string; optio
 export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
   const [asking, setAsking] = useState<{ step: 'claim' | 'close'; item: Case }>();
   const [contact, setContact] = useState<Contact>();
+  const card = useRef<HTMLElement>(null);
+  // It stands below the list. On a phone nothing would seem to have happened, and looking again is one more record.
+  useEffect(() => {
+    card.current?.focus();
+    card.current?.scrollIntoView();
+  }, [contact]);
   const look = useStep(async (item: Case) => setContact(await api<Contact>(`/cases/${item.case}/contact`, {})));
   const close = () => setAsking(undefined);
   return (
@@ -93,12 +99,14 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
         )}
       </Loaded>
       {contact && (
-        <section aria-label="联系方式" className="card">
+        <section ref={card} tabIndex={-1} aria-label="联系方式" className="card">
           <h2>{contact.account}</h2>
           <p>
             {contact.contact
               ? `紧急联系人：${contact.contact.name}，${contact.contact.phone}`
-              : '这个账号没有填紧急联系人。'}
+              : contact.deleted
+                ? '用户已经删除了全部数据，紧急联系人也一起删了。'
+                : '这个账号没有填紧急联系人。'}
           </p>
           {contact.contact ? (
             <Help about="打给紧急联系人">打电话以前，先看怎么说</Help>
@@ -126,7 +134,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
       {asking?.step === 'claim' && (
         <Ask
           title="认领这个个案"
-          says="认领后由你处理，不再通知别人。认领以后才能看账号名和紧急联系人。"
+          says="现在就能处理才认领。认领后由你处理，不再通知别人，也不能退回。认领以后才能看账号名和紧急联系人。"
           confirm="认领"
           said="认领了，这个个案由你处理。"
           close={close}
@@ -145,7 +153,10 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
           confirm="结束个案"
           said="个案已经结束，结果记下了。"
           close={close}
-          errors={{ 409: '这个个案已经结束，或者由别人处理，原来的结果没有变。' }}
+          errors={{
+            409: '这个个案已经结束，或者由别人处理，原来的结果没有变。',
+            contradiction: '选了「联系上了」，就不能选「复核后不联系」。没有提交，请改一项。'
+          }}
           run={form =>
             api(`/cases/${asking.item.case}/close`, { decision: form.get('decision'), contact: form.get('contact') })
           }
