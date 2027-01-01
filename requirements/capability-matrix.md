@@ -720,6 +720,15 @@
 | [MOMO-US-627 AC#7](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 中文和英文都有，选过以后只显示一种 | ⚠️ |
 | [MOMO-US-627 AC#8](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 说明是哪一种问题，能再连一次。不会停在没有反应的画面，也不会把蓝牙的问题说成服务器的 | ⚠️（须签字） |
 | [MOMO-US-627 AC#9](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 三种都能走通。写下输数字那一步要几秒，传脸要几秒 | ⬜ |
+| [MOMO-US-628 AC#1](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 依次变成「高」「增强」「高」，每次正好一档，简短答应一句。这几句不当成聊天内容去生成回复 | ⬜ |
+| [MOMO-US-628 AC#2](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 音量落到最接近的一档，亮度按说的变。再怎么调暗，屏幕也看得见 | ⬜ |
+| [MOMO-US-628 AC#3](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 音量 0 时完全没有声音，屏幕照样显示回复。手机和网页的圆屏设置里写着「静音」，选任意一档就恢复 | ⬜ |
+| [MOMO-US-628 AC#4](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 手机上的数值跟着变。重启后还是新的值 | ⬜ |
+| [MOMO-US-628 AC#5](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 声音变小，歌从停下的地方接着放。连续对话不中断，接着听下一句 | ⬜ |
+| [MOMO-US-628 AC#6](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 都回答出错，圆屏的设置和绑定不变，能接着聊 | ⬜（须签字） |
+| [MOMO-US-628 AC#7](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 只有音量和亮度。没有 Wi-Fi 名、网卡地址和令牌 | ⬜（须签字） |
+| [MOMO-US-628 AC#8](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 都能正常聊天。旧固件配新服务器时，说这台设备做不了 | ⬜ |
+| [MOMO-US-628 AC#9](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 识别正确的每次都照做，屏幕显示出识别的文字后 3 秒内（暂定）变好。不断线，播放中断的次数不比 0.11.0 多 | ⬜ |
 
 ## MOMO-EPIC-012
 
@@ -843,3 +852,23 @@
 | [MOMO-US-704 AC#3](stories/skills/MOMO-US-704-playlists.md#验收标准) | 先放歌，再放歌单 | ⬜ |
 | [MOMO-US-704 AC#4](stories/skills/MOMO-US-704-playlists.md#验收标准) | 这一轮按原来的顺序放完，跳过删掉的。下次用新的 | ⬜ |
 | [MOMO-US-704 AC#5](stories/skills/MOMO-US-704-playlists.md#验收标准) | 后保存的收到提示并重新读取，不会悄悄覆盖 | ⬜ |
+| [MOMO-US-705 AC#1](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 先说完「好，静音了。想恢复就说取消静音」，再安静下来。取消后回到 60。服务器重启过、不知道原来多大时，调到 50（暂定） | ⬜ |
+| [MOMO-US-705 AC#2](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 有屏幕的照常显示回复。说「大声一点」也会恢复声音，从静音前的大小往上加 | ⬜ |
+| [MOMO-US-705 AC#3](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 先把声音调回听得清的大小，再念完整的求助提示和号码，有屏幕的同时显示。调不回来时，屏幕上仍然有提示 | ⬜（须签字） |
+| [MOMO-US-705 AC#4](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 到头了就说已经最大或最小。「小声」和「最小」不会变成没有声音，「暗」和「最低」不会变成黑屏，最低都是 10（暂定） | ⬜ |
+| [MOMO-US-705 AC#5](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 彩屏的马上换。没有屏幕的和圆屏说做不了。设备回答没换成时，就说没换成 | ⬜ |
+| [MOMO-US-705 AC#6](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 按设备刚报告的数值回答，不问模型。设备没报的就说不知道，不猜 | ⬜ |
+| [MOMO-US-705 AC#7](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 网络只回答信号好不好。Wi-Fi 名、芯片温度和重启原因都没有保存、没有写进日志，也没有发出去 | ⬜（须签字） |
+| [MOMO-US-705 AC#8](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 都不执行。只会读状态、调音量、调亮度、换深浅色 | ⬜（须签字） |
+| [MOMO-US-705 AC#9](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 先照做或回答，歌从停下的地方接着放。「暂停」仍然只管歌，不改音量 | ⬜ |
+| [MOMO-US-705 AC#10](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 说明在这里调不了，手机上请按音量键。不说「调好了」，也不交给模型回答 | ⬜ |
+| [MOMO-US-705 AC#11](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 指令至少认对 57 句，没认出的当聊天。日常话一句都不执行，例如「我手机静音了没听到」「这里好安静」「我今天没电了」「天黑了」 | ⬜ |
+| [MOMO-US-705 AC#12](stories/skills/MOMO-US-705-more-device-commands.md#验收标准) | 识别正确的每次都照做，或者照实说做不了。不断线 | ⬜ |
+| [MOMO-US-706 AC#1](stories/skills/MOMO-US-706-say-it-again.md#验收标准) | 把上一条回复原样再念一次。不重新生成，聊天记录里不多出一条回复 | ⬜ |
+| [MOMO-US-706 AC#2](stories/skills/MOMO-US-706-say-it-again.md#验收标准) | 设备和手机通话再念一次完整的求助提示和号码，朗读没开也照样念。网页重新显示文字 | ⬜（须签字） |
+| [MOMO-US-706 AC#3](stories/skills/MOMO-US-706-say-it-again.md#验收标准) | 说这里还没有说过什么，不念手机上的内容。换了主人的设备也念不出前一位的内容 | ⬜（须签字） |
+| [MOMO-US-706 AC#4](stories/skills/MOMO-US-706-say-it-again.md#验收标准) | 从这条回复的开头重新念 | ⬜ |
+| [MOMO-US-706 AC#5](stories/skills/MOMO-US-706-say-it-again.md#验收标准) | 从下一句起变慢，音色不变，重新连接后还是慢的。说「正常速度」后恢复。只影响这台设备或这部手机 | ⬜ |
+| [MOMO-US-706 AC#6](stories/skills/MOMO-US-706-say-it-again.md#验收标准) | 说已经最慢，或者说这个音色调不了。不假装调了 | ⬜ |
+| [MOMO-US-706 AC#7](stories/skills/MOMO-US-706-say-it-again.md#验收标准) | 有屏幕的重新显示文字，没有屏幕的说明原因 | ⬜ |
+| [MOMO-US-706 AC#8](stories/skills/MOMO-US-706-say-it-again.md#验收标准) | 一句都不执行，例如「他说话很慢」「我再说一遍，我不想去」「日子过慢一点就好了」 | ⬜ |

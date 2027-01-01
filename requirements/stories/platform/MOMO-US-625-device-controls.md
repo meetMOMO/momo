@@ -5,7 +5,7 @@ status: In Review
 priority: Low
 epic: MOMO-EPIC-011
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2027-01-01
 tags: [device, mcp]
 dependsOn: [MOMO-US-622]
 signoff: [3, 4]
@@ -17,7 +17,7 @@ signoff: [3, 4]
 
 ## 范围边界
 
-用小智的设备控制协议，只开放音量和屏幕亮度。
+用小智的设备控制协议，只开放音量和屏幕亮度。圆屏见[故事 628](MOMO-US-628-display-voice-control.md)，静音、换深浅色和问状态见[故事 705](../skills/MOMO-US-705-more-device-commands.md)。
 
 不含摄像头、灯、家电、重启和升级，也不让模型自己决定调用什么。
 
@@ -34,7 +34,7 @@ signoff: [3, 4]
 ## 设计要点
 
 - 用固定的说法匹配，不依赖模型的工具调用。`qwen-plus-character` 支不支持没有核实。
-- 小智的设备控制正在换新版协议，先按 v2.6.0 实际支持的来。
+- 小智的设备控制有新旧两版协议，这里用旧版 `2024-11-05`。2027-01-01 读过 v2.8.1 的源码，旧版仍然支持。
 
 ## 依据
 
