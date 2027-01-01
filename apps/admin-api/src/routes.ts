@@ -271,7 +271,10 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
       intent: IntentHealth;
       latency: LatencyHealth;
     }>(c, 'health', screening.windowSeconds, intent.windowSeconds, latency.windowSeconds);
-    const { steps, faults } = await ask<{ steps: StepHealth[]; faults: FaultRow[] }>(c, 'fault_state');
+    const { steps, overdue, faults } = await ask<{ steps: StepHealth[]; overdue: boolean; faults: FaultRow[] }>(
+      c,
+      'fault_state'
+    );
     return c.json({
       ...state,
       // What the group on duty was told (MOMO-US-412). Nothing without a group.
@@ -290,6 +293,7 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
         : null,
       alerts: [
         ...alerts(state.queue),
+        ...(overdue ? ['retention'] : []),
         ...screeningAlerts(state.screening, screening),
         ...stepAlerts(steps),
         ...intentAlerts(state.intent, intent),

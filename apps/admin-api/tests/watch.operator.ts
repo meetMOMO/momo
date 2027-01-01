@@ -8,12 +8,12 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
-import { asUser, connect, noteStep, recordRegistration, sql } from '@meetmomo/momo-database';
+import { asUser, connect, noteStep, recordRegistration, sql, type StepFault } from '@meetmomo/momo-database';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import { json, minimax, minimaxAt, speechKey, speechLab } from '../../api/tests/speech-fixture.ts';
 import { groupSender } from '../dist/notify.js';
 import { watcher } from '../dist/watch.js';
-import { group, on, operator, rows, say, site } from './harness.ts';
+import { group, on, operator, rows, say, site, until as wait } from './harness.ts';
 
 test.after(() => operator.$client.end());
 const origin = 'https://admin.example.com';
@@ -78,6 +78,31 @@ async function lab(t: TestContext, oncall: object = {}) {
   };
 }
 const note = (folder: string, name: string, value: object) => writeFile(join(folder, name), JSON.stringify(value));
+// Regions and what they use belong to the whole database, and every test starts with its own.
+async function regions(t: TestContext, ...codes: string[]) {
+  const clear = async () => {
+    await rows(sql`delete from admin.routes`);
+    await rows(sql`delete from admin.providers`);
+    await rows(sql`delete from admin.regions`);
+  };
+  await clear();
+  t.after(clear);
+  for (const code of codes)
+    await rows(sql`insert into admin.regions(code,name,stored_in,computed_in) values(${code},${code},'{CN}','{CN}')`);
+}
+// Calls that happen at a minute of the clock the watch runs on.
+const calls =
+  ({ db, at }: Awaited<ReturnType<typeof lab>>) =>
+  async (minute: number, region: string, service: string, fault?: StepFault) => {
+    const now = new Date(at(minute)).toISOString();
+    await noteStep(db, 'generation', service, fault, region);
+    await rows(sql`update admin.steps set at=${now},since=case when failures=1 then ${now}::timestamptz else since end
+      where service=${service} and region=${region}`);
+  };
+const stepRows = async () =>
+  (await rows(sql`select step,service,region,failures from admin.steps order by step,region,service`)).map(
+    ({ step, service, region, failures }) => [step, service, region, failures].join(' ')
+  );
 
 test('412.1、412.2 · 聊天服务停了：两个后台一共发一条，重启后不重发，每小时提醒一次，恢复时写明停了多久', async t => {
   const { programs, texts, until, restart, clean } = await lab(t);
@@ -350,6 +375,227 @@ test('412.4 · 生成、朗读、识别连着失败才通知，写明环节和�
   clean(said, chat.user.replace('local:', ''), speechKey, outside.url, '你好');
 });
 
+test('412.4、414 · 两个区域用同一类服务，一个坏了一个好着：照样通知，写明哪个区域，它自己好了才算恢复', async t => {
+  const made = await lab(t);
+  const { texts, until, signIn } = made;
+  await regions(t, 'CN', 'SG');
+  const call = calls(made);
+  // Somebody in the region that works gets a reply after every one that fails.
+  const both = async (from: number, to: number, fault?: StepFault) => {
+    for (let minute = from; minute <= to; minute++) {
+      await call(minute, 'SG', 'external', fault);
+      await call(minute, 'CN', 'external');
+      await until(minute + 0.5, minute);
+    }
+  };
+  await both(0, 7, 'error');
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /^Momo 故障通知\n- 生成回复：连续失败（对方返回错误，先看密钥和余额），区域：SG。从 /);
+  // Nobody there tries again, and the other region goes on working.
+  for (let minute = 8; minute <= 40; minute++) {
+    await call(minute, 'CN', 'external');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 1);
+  assert.deepEqual(await stepRows(), ['generation external CN 0', 'generation external SG 8']);
+  await both(41, 46);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 生成回复：恢复了，持续了 41 分钟。/);
+  assert.deepEqual(await rows(sql`select * from admin.alerts`), []);
+
+  // Both at once are one notice that names both.
+  for (let minute = 50; minute <= 55; minute++) {
+    for (const region of ['SG', 'CN']) await call(minute, region, 'external', 'timeout');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 3);
+  assert.match(texts()[2]!, /生成回复：连续失败（超时），区域：CN、SG。从 /);
+  await rows(sql`update admin.steps set at=now()`);
+  assert.ok((await (await signIn('duty'))('/status')).body.alerts.includes('step_generation'));
+});
+
+test('412.4 · 我们自己的模型只有一份：一个区域答成了，别的区域也算好了', async t => {
+  const made = await lab(t);
+  await regions(t, 'CN', 'SG');
+  const call = calls(made);
+  for (let i = 0; i < 3; i++) for (const region of ['SG', 'US']) await call(0, region, 'own', 'timeout');
+  await call(0, 'JP', 'external', 'timeout');
+  await call(1, 'CN', 'own');
+  assert.deepEqual(await stepRows(), ['generation own CN 0', 'generation external JP 1']);
+});
+
+test('412.4、512 · 坏了以后换成另一类服务：故障到换好为止，再坏是另一次，从它自己开始的时候算', async t => {
+  const made = await lab(t);
+  const { texts, until } = made;
+  await regions(t, 'CN', 'SG');
+  const call = calls(made);
+  for (let minute = 0; minute < 10; minute++) {
+    await call(minute, 'SG', 'external', 'error');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 1);
+  // Somebody switches at minute ten. From here on the other service answers.
+  for (let minute = 10; minute < 30; minute++) {
+    await call(minute, 'SG', 'aliyun');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 生成回复：恢复了，持续了 10 分钟。/);
+  assert.deepEqual(await stepRows(), ['generation aliyun SG 0']);
+  for (let minute = 30; minute < 37; minute++) {
+    await call(minute, 'SG', 'aliyun', 'timeout');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 3);
+  const clock = (minute: number) =>
+    new Date(made.at(minute)).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+  assert.match(
+    texts()[2]!,
+    new RegExp(`^Momo 故障通知\n- 生成回复：连续失败（超时），区域：SG。从 .+ ${clock(30)} 开始`)
+  );
+});
+
+test('412.4、511 · 在后台停用，或者谁都不选，是有意关的：不通知，已经通知过的也不再提醒', async t => {
+  const made = await lab(t);
+  const { texts, until } = made;
+  await regions(t, 'CN', 'SG');
+  const call = calls(made);
+  const [{ id }] = await rows(
+    sql`insert into admin.providers(name,step,adapter,live) values('甲','reply','chat','{}') returning id`
+  );
+  await rows(sql`insert into admin.routes(region,step,providers) values('SG','reply',array[${id}::uuid])`);
+  for (let minute = 0; minute < 6; minute++) {
+    await call(minute, 'SG', 'external', 'error');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 1);
+  await rows(sql`update admin.providers set was=live,draft=live,live=null`);
+  await until(200, 6.5);
+  assert.equal(texts().length, 1);
+  assert.deepEqual(await rows(sql`select * from admin.alerts`), []);
+  // The same when nobody is chosen for the region at all.
+  const health = async (step: string) =>
+    (await rows(sql`select admin.step_health() as health`))[0].health.flatMap((row: any) =>
+      row.step === step ? `${row.region} ${row.service}` : []
+    );
+  await rows(sql`update admin.providers set live=was,was=null,draft=null`);
+  assert.deepEqual(await health('generation'), ['SG external']);
+  await rows(sql`update admin.routes set providers='{}'`);
+  assert.deepEqual(await health('generation'), []);
+  // What is written down about it goes with the next call of anybody.
+  await call(200, 'CN', 'external');
+  assert.deepEqual(await stepRows(), ['generation external CN 0']);
+
+  // Two services read aloud, and only the one that failed was stopped.
+  const voice = async (adapter: string, live: object | null) =>
+    (
+      await rows(sql`insert into admin.providers(name,step,adapter,draft,live)
+        values(${adapter},'speech',${adapter},'{}',${live && JSON.stringify(live)}) returning id`)
+    )[0].id as string;
+  const [kept, stopped] = [await voice('bailian', {}), await voice('minimax', null)];
+  await rows(
+    sql`insert into admin.routes(region,step,providers) values('SG','speech',array[${kept}::uuid,${stopped}::uuid])`
+  );
+  await rows(sql`insert into admin.steps(step,service,region,failures,fault,since,at) values
+    ('speech','minimax','SG',5,'error',now(),now()),('speech','aliyun','SG',5,'error',now(),now())`);
+  assert.deepEqual(await health('speech'), ['SG aliyun']);
+});
+
+test('412.4、402 · 部署和回退：另一个版本记下的不会误报，也不会一直挂着', async t => {
+  const made = await lab(t);
+  const { db, texts, until, consoles, key } = made;
+  await regions(t, 'CN', 'SG');
+  const call = calls(made);
+  const before = (fault: StepFault | null, service = 'external') =>
+    db.execute(sql`select note_step('generation',${service},${fault})`);
+  // One row for all regions, as the version before this left it. It is told without a region, and the first call of this
+  // version takes its place.
+  for (let i = 0; i < 3; i++) await before('error');
+  await until(4, 0);
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /生成回复：连续失败（对方返回错误，先看密钥和余额）。从 /);
+  for (let minute = 5; minute <= 10; minute++) {
+    await call(minute, 'CN', 'external');
+    await until(minute + 0.5, minute);
+  }
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知/);
+  assert.deepEqual(await stepRows(), ['generation external CN 0']);
+
+  // Back to the version before: it counts for all regions together, and nothing of ours outlives that.
+  for (let i = 0; i < 3; i++) await call(11, 'SG', 'external', 'error');
+  await before(null);
+  assert.deepEqual(await stepRows(), ['generation external  0']);
+  await before('timeout');
+  await before('timeout');
+  assert.deepEqual(await stepRows(), ['generation external  2']);
+  // It would keep an item that it does not know for ever. So it does not get to see it.
+  await rows(sql`insert into admin.alerts(item,says,since) values('retention','没有清掉',now()),('chat','停了',now())`);
+  const seen = async (statement: any) =>
+    ((await consoles[0]!.execute<{ found: any[] }>(statement)).rows[0]!.found ?? []).map(({ item }) => item).sort();
+  assert.deepEqual(await seen(sql`select admin.alert_state(${key}) as found`), ['chat']);
+  assert.deepEqual(await seen(sql`select admin.alert_state(${key},'{chat,retention,worker}') as found`), [
+    'chat',
+    'retention'
+  ]);
+  assert.deepEqual(await seen(sql`select admin.alert_state(${key},'{chat}') as found`), ['chat']);
+});
+
+test('412、506 · 过期的内容没有清掉就通知，清掉以后恢复；刚过期、早就清掉、收回的都不算', async t => {
+  const { user, signIn, texts, until } = await lab(t);
+  const { id, page } = await user();
+  const clean = () => rows(sql`select maintain_retention()`);
+  const late = async () => (await rows(sql`select admin.overdue() as late`))[0].late as boolean;
+  const sent = async (ago: string) => {
+    const { conversation } = await say(page, '九十天前的话');
+    await wait(
+      async () => (await rows(sql`select 1 from turns where conversation_id=${conversation} and state='committed'`))[0]
+    );
+    await rows(sql`update turns set received_at=now()-${ago}::interval,committed_at=now()-${ago}::interval
+      where conversation_id=${conversation}`);
+  };
+  const shared = (ago: string) =>
+    rows(sql`insert into exports(user_id,data_version,expires_at) values(${id},0,now()-${ago}::interval)`);
+  const login = (ago: string) =>
+    rows(sql`insert into login_sessions(id,user_id,expires) values(gen_random_uuid(),${id},now()-${ago}::interval)`);
+  await clean();
+  assert.equal(await late(), false);
+  // A worker that is restarted or busy is not behind yet.
+  await sent('90 days 50 minutes');
+  await shared('50 minutes');
+  await login('50 minutes');
+  assert.equal(await late(), false);
+  await until(10, 0);
+  assert.deepEqual(texts(), []);
+  for (const add of [() => sent('90 days 2 hours'), () => shared('2 hours'), () => login('2 hours')]) {
+    await add();
+    assert.equal(await late(), true);
+    await clean();
+    // What was cleaned long ago stays as an empty row.
+    assert.equal(await late(), false);
+  }
+
+  const duty = await signIn('duty');
+  assert.ok(!(await duty('/status')).body.alerts.includes('retention'));
+  await sent('95 days');
+  await until(20, 10.5);
+  assert.equal(texts().length, 1);
+  assert.match(
+    texts()[0]!,
+    /^Momo 故障通知\n- 到期清理：有内容过期超过 1 小时还没有清掉，用 \.\/momo\.sh logs worker 看原因。从 .+\n后台：.+\/admin\/status$/
+  );
+  const { alerts, notices } = (await duty('/status')).body;
+  assert.ok(alerts.includes('retention'));
+  assert.deepEqual(
+    notices.faults.map(({ name, state }: any) => [name, state]),
+    [['到期清理', 'told']]
+  );
+  await clean();
+  await until(30, 20.5);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 到期清理：恢复了/);
+});
+
 test('412.5 · 删除和申诉快超时，通知里只有条数和后台链接', async t => {
   const { user, texts, until, at, clean } = await lab(t);
   const someone = await user({ contact: true });
@@ -447,15 +693,22 @@ test('412 · 只有后台能读写通知的状态，别的角色和错的密钥�
     assert.rejects(work, (error: any) => /42501|M0401/.test(error.cause?.code), 'refused');
   await refused(consoles[0]!.execute(sql`select * from admin.alerts`));
   await refused(consoles[0]!.execute(sql`select note_step('speech','aliyun','error')`));
+  await refused(consoles[0]!.execute(sql`select note_step('speech','aliyun','error','CN','{aliyun}')`));
+  await refused(consoles[0]!.execute(sql`select note_closed('CN','[]')`));
+  await refused(consoles[0]!.execute(sql`select admin.overdue()`));
   await refused(consoles[0]!.execute(sql`select admin.alert_state('wrong')`));
+  await refused(consoles[0]!.execute(sql`select admin.alert_state('wrong','{chat}')`));
   await refused(consoles[0]!.execute(sql`select admin.keep_alerts('wrong','[]')`));
   await refused(consoles[0]!.execute(sql`select admin.watch_numbers('wrong',900)`));
   await refused(consoles[0]!.execute(sql`select admin.fault_state('wrong')`));
   await refused(db.execute(sql`select admin.alert_state(${key})`));
+  await refused(db.execute(sql`select admin.alert_state(${key},'{chat}')`));
   await refused(db.execute(sql`select * from admin.steps`));
   const worker = connect(on(process.env.TEST_WORKER_URL), 1);
   t.after(() => worker.$client.end());
   await refused(worker.execute(sql`select note_step('speech','aliyun','error')`));
+  await refused(worker.execute(sql`select note_step('speech','aliyun','error','CN','{aliyun}')`));
+  await refused(worker.execute(sql`select note_closed('CN','[]')`));
 
   await noteStep(db, 'speech', 'aliyun', 'error');
   await rows(sql`insert into admin.alerts(item,says,since) values('chat','停了',now())`);
