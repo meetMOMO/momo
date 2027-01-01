@@ -27,6 +27,7 @@ test('每张文案表两种语言的内容项相同', () => {
     'feedbackCopy',
     'memoryCopy',
     'onboardingWording',
+    'openingCopy',
     'pendingCopy',
     'peopleCopy',
     'protectionWording',

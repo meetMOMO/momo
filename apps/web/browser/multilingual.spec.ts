@@ -209,7 +209,7 @@ test('界面语言选择写入 localStorage，并在刷新后恢复', async ({ p
   await page.getByLabel('界面语言', { exact: true }).selectOption('en');
   await expect(page.getByLabel('Interface language', { exact: true })).toHaveValue('en');
   await expect(page.getByRole('region', { name: 'Memory & data', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Greetings', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Momo may speak first', exact: true })).toBeVisible();
   await expect(page.evaluate(() => globalThis.localStorage.getItem('momo.ui.language'))).resolves.toBe('en');
 
   await page.reload();
@@ -226,9 +226,9 @@ test('记忆日期、问候和智能体设置中的朗读选项跟随界面语�
   await mockChatApi(page);
   await page.goto('/chat');
 
-  const channelsPanel = page.getByRole('region', { name: 'Greetings', exact: true });
-  await expect(channelsPanel.getByRole('checkbox', { name: 'Allow in-app greetings' })).toBeVisible();
-  await expect(channelsPanel.getByText('Greetings · 1 unread')).toBeVisible();
+  const channelsPanel = page.getByRole('region', { name: 'Momo may speak first', exact: true });
+  await expect(channelsPanel.getByRole('checkbox', { name: 'Momo may speak first' })).toBeVisible();
+  await expect(channelsPanel.getByText('the day after a plan you confirmed', { exact: false })).toBeVisible();
 
   await expect(page.getByRole('heading', { name: /^Memory & data/ })).toBeVisible();
   await expect(page.getByText('Favorite color · purple', { exact: true })).toBeVisible();
@@ -241,7 +241,7 @@ test('记忆日期、问候和智能体设置中的朗读选项跟随界面语�
   await expect(page.getByText(/来源消息 #7.*2026\/12\/17/)).toBeVisible();
   await expect(page.getByRole('button', { name: '刷新记忆', exact: true })).toBeVisible();
 
-  await expect(page.getByRole('region', { name: '问候', exact: true }).getByText('问候 · 1 条未读')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Momo 可以先开口', exact: true })).toContainText('你确认过的安排过后');
   await page.getByRole('button', { name: '智能体设置', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -270,8 +270,8 @@ test('记忆、角色和频道错误提示及可访问名称跟随语言切换',
   );
   await expect(page.getByRole('button', { name: 'Refresh memory', exact: true })).toBeVisible();
 
-  const channelsPanel = page.getByRole('region', { name: 'Greetings', exact: true });
-  const greeting = channelsPanel.getByRole('checkbox', { name: 'Allow in-app greetings' });
+  const channelsPanel = page.getByRole('region', { name: 'Momo may speak first', exact: true });
+  const greeting = channelsPanel.getByRole('checkbox', { name: 'Momo may speak first' });
   await greeting.click();
   await expect(toast(page, 'The action did not complete. Try again.')).toBeVisible();
   await expect(greeting).not.toBeChecked();
@@ -293,8 +293,8 @@ test('记忆、角色和频道错误提示及可访问名称跟随语言切换',
   const chineseMemory = page.getByRole('region', { name: '记忆与数据', exact: true });
   await expect(chineseMemory.getByRole('alert')).toHaveText('无法访问记忆，请返回聊天确认登录状态。');
 
-  const chineseChannels = page.getByRole('region', { name: '问候', exact: true });
-  const chineseGreeting = chineseChannels.getByRole('checkbox', { name: '允许站内问候' });
+  const chineseChannels = page.getByRole('region', { name: 'Momo 可以先开口', exact: true });
+  const chineseGreeting = chineseChannels.getByRole('checkbox', { name: 'Momo 可以先开口' });
   await chineseGreeting.click();
   await expect(toast(page, '操作未完成，请重试。')).toBeVisible();
   await expect(chineseGreeting).not.toBeChecked();

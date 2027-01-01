@@ -9,6 +9,7 @@ export * from './feedback.js';
 export * from './language.js';
 export * from './memory.js';
 export * from './onboarding.js';
+export * from './opening.js';
 export * from './pending.js';
 export * from './people.js';
 export * from './product.js';

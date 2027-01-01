@@ -4,6 +4,8 @@ import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { notify } from './overlays';
 import { localSpeakerEmbedding } from './voice-input';
+import { openingCopy } from '@meetmomo/momo-wording';
+import type { Opening } from './opening';
 import type { Channels, MemoryStatus, RelationType, SpeakerModel, VoiceService } from '@meetmomo/momo-contract';
 import { usableSpeakerAudio, SpeakerVerifier } from './speaker-verification';
 import {
@@ -15,11 +17,6 @@ import {
 
 const copy = {
   'zh-CN': {
-    panel: '问候',
-    greeting: '允许站内问候',
-    resumeGreeting: '主动恢复问候',
-    inboxSummary: (count: number) => `问候 · ${count} 条未读`,
-    markRead: '标为已读',
     operationFailed: '操作未完成，请重试。',
     speechUnavailable: '语音暂不可用，文字仍可查看。',
     speakerPanel: '本机声纹验证',
@@ -74,11 +71,6 @@ const copy = {
     speakerMemoryUnavailable: '暂时无法读取人物列表。'
   },
   en: {
-    panel: 'Greetings',
-    greeting: 'Allow in-app greetings',
-    resumeGreeting: 'Resume greetings',
-    inboxSummary: (count: number) => `Greetings · ${count} unread`,
-    markRead: 'Mark as read',
     operationFailed: 'The action did not complete. Try again.',
     speechUnavailable: 'Speech is temporarily unavailable. You can still read the text.',
     speakerPanel: 'Local speaker verification',
@@ -225,7 +217,8 @@ export function ChannelsPanel({
   speakerEnabled,
   onSpeakerEnabled,
   onSpeakerChanged,
-  onSpeakerModel
+  onSpeakerModel,
+  onOpening
 }: {
   user: string;
   callActive?: boolean;
@@ -239,9 +232,12 @@ export function ChannelsPanel({
   onSpeakerEnabled: (enabled: boolean) => void;
   onSpeakerChanged: () => void;
   onSpeakerModel?: (model?: SpeakerModel) => void;
+  // What Momo asked first and nobody answered yet (MOMO-US-308). Must stay the same function.
+  onOpening?: (opening?: Opening) => void;
 }) {
   const language = useUiLanguage();
   const text = copy[language];
+  const first = openingCopy[language];
   const [status, setStatus] = useState<Channels>();
   const [version, bump] = useState(0);
   useEffect(() => {
@@ -276,6 +272,7 @@ export function ChannelsPanel({
           service: next.available.speechService
         });
         onAudio(next.available.speech && next.speech ? mode : false);
+        onOpening?.(next.available.greeting ? next.inbox[0] : undefined);
         setStatus(next);
       } catch {
         if (!guard.signal.aborted) {
@@ -295,7 +292,7 @@ export function ChannelsPanel({
       clearInterval(timer);
       guard.abort();
     };
-  }, [version, user, onAudio, onSpeech, onInput, onSpeakerModel, reset]);
+  }, [version, user, onAudio, onSpeech, onInput, onSpeakerModel, onOpening, reset]);
   async function change(path: string, body?: unknown) {
     try {
       await api(path, body ? 'PUT' : 'POST', body);
@@ -308,7 +305,7 @@ export function ChannelsPanel({
   const voiceprint = !serverBuild && status?.available.input;
   if (!status || (!status.available.greeting && !voiceprint)) return null;
   return (
-    <section className="channel-panel" aria-label={voiceprint ? text.speakerPanel : text.panel}>
+    <section className="channel-panel" aria-label={voiceprint ? text.speakerPanel : first.allow}>
       {status.available.greeting && (
         <>
           <label>
@@ -322,18 +319,14 @@ export function ChannelsPanel({
                 })
               }
             />{' '}
-            {text.greeting}
+            {first.allow}
           </label>
-          {status.paused && <button onClick={() => void change('/greeting/resume')}>{text.resumeGreeting}</button>}
-          <details>
-            <summary>{text.inboxSummary(status.inbox.filter(g => !g.read_at).length)}</summary>
-            {status.inbox.map(g => (
-              <div key={g.id}>
-                {g.body}
-                {!g.read_at && <button onClick={() => void change(`/greeting/${g.id}/read`)}>{text.markRead}</button>}
-              </div>
-            ))}
-          </details>
+          <p>{status.quieted ? first.quieted : status.greeting && !status.plans ? first.plans : first.about}</p>
+          {status.greeting && status.paused && (
+            <p>
+              {first.paused} <button onClick={() => void change('/greeting/resume')}>{first.resume}</button>
+            </p>
+          )}
         </>
       )}
       {voiceprint &&

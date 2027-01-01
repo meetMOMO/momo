@@ -21,7 +21,7 @@ test('capabilities are honoured on a host that is not localhost', async ({ page 
   await page.goto('/');
   expect(await page.evaluate(() => location.hostname)).toBe('momo.test');
   for (const name of ['录音', '连续对话']) await expect(page.getByRole('button', { name, exact: true })).toBeEnabled();
-  await expect(page.getByRole('checkbox', { name: '允许站内问候' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Momo 可以先开口' })).toBeVisible();
   await expect(page.getByText('只听我的声音')).toHaveCount(0);
   await page.getByLabel('消息', { exact: true }).fill('打字照常');
   await page.getByRole('button', { name: '发送', exact: true }).click();
