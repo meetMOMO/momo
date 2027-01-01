@@ -132,8 +132,9 @@ export function deviceControls(timeoutMs = 3000): Controls {
   async function use(name: string, args: object, until: number) {
     const answer = await ask('tools/call', { name, arguments: args }, until);
     const result = answer?.result;
-    if (!plainObject(result) || result.isError === true) return;
-    const [content] = Array.isArray(result.content) ? result.content : [];
+    // Every answer that worked has content. Without any, nobody knows whether the device did it.
+    if (!plainObject(result) || result.isError === true || !Array.isArray(result.content)) return;
+    const [content] = result.content;
     return plainObject(content) && typeof content.text === 'string' ? content.text : '';
   }
   async function level(target: Target, until: number) {

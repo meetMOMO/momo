@@ -247,6 +247,39 @@ test('406.6 · 剩余字数不够时不发给 MiniMax，两个人同时朗读也
   );
 });
 
+test('406.6 · 当天的字数用完以后，过了零点重新算；按设定的时区换日，不按世界时', async t => {
+  const service = await minimax(t);
+  const { engine, connectTo, account, usage } = await setup(t, service.url);
+  const chat = await account();
+  await chat.toggle(true, service.url);
+  // A day nothing else here uses, two minutes before its midnight in Shanghai. In London it is still the afternoon.
+  const midnight = Date.parse('2031-03-05T00:00:00+08:00');
+  let now = midnight - 2 * 60_000;
+  engine.clock = () => new Date(now);
+  assert.equal(engine.budget.timezone, 'Asia/Shanghai');
+  const reply = await chat.send('今天散步');
+  const need = billedCharacters(reply.reply);
+  // Room for this one only.
+  connectTo(service.url, need);
+  assert.equal(await chat.hear(reply.reply_id), 200);
+  assert.equal(await usage(), need);
+  const late = await chat.send('又去散步了');
+  assert.equal(late.kind, 'normal');
+  assert.equal(await chat.hear(late.reply_id), 409);
+  now = midnight - 1000;
+  assert.equal(await chat.hear(late.reply_id), 409);
+  assert.equal(service.calls.length, 1);
+
+  now = midnight + 1000;
+  assert.equal(await usage(), 0);
+  assert.equal(await chat.hear(late.reply_id), 200);
+  assert.equal(service.calls.length, 2);
+  assert.equal(await usage(), need);
+  // And the new day has the same limit.
+  assert.equal(await chat.hear((await chat.send('还在散步')).reply_id), 409);
+  assert.equal(service.calls.length, 2);
+});
+
 test('406.7 · 全部删除后写明文字发给过 MiniMax；没听过或根本没连上的账号不写', async t => {
   const service = await minimax(t);
   const { connectTo, account } = await setup(t, service.url);

@@ -4,6 +4,7 @@ import { clean } from './clean';
 import type { Voices } from '@meetmomo/momo-contract';
 import { mockServer } from './mock';
 import { alert, status, toast } from '../browser/overlays.ts';
+import { microphone, released, signal, start } from '../browser/voice-fixture.ts';
 
 // MOMO-US-401 AC4, AC5 and MOMO-US-408 AC7 against the built server page.
 const dist = new URL('../dist-server/', import.meta.url);
@@ -1996,4 +1997,51 @@ test('MOMO-US-411 AC2 · the picker fits a phone', async ({ page }) => {
   for (const part of [picker, services, list])
     expect(await part.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   await expect(picker.getByRole('button', { name: '使用这个音色' })).toBeInViewport();
+});
+
+test('405.3 · 识别失败、超时、同时太多和没有听清都写明，只问一次，什么都不发，已打的字还在，可以接着打', async ({
+  page,
+  browserName
+}) => {
+  // The made-up microphone was written for Chromium. The nightly run opens this page in WebKit and Firefox too.
+  test.skip(browserName !== 'chromium');
+  const state = await mockServer(page);
+  Object.assign(state, { signedIn: true, onboarding: 'done' });
+  state.available = { greeting: false, speech: false, input: true };
+  state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
+  await microphone(page);
+  let asked = 0;
+  let answer: { status?: number; json: object } = { json: {} };
+  await page.route('**/api/local/transcribe', route => {
+    asked++;
+    return route.fulfill(answer);
+  });
+  await page.goto('/');
+  const box = page.getByLabel('消息', { exact: true });
+  await box.fill('打到一半');
+  for (const [reply, notice] of [
+    [{ status: 503, json: { error: 'unavailable' } }, '语音识别失败'],
+    [{ status: 504, json: { error: 'timeout' } }, '语音识别超时'],
+    [{ status: 429, json: { error: 'unavailable' } }, '语音识别失败'],
+    [{ json: { text: ' ' } }, '没有听清，请重新录音']
+  ] as const) {
+    answer = reply;
+    const before = asked;
+    await start(page, '录音');
+    await expect(page.getByText(notice)).toHaveCount(0);
+    await signal(page, 'segment');
+    await page.getByRole('button', { name: '结束录音', exact: true }).click();
+    await expect(page.getByText(notice)).toBeVisible();
+    await released(page);
+    await expect(box).toHaveValue('打到一半');
+    expect(asked).toBe(before + 1);
+  }
+  await clean(page, 'a failed recording');
+  expect(state.turns).toEqual([]);
+  await box.fill('打到一半，接着打完');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.mine')).toHaveText('打到一半，接着打完');
+  expect(state.turns).toHaveLength(1);
+  expect(asked).toBe(4);
+  expect(state.unexpected).toEqual([]);
 });

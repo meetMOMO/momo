@@ -163,7 +163,7 @@
 | [MOMO-US-601 手机和设备各有自己的登录，丢了哪一台就停掉哪一台](stories/platform/MOMO-US-601-client-tokens.md) | Critical | In Review | 0/8 | MOMO-US-401 |
 | [MOMO-US-602 接口有版本、有文档，服务器升级后旧 App 照样能用](stories/platform/MOMO-US-602-versioned-api.md) | High | In Review | 4/7 | MOMO-US-601 |
 | [MOMO-US-603 连上语音通道，说完一句就能听到回复](stories/platform/MOMO-US-603-voice-channel.md) | Critical | In Review | 2/11 | MOMO-US-405、MOMO-US-406、MOMO-US-601 |
-| [MOMO-US-604 手机上聊到一半，换到网页接着聊](stories/platform/MOMO-US-604-multi-client.md) | High | In Review | 1/6 | MOMO-US-001、MOMO-US-601 |
+| [MOMO-US-604 手机上聊到一半，换到网页接着聊](stories/platform/MOMO-US-604-multi-client.md) | High | In Review | 2/6 | MOMO-US-001、MOMO-US-601 |
 | [MOMO-US-605 手机用自己的语音格式，换网络也不断，出错说得清](stories/platform/MOMO-US-605-phone-voice-format.md) | High | In Review | 2/6 | MOMO-US-602、MOMO-US-603 |
 
 ## MOMO-EPIC-010
@@ -188,7 +188,7 @@
 | [MOMO-US-622 对着小智设备喊一声，就能和 Momo 聊](stories/platform/MOMO-US-622-device-voice.md) | Critical | In Review | 0/9 | MOMO-US-603、MOMO-US-621 |
 | [MOMO-US-623 没有屏幕的设备，也能听到求助提示，知道对面是 AI](stories/platform/MOMO-US-623-spoken-safety.md) | Critical | In Review | 0/8 | MOMO-US-002、MOMO-US-622 |
 | [MOMO-US-624 家里别人也会说话，设备不乱记，也不把我的私事说出去](stories/platform/MOMO-US-624-shared-room.md) | Critical | In Review | 0/8 | MOMO-US-112、MOMO-US-622 |
-| [MOMO-US-625 说一声就能调设备的音量和亮度](stories/platform/MOMO-US-625-device-controls.md) | Low | In Review | 2/5 | MOMO-US-622 |
+| [MOMO-US-625 说一声就能调设备的音量和亮度](stories/platform/MOMO-US-625-device-controls.md) | Low | In Review | 3/5 | MOMO-US-622 |
 | [MOMO-US-626 圆屏上是同一只猫的脸](stories/platform/MOMO-US-626-round-face.md) | Medium | In Progress | 1/4 | MOMO-US-622 |
 | [MOMO-US-627 用手机或网页通过蓝牙设置圆屏](stories/platform/MOMO-US-627-display-setup.md) | High | In Review | 0/9 | MOMO-US-611、MOMO-US-613、MOMO-US-621、MOMO-US-626 |
 

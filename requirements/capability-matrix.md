@@ -629,7 +629,7 @@
 | [MOMO-US-603 AC#11](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 只断开这一条连接，其他人不受影响，内存不持续增长 | ⚠️（须签字） |
 | [MOMO-US-604 AC#1](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 网页 2 秒内（暂定）显示这条消息，随后显示回复，顺序和手机一致 | ⚠️ |
 | [MOMO-US-604 AC#2](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 两条都在，都有回复，两边的先后顺序相同 | ✅ |
-| [MOMO-US-604 AC#3](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 补齐缺的内容，不重复，不漏掉。显示的是现在的版本 | ⚠️ |
+| [MOMO-US-604 AC#3](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 补齐缺的内容，不重复，不漏掉。显示的是现在的版本 | ✅ |
 | [MOMO-US-604 AC#4](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上随之消失。手机当时没联网的，联网后先清掉再显示 | ⚠️（须签字） |
 | [MOMO-US-604 AC#5](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 看不到 A 的任何内容 | ⚠️（须签字） |
 | [MOMO-US-604 AC#6](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上的开关跟着变，下一条回复不再朗读，也不再用记忆 | ⚠️（须签字） |
@@ -730,7 +730,7 @@
 | [MOMO-US-625 AC#2](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 有屏幕的变暗。没有的说明这台不支持 | ✅ |
 | [MOMO-US-625 AC#3](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 都不执行。只会调用音量和亮度 | ⚠️（须签字） |
 | [MOMO-US-625 AC#4](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 说明文字不进入模型，回复不受影响 | ⚠️（须签字） |
-| [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ⚠️ |
+| [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ✅ |
 | [MOMO-US-626 AC#1](stories/platform/MOMO-US-626-round-face.md#验收标准) | 得到六张只有脸的图。耳朵和脸都在圆圈里，下巴不碰到固件画声波的地方。待机和眨眼只有眼睛不同 | ✅ |
 | [MOMO-US-626 AC#2](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每张是固件能解的 JPEG，大小不超限，校验值正确。固件不会把它认成别的角色去改画眼睛 | ⚠️ |
 | [MOMO-US-626 AC#3](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每种状态的脸都对，颜色和清晰度正常 | ⬜ |
