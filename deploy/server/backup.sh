@@ -142,10 +142,9 @@ copy_register() {
     }
   fi
   # The note alone is not enough: the file may be damaged, closed with a key that was changed since, or older than the note
-  # when the connection went after the note was written and before the new file took its place. And one from before the
-  # colours were taken out of the register still holds them, although nothing else in it changed (MOMO-US-103).
+  # when the connection went after the note was written and before the new file took its place.
   if [ "${note#* }" != "$head" ] || ! { copy=$(away 'cat register.momo' </dev/null | seal "$version" open); } 2>/dev/null ||
-    [[ $copy != "{\"head\":{\"seq\":${head% *},\"digest\":\"${head#* }\"},"* || $copy == *'\"profile\": {'* ]]; then
+    [[ $copy != "{\"head\":{\"seq\":${head% *},\"digest\":\"${head#* }\"},"* ]]; then
     if ! read_register "$version" | seal "$version" seal >state/register.momo; then
       rm -f state/register.momo
       # The register is read with the password in .env, which the database learns only from a deployment.
@@ -399,13 +398,21 @@ on_side() {
     dc "$(saved current)" run --rm --no-deps -T -e DATABASE_URL migrate "$@"
 }
 restore() {
-  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem old public='' still='服务照常' staff
+  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem kinds old public='' still='服务照常' staff
   is_backup "$name" || fail '没有这份备份。用 ./momo.sh backup list 看有哪些，写文件名，不带目录。'
   file=backups/$name
   # The one before may have stopped halfway.
   [ ! -f state/closed ] || still='服务仍然关着'
   docker run --rm --network none "momo-server:$version" test -f packages/database/dist/replay.js </dev/null 2>/dev/null ||
     fail "现在运行的版本还没有恢复功能，先部署新的版本。没有开始，${still}。"
+  # After a rollback the register may say things that only the newer version knows. This one would take it for damaged, and
+  # say so after the service was stopped. A database that does not answer is looked at further down.
+  kinds=$(psql "$version" -c "select distinct record::jsonb->>'op' from recovery.journal" </dev/null 2>/dev/null) || kinds=''
+  # shellcheck disable=SC2016,SC2086
+  docker run --rm --network none "momo-server:$version" sh -c 'for kind; do
+      grep -q "'"'"'$kind'"'"'" packages/database/dist/recovery.js || exit 1
+    done' sh $kinds </dev/null 2>/dev/null ||
+    fail "删除登记是比 $version 新的版本写的，$version 读不懂，恢复不了，加 lost 也不行。先部署写下登记的那个版本，或者更新的，再恢复。没有开始，${still}。"
   # As before a deployment. Further down the service is stopped already, and the programs would not start again.
   problem=$(all_problems "$version")
   [ -z "$problem" ] || fail "没有开始，${still}。请先改好 .env：

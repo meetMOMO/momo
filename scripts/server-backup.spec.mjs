@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { daysAgo, digest, opened, sealed, server, time } from './server-stand-in.mjs';
+import { root } from './workspace.mjs';
 
 // MOMO-US-402 AC6 and 8, without Docker. `node scripts/server-drill-light.mjs` does the same with a real database.
 test('402.6 · 存放位置和天数没有默认值，缺了或写错都逐条说明', t => {
@@ -306,23 +307,29 @@ test('402.7 · 核对记录先写好、登记还没换上就断了线，下一�
   assert.match(opened(key, register), /^\{"head":\{"seq":3,/);
 });
 
-// The register away from here is replaced when its head changed, and taking words out of old entries does not change it.
-test('103.1 · 登记里去掉颜色以后，服务器外那一份下一次核对就换掉，不留着那个词', t => {
-  const { place, run, key } = server(t);
-  const register = join(place, 'far/register.momo');
-  assert.equal(run('backup', 'register').status, 0);
-  const record = '{"op": "agent-color", "data": {"profile": {"favoriteColor": "孔雀绿"}, "user_id": "local:a"}}';
-  const head = { seq: 3, digest };
-  writeFileSync(register, sealed(key, JSON.stringify({ head, journal: [{ seq: 1, record, digest }], sent: [] })));
-  rmSync(join(place, 'state/register'));
-  const { status, output } = run('backup', 'register');
-  assert.equal(status, 0, output);
-  assert.doesNotMatch(opened(key, register), /孔雀绿/);
-  // And then it is left alone again.
-  const placed = readFileSync(register);
-  rmSync(join(place, 'state/register'));
-  assert.equal(run('backup', 'register').status, 0);
-  assert.ok(readFileSync(register).equals(placed));
+// A version from before a migration runs on the new database after a rollback, and would take the register for damaged.
+test('402.7 · 删除登记里有现在的版本读不懂的内容时，恢复在停服务以前就说明要先部署哪个版本', t => {
+  const { run, answer, place, key } = server(t);
+  const backup = daysAgo(1);
+  writeFileSync(join(place, 'backups', backup), sealed(key, 'a dump'));
+  answer('kinds', 'erase\nfrom-a-newer-version\n');
+  for (const extra of [[], ['lost']]) {
+    const { status, stderr } = run('restore', backup, ...extra);
+    assert.equal(status, 1);
+    assert.match(stderr, /比 v1 新的版本写的，v1 读不懂[\s\S]*没有开始，服务照常/);
+  }
+  assert.ok(!existsSync(join(place, 'answers/replayed')));
+  // Whatever the database writes down this version can read.
+  const migrations = join(root, 'packages/database/drizzle');
+  const kinds = readdirSync(migrations)
+    .filter(name => name.endsWith('.sql'))
+    .flatMap(name =>
+      [...readFileSync(join(migrations, name), 'utf8').matchAll(/'op','([a-z-]+)'/g)].map(([, op]) => op)
+    );
+  assert.ok(new Set(kinds).size > 9);
+  answer('kinds', [...new Set(kinds)].join('\n'));
+  assert.match(run('restore', backup).output, /换上恢复好的数据库/);
+  assert.ok(existsSync(join(place, 'answers/replayed')));
 });
 
 test('402.7 · 服务器外只有登记、没有核对记录：是自己写的就补上，别的数据库写的不动，并说明怎么办', t => {

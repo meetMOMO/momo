@@ -121,6 +121,10 @@ case "$all" in
   *'ps --status running -q admin') [ -e no-console ] || echo c0ffee ;;
   *'up -d --wait '*' web') cp ../.env running; [ ! -e no-web ] ;;
   *'ollama ps'*) echo 'qwen3:8b 100% CPU'; sleep 1; echo; echo ;;
+  *"distinct record::jsonb->>'op' from recovery.journal") cat kinds 2>/dev/null || true ;;
+  *'grep -q'*packages/database/dist/recovery.js*)
+    while [ "$1" != sh ]; do shift; done
+    cd '${root}' && exec "$@" ;;
   *'replay.js replay'*) if [ -e no-replay ]; then exit 137; fi; cat >replayed ;;
   *'select seq,digest from recovery.head'*) echo '3 ${digest}' ;;
   *'or exists(select 1 from recovery.journal'*) cat known 2>/dev/null || echo t ;;
