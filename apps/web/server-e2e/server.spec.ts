@@ -1188,6 +1188,7 @@ test('AC5 · voice controls follow what the server reports, without a reload; vo
 });
 
 test('AC5 · a refused send keeps the text and does not ask the user to check a model', async ({ page }) => {
+  await page.clock.install({ time: '2026-12-22T02:00:00Z' });
   const state = await mockServer(page);
   Object.assign(state, { signedIn: true, onboarding: 'done' });
   state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
@@ -1197,7 +1198,14 @@ test('AC5 · a refused send keeps the text and does not ask the user to check a 
   await page.goto('/');
   const box = page.getByLabel('消息', { exact: true });
   await box.fill('今天路过一片银杏林。');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  await send.click();
+  // An earlier try may still be checked. Only a refusal that lasts means that it was not sent (001.14).
+  await expect(alert(page)).toHaveText('不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。');
+  await expect(box).toHaveValue('今天路过一片银杏林。');
+  await expect(send).toBeEnabled();
+  await page.clock.fastForward(21_000);
+  await send.click();
   await expect(alert(page)).toHaveText('消息没发出去，请再发一次。');
   await expect(box).toHaveValue('今天路过一片银杏林。');
 });
