@@ -61,7 +61,16 @@ test('注册说明的文字变了，版本号也要跟着变', () => {
   const { signupCopy } = wording;
   const text = JSON.stringify([signupCopy['zh-CN'].notice, signupCopy.en.notice]);
   expect({ version: signupNoticeVersion, text: createHash('sha256').update(text).digest('hex') }).toEqual({
-    version: '2027-01-01',
-    text: 'd24b8311918a78b2fdd8c78bfb854608405ece8ccb8bfc1c899f20d55840d3f1'
+    version: '2027-01-01-2',
+    text: 'ad8961cd413f4075c30beec0354987584a40a80c848081f8b4497e8bb64430a6'
   });
+});
+
+// MOMO-US-404: the debug switch can change after somebody agreed, and with it off staff can neither read nor reset.
+test('注册说明不写死工作人员现在能不能看聊天，只说可能，再指到聊天页上那一行', () => {
+  const said = (language: 'zh-CN' | 'en') => wording.signupCopy[language].notice.lines.join('\n');
+  expect(said('zh-CN')).toMatch(/工作人员可能会查看你的聊天和记忆，也可能重置你的口令。现在能不能看，聊天页上会写明/);
+  expect(said('zh-CN')).not.toMatch(/现在是调试期间|工作人员可以/);
+  expect(said('en')).toMatch(/staff may view .* may reset your password\. The chat page says whether/);
+  expect(said('en')).not.toMatch(/[Ss]taff can/);
 });

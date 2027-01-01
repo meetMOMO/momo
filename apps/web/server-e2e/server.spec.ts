@@ -104,6 +104,9 @@ test('AC4 · the home page is the chat and every other address is not found, wit
   await expect(page.locator('.login-panel')).toBeVisible();
 });
 
+// True whether the debug switch is on or off, which is what the line over the chat tells (MOMO-US-503).
+const staffLine =
+  '调试期间，工作人员可能会查看你的聊天和记忆，也可能重置你的口令。现在能不能看，聊天页上会写明。出现危机时，值班的人可以查到你填的紧急联系人。以上每次都会留下记录。';
 test('404 · 有邀请码才注册：先看到说明，码不对时留在表单里，成功后直接进去', async ({ page }) => {
   const state = await mockServer(page);
   state.signupOpen = true;
@@ -113,9 +116,7 @@ test('404 · 有邀请码才注册：先看到说明，码不对时留在表单�
   const form = page.locator('.signup-form');
   await expect(form).toContainText('发给阿里云');
   await expect(form).toContainText('MiniMax 或阿里云');
-  await expect(form).toContainText(
-    '工作人员可以查看你的聊天和记忆，可以查到紧急联系人，也可以重置你的口令。每次都会留下记录'
-  );
+  await expect(form).toContainText(staffLine);
   await clean(page, 'signup');
   await form.getByLabel('邀请码').fill('BAD-CODE');
   await form.getByLabel('账号名').fill('xiaoyu');
@@ -594,7 +595,7 @@ test('503 · 常驻说明跟着调试开关变；没同意新说明时先确认�
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
   await expect(page.getByRole('region', { name: '记忆与数据', exact: true })).toBeVisible();
   const ask = page.locator('.access-panel');
-  await expect(ask).toContainText('工作人员可以查看你的聊天和记忆');
+  await expect(ask).toContainText(staffLine);
   await clean(page, 'agree');
   await ask.getByRole('checkbox').check();
   await ask.getByRole('button', { name: '同意并继续聊天' }).click();
