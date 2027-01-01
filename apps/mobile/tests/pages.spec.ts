@@ -16,7 +16,8 @@ const phone = vi.hoisted(() => ({
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
   signIn: (async () => {}) as () => Promise<unknown>,
-  opened: [] as string[]
+  opened: [] as string[],
+  asked: [] as [string, string, { text: string; onPress?: () => void }[]][]
 }));
 vi.mock('react', async original => ({ ...(await original<object>()), ...(await import('./page.ts')).hooks }));
 vi.mock('react-native', () => {
@@ -27,6 +28,7 @@ vi.mock('react-native', () => {
         .concat(['TextInput', 'View'])
         .map(name => [name, part(name)])
     ),
+    Alert: { alert: (...asked: (typeof phone.asked)[number]) => void phone.asked.push(asked) },
     AccessibilityInfo: { announceForAccessibility: (text: string) => void phone.spoken.push(text) },
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: {
@@ -91,7 +93,7 @@ const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
-  Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], app: {}, language: 'zh', state: {} });
+  Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -282,6 +284,36 @@ test('503 · App 里的说明旧了，同意不了时说明要更新 App，不�
     .props.onPress();
   const said = '说明刚刚更新过。请更新 App，看过新的说明并同意。';
   await vi.waitFor(() => expect(page.all(Problem).map(({ props }) => failed(props.error))).toEqual([said]));
+});
+
+test.each([
+  ['zh', '2025/12/30 21:40', /^删掉 12\/30 21:40 开始的会话/],
+  ['en', '12/30/2025, 09:40 PM', /^Delete the conversation started on 12\/30, 09:40\sPM and/]
+])('001.11 · 手机上删除会话前，写明是哪天几点开始的那一段，不是今年的带年份（%s）', async (language, old, question) => {
+  vi.setSystemTime(new Date(2026, 11, 31, 12));
+  const [mine, other] = [2026, 2025].map(year => ({
+    id: String(year),
+    created_at: new Date(year, 11, 30, 21, 40).toISOString()
+  }));
+  Object.assign(phone, { language, state: { account: { agreed: true, conversations: [mine, other] } } });
+  const called: string[] = [];
+  phone.call = async (method, path) => void called.push(`${method} ${path}`);
+  vi.resetModules();
+  const { FlatList, Pressable } = await import('react-native');
+  const { default: Conversations } = await import('../app/index.tsx');
+  page = show(Conversations);
+  const [list] = page.all(FlatList);
+  const row = (item: unknown) => {
+    const shown = show(() => list!.props.renderItem({ item }));
+    return shown.all(Pressable).find(({ props }) => props.accessibilityLabel)!.props;
+  };
+  expect(row(other).accessibilityLabel.replace(/\s/g, ' ')).toContain(` · ${old}`);
+  row(mine).onPress();
+  const [[, text, buttons]] = phone.asked as [(typeof phone.asked)[number]];
+  expect(text).toMatch(question);
+  expect(called).toEqual([]);
+  buttons.at(-1)!.onPress!();
+  await vi.waitFor(() => expect(called).toEqual(['DELETE /conversations/2026']));
 });
 
 // What D-31 wants people told before they join. Accounts from before this line see it when they agree again.

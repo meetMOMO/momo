@@ -254,7 +254,15 @@ export const uiWording: Wording<typeof table> = {
   }
 };
 export type UiKey = keyof (typeof table)['zh-CN'];
-// When something happened, as in “12/31 14:20”. The lists of conversations call each one by when it was started: a number
-// would move on to another conversation as soon as one is removed.
-export const when = (language: UiLanguage, time: string) =>
-  new Date(time).toLocaleString(language, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+// When something happened, as in “12/31 14:20”, with the year if it was another one. The lists of conversations call each one
+// by when it was started: a number would move on to another conversation as soon as one is removed.
+export const when = (language: UiLanguage, time: string) => {
+  const date = new Date(time);
+  return date.toLocaleString(language, {
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+};

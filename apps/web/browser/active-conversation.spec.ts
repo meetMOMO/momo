@@ -172,7 +172,7 @@ for (const [locale, list, names, remove, question, confirm] of [
   [
     'zh-CN',
     '会话列表',
-    ['12/31 09:05', '12/30 21:40', '12/2 08:00'],
+    ['12/31 09:05', '12/30 21:40', '12/2 08:00', '2025/12/31 09:05'],
     '移除本会话',
     '移除 12/30 21:40 开始的会话和里面的消息？',
     '移除'
@@ -180,7 +180,7 @@ for (const [locale, list, names, remove, question, confirm] of [
   [
     'en',
     'Conversations',
-    ['12/31, 09:05 AM', '12/30, 09:40 PM', '12/2, 08:00 AM'],
+    ['12/31, 09:05 AM', '12/30, 09:40 PM', '12/2, 08:00 AM', '12/31/2025, 09:05 AM'],
     'Remove conversation',
     'Remove the conversation started on 12/30, 09:40 PM and its messages?',
     'Remove'
@@ -196,10 +196,14 @@ for (const [locale, list, names, remove, question, confirm] of [
         viewport: { width, height: 700 }
       });
       const page = await context.newPage();
+      // The last one is from the same minute a year before.
+      await page.clock.setFixedTime(new Date('2026-12-31T04:00:00Z'));
+      const device = { client: 'device', name: '客厅书架上的那台小智' };
       const conversations = [
-        { id: 'third', created_at: '2026-12-31T01:05:00Z', client: 'device', name: '客厅书架上的那台小智' },
-        { id: 'second', created_at: '2026-12-30T13:40:00Z', client: 'web', name: null },
-        { id: 'first', created_at: '2026-12-02T00:00:00Z', client: 'web', name: null }
+        { id: 'fourth', created_at: '2026-12-31T01:05:00Z', ...device },
+        { id: 'third', created_at: '2026-12-30T13:40:00Z', client: 'web', name: null },
+        { id: 'second', created_at: '2026-12-02T00:00:00Z', client: 'web', name: null },
+        { id: 'first', created_at: '2025-12-31T01:05:00Z', ...device }
       ];
       await page.route('**/api/chat/**', async route => {
         const { pathname } = new URL(route.request().url());
@@ -221,14 +225,14 @@ for (const [locale, list, names, remove, question, confirm] of [
           });
         return route.fulfill({ status: 404 });
       });
-      await page.goto('/chat/second');
+      await page.goto('/chat/third');
       const menu = page.getByRole('button', { name: locale === 'en' ? 'Chat menu' : '会话与设置', exact: true });
       const open = async () => {
         if (width === 320) await menu.click();
       };
       const entries = page.getByRole('navigation', { name: list }).getByRole('button');
       await open();
-      await expect(entries).toHaveText([new RegExp(`^${names[0]}`), names[1], names[2]]);
+      await expect(entries).toHaveText([new RegExp(`^${names[0]}`), names[1], names[2], new RegExp(`^${names[3]}`)]);
       // All of each time can be read, next to the long name of a device too.
       for (const entry of await entries.all())
         expect(
@@ -238,6 +242,9 @@ for (const [locale, list, names, remove, question, confirm] of [
             return words.getBoundingClientRect().right <= button.getBoundingClientRect().right;
           })
         ).toBe(true);
+      // And so can the beginning of that name, however long the time is.
+      for (const origin of await entries.locator('.conversation-origin').all())
+        expect((await origin.boundingBox())!.width).toBeGreaterThan(50);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(
         0
       );
@@ -246,6 +253,6 @@ for (const [locale, list, names, remove, question, confirm] of [
       await expect(page.getByRole('alertdialog')).toContainText(question);
       await answer(page, confirm);
       await open();
-      await expect(entries).toHaveText([new RegExp(`^${names[0]}`), names[2]]);
+      await expect(entries).toHaveText([new RegExp(`^${names[0]}`), names[2], new RegExp(`^${names[3]}`)]);
       await context.close();
     });
