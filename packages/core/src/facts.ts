@@ -47,6 +47,41 @@ export const cues = {
 export const factRequest =
   /[?？]|什么|啥|哪|谁|怎么|多少|吗|么|呢|来着|记得|知道|记不记得|告诉我|说说|回忆|重复|列出|按|根据|推荐|建议|安排|帮我|(?:名字|姓名|称呼|昵称|现居地|兴趣|爱好|偏好|颜色)[。！!\s]*$|\b(?:what|which|who|where|how|remember|know|tell|recall|suggest|recommend|based on|suits?|fits?)\b/i;
 
+// Whose name or home a question is about. “我妈叫什么名字”, “这首歌叫什么” and “我钥匙在哪” have the words of the topics above, and
+// being told that there is no record of the user's name misleads the answer. Between 我 and the word only a time or an adverb
+// may stand, one character of `between` at a time: “我12月25日住在哪” is theirs to ask, in “我导师住哪” 导师 is somebody else.
+const between =
+  '[的又还都就是在到底究竟真应该具体已经一直现目前如今昨明当晚自己后以去上下个本之那这时候会儿阵段年月日号天周星期礼拜第次最早初开始原来过曾刚才改名小半多几两二三四五六七八九十春夏秋冬季末间\\d]{0,14}';
+const begins =
+  '(?:请问|那么?|momo|你(?=[还能可记知猜再])|还|能|可以|记不记得|记得|知道|知不知道|猜|告诉我|说|再|嗯|对了|,|，|\\s){0,8}';
+const where = '(?:哪(?![家些天年种位]|个?公司)|什么地方|啥地方)';
+// The 么 that asks, not the one in 什么.
+const whether = '(?:[吗吧]|(?<![什怎多])么)';
+const ownRecords = {
+  name: new RegExp(
+    `我(?:们)?${between}(?:叫(?:什么|啥|(?![了车人]|外卖)[^他她它你我,，]{1,5}(?:${whether}|来着|名|$))|姓(?:什么|啥)|(?:全|本|真|大|英文|中文)?名字?|姓名|称呼|昵称|外号|谁)` +
+      `|(?:怎么|如何|该|管)(?:叫|称呼|喊)?我|叫我(?:什么(?!都)|啥)|称呼我|^${begins}(?:叫什么|名字|姓名|称呼|昵称)|\\b(?:my name|who am i|call me)\\b`,
+    'i'
+  ),
+  city: new RegExp(
+    `(?:我(?:们|家|[和跟][^,，你]{1,6})?|^${begins})${between}(?:居?住(?!院|校|宿|得|几|了(?!吗))|搬|定居|生活)[^,，]{0,10}?(?:${where}|${whether}$)` +
+      `|(?:我(?:们|家)?|^${begins})${between}${where}(?:个?(?:城市|市|区|小区|地方|里|儿))?(?:居?住|生活|定居|[呢啊呀来着的吗]|$)` +
+      `|(?:我|^${begins})${between}(?:现居|居住地|住址)|我的城市|我(?:们|家)?${between}(?:什么时候|哪[年天]|几[月号])搬[^,，]{0,10}(?:的|来着)|\\b(?:do i (?:currently )?live|my current city)\\b`,
+    'i'
+  )
+};
+const others =
+  '[他她它佢]|朋友|同事|同学|室友|邻居|闺蜜|[爸妈爷奶公婆哥姐弟妹叔姨姑舅]|老[师板]|孩子|儿子|女儿|[猫狗]|';
+const theirRecords = {
+  name: new RegExp(`${others}[这那歌书剧店]|你(?:们|的)?(?:叫|名|昵称|姓)|起[^,，]{0,6}名|叫(?:外卖|车|了|人)`),
+  city: new RegExp(
+    `${others}你(?:们|家)?(?:现在|平时)?(?:住|搬|在哪)|[放停丢忘落掉]在|我[^,，房家]{1,8}在哪|搬家(?:要|需|该|得|怎么|公司|注意|准备|费)|住(?:院|校|宿|酒店|民宿)`
+  )
+};
+// Undefined when it cannot be told.
+export const whose = (key: 'name' | 'city', question: string): 'mine' | 'theirs' | undefined =>
+  ownRecords[key].test(question) ? 'mine' : theirRecords[key].test(question) ? 'theirs' : undefined;
+
 // A question about the user's own saved facts. Work on a text that only mentions one (“把『我喜欢跑步』译成英文”) is not.
 export const worksOnText =
   /翻译|译成|改写|润色|写(?:一|个|首|封|段|成)|算(?:一下|算)|总结|帮我|\b(?:translate|rewrite|write|calculate|summari[sz]e|code)\b/i;

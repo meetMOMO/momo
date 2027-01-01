@@ -26,6 +26,7 @@ import {
   type FactKey,
   type Proposal,
   valid,
+  whose,
   zonedMidnight
 } from '@meetmomo/momo-core';
 import type { Transaction } from './index.js';
@@ -597,7 +598,10 @@ export async function buildContext(
         ? (topics.color ?? (keys.has(key) ? t.input : en ? undefined : topics.broad))
         : key === 'preference'
           ? topics.preference
-          : questions.find(part => cues[key].test(part));
+          : // “我妈叫什么？我叫什么？” asks both. The one about the user comes first.
+            ((key === 'name' || key === 'city') &&
+              questions.find(part => cues[key].test(part) && whose(key, part) === 'mine')) ||
+            questions.find(part => cues[key].test(part));
     if (!question && recentLife && (key === 'housing' || key === 'job')) {
       const fact = facts.find(f => f.fact_key === key && f.active);
       // Only a search that is still on. The user did not ask about the ones that ended or were never mentioned.
@@ -618,7 +622,11 @@ export async function buildContext(
       key === 'city' &&
       /搬到|搬去|搬来|搬家/.test(question) &&
       cityDate(question, localDate(received, 'UTC'));
-    if (!keys.has(key) && !requested && !missingZone) {
+    // “我妈叫什么名字” and “我钥匙在哪” are not about the user's own name or home, so neither what is known of it nor that
+    // nothing is known belongs in the answer. When it cannot be told, only what is known goes along.
+    const about = key === 'name' || key === 'city' ? whose(key, question) : 'mine';
+    const mine = about === 'mine' || missingZone || keys.has(key);
+    if (!keys.has(key) && !missingZone && (!requested || about === 'theirs')) {
       excludeFromHistory.add(key);
       continue;
     }
@@ -668,6 +676,10 @@ export async function buildContext(
       uncertain = !mine.length && !values.length && candidates.some(f => f.active && f.uncertain);
       overdue = !values.length && !uncertain && candidates.some(f => f.latest && f.overdue);
     }
+    if (!mine && !value) {
+      excludeFromHistory.add(key);
+      continue;
+    }
     // For a broad question include the known preferences without listing missing categories.
     if (
       question === topics.broad &&
@@ -684,7 +696,7 @@ export async function buildContext(
       );
       continue;
     }
-    if (enabled && key === 'city' && !current) {
+    if (enabled && key === 'city' && !current && mine) {
       // “5月20号那天我家还在老房子吧？我那会儿住哪” gives the day in the sentence before.
       const day =
         /那[时会天阵]|当时/.test(question) && !cityDate(question, localDate(received, 'UTC')) ? subject : question;

@@ -289,6 +289,49 @@ test('104.9 · 不点名话题问自己最近在忙什么，用上仍有效的�
   assert.deepEqual((await ask()).context, []);
 });
 
+test('104.10 · 问别人或别的东西的名字和住处时，不说没有用户自己的称呼或现居地记录', async t => {
+  const { a, send, take, finish, prompts, provider, toggle } = await setup(t);
+  provider.localModel = 'test';
+  const others = ['我妈叫什么名字？', '我的猫叫什么？', '这首歌叫什么？', '我那个朋友叫什么来着？', '你叫什么名字？'];
+  const places = [
+    '我钥匙在哪？',
+    '搬家要注意什么？',
+    '住酒店还是住民宿，你推荐哪个？',
+    '我奶奶现在住在哪？',
+    '我奶奶12月1日住在哪？',
+    '地铁站在哪？'
+  ];
+  const ask = async (text: string) => {
+    await send(text, await a.create());
+    const { context, userName } = prompts.at(-1);
+    return { context, userName };
+  };
+  const none = { context: [], userName: undefined };
+  for (const enabled of [false, true]) {
+    await toggle(enabled);
+    for (const text of [...others, ...places]) assert.deepEqual(await ask(text), none, text);
+    assert.deepEqual(await ask('你记得我叫什么吗？'), { context: ['我没有可以确认的称呼记录。'], userName: null });
+    assert.deepEqual((await ask('我住在哪里来着？')).context, ['我没有可以确认的现居地记录。']);
+  }
+  for (const text of ['我叫小雨', '我住在苏州', '我搬到杭州了']) await finish(await take((await send(text)).job));
+  // Hers is not told as the name of anybody else, and a question that could be about it still gets it.
+  for (const text of others) assert.deepEqual(await ask(text), none, text);
+  assert.equal((await ask('你平时管我叫啥？')).userName, '小雨');
+  assert.equal((await ask('隔壁新来的叫什么？')).userName, '小雨');
+  assert.equal((await ask('这首歌叫什么？我叫什么？')).userName, '小雨');
+  for (const text of places.slice(0, -1)) assert.deepEqual(await ask(text), none, text);
+  // Where they live can help with the way.
+  assert.deepEqual((await ask('地铁站在哪？')).context, ['你提到的现居地是杭州。']);
+  // Somebody saved is named from the people list, and nothing beside it says that no name is known.
+  await a.query(
+    sql`insert into manual_people(user_id,name,relation,aliases) select user_id,'林悦','mother',array['我妈'] from accounts`
+  );
+  const mother = await ask('我妈叫什么名字？');
+  assert.equal(mother.context.length, 1);
+  assert.match(mother.context[0], /林悦/);
+  assert.equal(mother.userName, undefined);
+});
+
 async function deliverExport(ctx?, actor?) {
   const { worker, take, clock } = ctx;
   const receipt = await (await actor.request('/exports', 'POST')).json();

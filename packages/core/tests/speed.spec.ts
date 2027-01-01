@@ -41,6 +41,7 @@ import {
   spokeOfColor,
   thingsToForget,
   unsavedKind,
+  whose,
   withoutForgetting,
   withSubject,
   withoutGaps,
@@ -131,6 +132,28 @@ test('问去年住在哪 · 年份、月份和搬家重复到很长', () => {
         pastDay(long('我', part, end, 20_000), '2028-06-10');
         corrections(long('我', part, end, 20_000), now, 'Asia/Shanghai');
       });
+});
+test('问谁的名字和住处 · 称呼、时间和问法重复到很长', () => {
+  for (const part of [
+    '我',
+    '我现在',
+    '现在',
+    '你还记得',
+    '我叫',
+    '我的名',
+    '还',
+    '住',
+    '我住',
+    '搬到',
+    '年',
+    '12月',
+    '哪',
+    '叫我',
+    '起',
+    ' '
+  ])
+    for (const end of ['', '叫什么', '住在哪', '名', '的', 'x'])
+      for (const key of ['name', 'city'] as const) inTime(() => whose(key, long('', part, end, 20_000)));
 });
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));
