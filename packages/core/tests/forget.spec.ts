@@ -99,6 +99,14 @@ test('114.6 · 改文字、删手机里的东西和自己已经删了的，回�
   expect(mentionsForgetting('把第二个删掉', ['帮我写三条祝福语'])).toBeUndefined();
   for (const input of ['忘掉小林', '删掉吧', 'forget Tom', '怎么让你忘掉我的名字'])
     expect(mentionsForgetting(input), input).toBe('maybe');
+  // Without a word for forgetting, and with one said twice.
+  for (const input of [
+    '你那里存的我的资料一条都不要剩',
+    '有一条说我怕狗的，帮我取消掉吧，早不怕了',
+    '嗯就是之前我说我要辞职那个事删掉删掉不要了'
+  ])
+    expect(mentionsForgetting(input), input).toBe('maybe');
+  expect(mentionsForgetting('帮我取消明天的外卖')).toBeUndefined();
   // Surely no request. What is not true still goes, and nobody is told where things are deleted.
   for (const input of ['我想忘掉这一切', '别忘了明天带伞', 'I want to forget him'])
     expect(mentionsForgetting(input), input).toBe('own');

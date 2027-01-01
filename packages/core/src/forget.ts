@@ -15,6 +15,15 @@ export type ForgetRequest = 'kept' | 'said' | 'done';
 
 const some = (...parts: string[]) => `(?:${parts.join('|')})`;
 const has = (rules: readonly RegExp[], text: string) => rules.some(rule => rule.test(text));
+// As the rules know it: simplified, and what Cantonese writes in characters of its own.
+const plainly = (input: string) =>
+  simplified(input.normalize('NFKC'))
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/唔使/g, '不用')
+    .replace(/唔好/g, '不要')
+    .replace(/唔/g, '不')
+    .replace(/冇/g, '没有');
 
 // Only what is said to Momo counts, so everything before the verb has to be a way of asking. “我想忘掉他” is about the user,
 // “老师把我的名字忘了” about somebody else, and both stop right there. A row of these words can be read in one way only, or
@@ -152,7 +161,7 @@ const zhNotAsked = [
   new RegExp(`(?<![帮替给让])我们?${zhDid}(?:删|清|抹|撤|取消)`),
   // “他忘了我的生日”, “你怎么忘了我叫什么”
   new RegExp(
-    `(?:[他她它们妈爸爷奶哥姐弟妹友师板事学谁家公婆医生]|人(?!忘|删)|孩子|儿子|女儿|系统)${zhDid}(?:忘|遗忘|删|清|抹|撤|取消)(?!掉?(?:吧|好吗|行吗|可以))`
+    `(?:[他她它们妈爸爷奶哥姐弟妹友师板学谁家公婆医生]|同事|人(?!忘|删)|孩子|儿子|女儿|系统)${zhDid}(?:忘|遗忘|删|清|抹|撤|取消)(?!掉?(?:吧|好吗|行吗|可以))`
   ),
   new RegExp(`(?:你|您)(?:怎么|是不是|为什么|不会|${zhDidWords})*(?:忘|不记得|没记)(?!掉?(?:吧|好吗|行吗|可以))`),
   // “别忘了”, “忘不掉”, “忘了告诉你”, “忘了保存”
@@ -397,9 +406,7 @@ function readRequest(
   const editing = !!before && worksOnWriting(before);
   let found: ForgetRequest | undefined;
   const objects: string[] = [];
-  const sentences = simplified(input.normalize('NFKC'))
-    .toLowerCase()
-    .replace(/[’‘]/g, "'")
+  const sentences = plainly(input)
     .replace(/["“”「」『』]/g, '')
     .split(/[。！!？?;；\n]+|(?<=[a-z])\.(?=\s|$)/)
     .map(sentence =>
@@ -825,16 +832,19 @@ function claimsForgotten(sentence: string, asked: boolean) {
 // or another app, and not for what the user did themselves: “我在记忆页把名字删了” may hear that it is gone. `own` is surely
 // no request, like “我想忘掉这一切” or “别忘了带伞”, so nobody has to hear where things are deleted.
 export function mentionsForgetting(input: string, earlier: readonly string[] = []): 'maybe' | 'own' | undefined {
-  const text = simplified(input.normalize('NFKC')).toLowerCase().replace(/[’‘]/g, "'");
+  const text = plainly(input);
   const before = earlier.at(-1);
   if (worksOnWriting(text) || (before && worksOnWriting(before))) return;
   if (/[:：]\s*\S|["“「『]|[这那]句话里/.test(text) || zhElsewhere.test(text) || enElsewhere.test(text)) return;
   let found: 'own' | undefined;
+  // “有一条说我怕狗的，帮我取消掉吧”. A plan or an order is cancelled as well, so it has to be one of several things kept.
+  if (/(?:^|[^第])(?:有|那|这)一?条|(?:你|您)(?:那[里儿边]?)?(?:记|存)/.test(text) && /取消|作废|撤销/.test(text))
+    return 'maybe';
   for (const said of text.split(/[,，。.!！?？;；\n]+/)) {
     const chinese = /\p{Script=Han}/u.test(said);
     const part = said.replace(/\s+/g, chinese ? '' : ' ').trim();
     const spoken = chinese
-      ? /忘(?![在带拿])|删|抹掉|清[除空掉]|去掉|撤回|(?:别|不要|不用|不必|不想|不希望|停止)[^,]{0,8}(?:[记留存]|知道)|当[^,]{0,4}(?:没|不知道)/
+      ? /忘(?![在带拿])|删|抹掉|清[除空掉]|去掉|撤回|(?:别|不要|不用|不必|不想|不希望|停止)[^,]{0,8}(?:[记留存剩]|知道)|当[^,]{0,4}(?:没|不知道)/
       : /\b(?:forget|forgot|forgotten|unremember|unlearn|delete|erase|remove|wipe|scrub|(?:stop|don't|not|no need to) (?:\w+ )?(?:remember|keep|know)\w*|never (?:told|mentioned|said))\b/;
     if (!spoken.test(part) || asksIfDone(part, chinese)) continue;
     // “怎么让你忘掉我的名字” is put to Momo.
