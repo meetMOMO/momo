@@ -18,6 +18,15 @@ MOMO_APP_SERVER=http://10.0.2.2:4870 pnpm exec expo run:android
 
 开发版的名字是「Momo 开发版」，可以连没有加密的地址。它不能发给别人。
 
+没有 CocoaPods 也能在 iPhone 模拟器里看页面，让 GitHub 编一个。文件只留 3 天，里面没有手表 App，只连这台电脑上的 `http://localhost:4870`：
+
+```bash
+gh workflow run mobile.yml --ref <分支> -f simulator=true
+gh run download <运行编号> -n momo-simulator
+```
+
+解开以后把「Momo 开发版」拖进模拟器。
+
 ## 构建要发出去的版本
 
 | 变量              | 填什么                                                              |
