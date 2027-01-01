@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { registerErrors, signupNoticeVersion, type SignupState } from '@meetmomo/momo-contract';
 import { signupCopy } from '@meetmomo/momo-wording';
-import { loginInstead, lost, type LoggedIn } from './access';
+import { loginInstead, lost, StepHeading, type LoggedIn } from './access';
 import { keepAsking, post, RequestError, unanswered } from './chat-api';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
@@ -99,7 +99,7 @@ export function SignupForm({
   return (
     <form className="signup-form" onSubmit={submit} aria-labelledby="signup-title">
       <div>
-        <h1 id="signup-title">{copy.title}</h1>
+        <StepHeading id="signup-title">{copy.title}</StepHeading>
         <p>{copy.intro}</p>
       </div>
       {invited && (

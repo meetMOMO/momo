@@ -308,3 +308,114 @@ test('013.5 · 手机上从菜单打开「记忆与数据」，焦点进到里�
   await expect(panel(page)).toBeHidden();
   await expect(menu).toBeFocused();
 });
+
+const focused = (page: Page) => page.evaluate(() => document.activeElement!.textContent);
+// The heading has the focus, and the title says the same step. Nothing else is told to whoever does not see the page.
+async function step(page: Page, heading: string, title = heading) {
+  await expect(page.getByRole('heading', { name: heading, exact: true })).toBeFocused();
+  await expect(page).toHaveTitle(`${title} · Momo`);
+}
+const codeOnce = '请保存你的恢复码，它只显示这一次';
+test('404.12 · 只用键盘注册：每一步焦点都到新的标题，页面标题写明这一步，恢复码那一页写明只显示一次', async ({
+  page
+}) => {
+  const state = await mockServer(page);
+  Object.assign(state, { signupOpen: 'anyone', recoveryCode: 'ABCD-EFGH-JKMN-PQRS' });
+  // Whatever Playwright runs in the page counts as somebody's press, so the page itself tells how it opened.
+  await page.addInitScript(() => {
+    const look = () => {
+      if (!document.querySelector('h1')) return requestAnimationFrame(look);
+      requestAnimationFrame(() => setTimeout(() => console.log(`focus: ${document.activeElement?.tagName}`), 50));
+    };
+    look();
+  });
+  const opened = page.waitForEvent('console', message => message.text().startsWith('focus: '));
+  await page.goto('/');
+  // Nobody has pressed anything yet, so the focus is left alone.
+  expect((await opened).text()).toBe('focus: BODY');
+  await expect(page).toHaveTitle('登录 · Momo');
+  const signup = page.getByRole('button', { name: '没有账号，注册一个' });
+  await signup.press('Enter');
+  await step(page, '注册新账号');
+  await page.getByRole('button', { name: '已有账号，去登录' }).press('Enter');
+  await step(page, '与 Momo 聊聊', '登录');
+  await signup.press('Enter');
+  await step(page, '注册新账号');
+  await page.getByLabel('账号名').fill('xiaoyu');
+  await page.getByLabel('口令').fill('sample-password');
+  await page.getByRole('checkbox').press('Space');
+  await page.getByRole('button', { name: '注册', exact: true }).press('Enter');
+  await step(page, codeOnce);
+  // The very next stop is the box below the code.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('checkbox', { name: '我已经保存好了' })).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: '继续' }).press('Enter');
+  await step(page, '你好，我是 Momo', '聊天');
+  // The first choices.
+  await page.getByRole('button', { name: '跳过，直接聊天' }).press('Enter');
+  await expect(page.getByRole('region', { name: '聊天' })).toBeFocused();
+  await expect(page).toHaveTitle('聊天 · Momo');
+  await page.getByRole('button', { name: /^退出 / }).press('Enter');
+  await step(page, '与 Momo 聊聊', '登录');
+});
+
+test('509.2、404.12 · 只用键盘找回账号：每一步焦点都到新的标题，新的恢复码那一页也是', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, { onboarding: 'done', conversations: [{ ...conversation }] });
+  await page.goto('/');
+  await page.getByRole('button', { name: '忘了口令？' }).press('Enter');
+  await page.getByRole('button', { name: '我有恢复码，设新口令' }).press('Enter');
+  await step(page, '用恢复码设新口令');
+  await page.getByLabel('账号名').fill('xiaoyu');
+  await page.getByRole('textbox', { name: '恢复码' }).fill('GOOD-CODE');
+  await page.getByLabel('新口令（至少 8 位）').fill('another-password');
+  await page.getByLabel('再输一次新口令').fill('another-password');
+  await page.keyboard.press('Enter');
+  await step(page, codeOnce);
+  await page.getByRole('checkbox').press('Space');
+  await page.getByRole('button', { name: '继续' }).press('Enter');
+  await step(page, '与 Momo 聊聊', '登录');
+  // With a temporary password there is one more step.
+  state.temporary = true;
+  await page.getByLabel('账号', { exact: true }).fill('xiaoyu');
+  await page.getByLabel('口令', { exact: true }).fill('another-password');
+  await page.keyboard.press('Enter');
+  await step(page, '请先设一个新口令');
+  await page.getByLabel('新口令（至少 8 位）').fill('third-password');
+  await page.getByLabel('再输一次新口令').fill('third-password');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: '聊天' })).toBeFocused();
+  await expect(page).toHaveTitle('聊天 · Momo');
+});
+
+test('509.1、404.12 · 登录以后换一个恢复码：新的码出现时，焦点到写明只显示一次的标题，关掉以后页面标题换回来', async ({
+  page
+}) => {
+  await chatting(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: '换一个恢复码' }).press('Enter');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('当前口令').fill('sample-password');
+  await page.keyboard.press('Enter');
+  await expect(dialog.locator('.recovery-code')).toHaveText('AGAIN-CODE');
+  await step(page, codeOnce);
+  await dialog.getByRole('checkbox').press('Space');
+  await dialog.getByRole('button', { name: '继续' }).press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveTitle('聊天 · Momo');
+  await expect.poll(() => focused(page)).toContain('换一个恢复码');
+});
+
+test('404.12 · 登录后说明更新了：焦点到说明的标题，同意以后到聊天', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, { onboarding: 'done', conversations: [{ ...conversation }], agreed: false });
+  await page.goto('/');
+  await page.getByLabel('账号', { exact: true }).fill('xiaoyu');
+  await page.getByLabel('口令', { exact: true }).fill('sample-password');
+  await page.keyboard.press('Enter');
+  await step(page, '说明更新了，请先看一下', '聊天');
+  await page.getByRole('checkbox', { name: /同意/ }).press('Space');
+  await page.getByRole('button', { name: '同意并继续聊天' }).press('Enter');
+  await expect(page.getByRole('region', { name: '聊天' })).toBeFocused();
+});

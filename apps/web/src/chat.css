@@ -2862,6 +2862,10 @@ div.agent-preference {
   align-items: start;
   gap: 8px;
 }
+/* Where the focus goes when one step replaces another. Nothing can be pressed there. */
+:is(.login-panel h1, .signup-form :is(h1, h2), .welcome h2, .chat-center):focus {
+  outline: none;
+}
 .recovery-code {
   padding: 16px;
   border: 1px dashed var(--line);

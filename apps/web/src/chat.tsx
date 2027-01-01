@@ -39,9 +39,11 @@ import {
   lost,
   newRecoveryCode,
   NewPasswordForm,
+  pressed,
   RecoverForm,
   RecoveryCodeCard,
   RecoveryCodePanel,
+  StepHeading,
   useNotice,
   type CodeRequest,
   type LoggedIn
@@ -231,7 +233,9 @@ function Login({
           {hasModelStatus && <ModelPicker models={models} language={language} />}
         </div>
         <div>
-          <h1>{uiText(language, 'loginTitle')}</h1>
+          <StepHeading name={uiText(language, register ? 'createAccount' : 'login')}>
+            {uiText(language, 'loginTitle')}
+          </StepHeading>
           <p>{localChat ? uiText(language, 'localIntro') : uiText(language, 'syntheticIntro')}</p>
         </div>
         {serverBuild || localChat ? (
@@ -1348,14 +1352,18 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   useEffect(() => {
     const page = document.documentElement;
     const previous = { title: document.title, lang: page.lang };
-    document.title = `${uiText(language, 'chat')} · Momo`;
-    // A screen reader picks its voice by this, and a browser what to translate.
-    page.lang = language;
     return () => {
       document.title = previous.title;
       page.lang = previous.lang;
     };
-  }, [language]);
+  }, []);
+  // Until somebody is in, each step of getting in names the page itself.
+  const outside = account === null;
+  useEffect(() => {
+    if (!outside) document.title = `${uiText(language, 'chat')} · Momo`;
+    // A screen reader picks its voice by this, and a browser what to translate.
+    document.documentElement.lang = language;
+  }, [language, outside]);
   // The panel is mounted but hidden on narrow screens, so wait for it to open before moving into it.
   useEffect(() => {
     // What was kept a moment ago shows once the panel reads its list again, a few seconds at most.
@@ -1579,6 +1587,13 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
       ));
   const current = thread ? account?.conversations.find(c => c.id === thread) : (kept ?? account?.conversations[0]);
   shown.current = current?.id;
+  // After the login, the notice and the first choices, what was pressed is gone. What comes instead takes the focus.
+  const place = account && `${current ? 'chat' : 'welcome'} ${account.agreed}`;
+  const center = useRef<HTMLElement>(null);
+  const greeting = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (place && pressed() && document.activeElement === document.body) (greeting.current ?? center.current)?.focus();
+  }, [place]);
   useEffect(() => {
     if (!pet) return;
     window.addEventListener('momo-hidden', stopVoice);
@@ -2004,7 +2019,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 close={() => setRenewingCode(false)}
               />
             )}
-            <section className="chat-center" aria-label={uiText(language, 'chat')}>
+            <section ref={center} className="chat-center" tabIndex={-1} aria-label={uiText(language, 'chat')}>
               {pet && (
                 <div className="pet-bar">
                   <b>{account.agent?.name ?? 'Momo'}</b>
@@ -2032,7 +2047,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
               {!current ? (
                 <div className="welcome">
                   <img src={momoCat} alt="" width="52" height="52" />
-                  <h2>{uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}</h2>
+                  <h2 ref={greeting} tabIndex={-1}>
+                    {uiText(language, 'welcome', { name: account.agent?.name ?? 'Momo' })}
+                  </h2>
                   {localChat ? (
                     <>
                       {hasModelStatus && <ModelPicker models={models} language={language} />}
