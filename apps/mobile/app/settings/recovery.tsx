@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { RecoveryCode } from '@meetmomo/momo-contract';
 import { client } from '../../src/app.ts';
 import type { Failure } from '../../src/client.ts';
-import { CodeCard } from '../../src/recovery.tsx';
+import { CodeCard, useStay } from '../../src/recovery.tsx';
 import { access } from '../../src/text.ts';
 import { Button, Card, Field, Page, useWork, Words } from '../../src/ui.tsx';
 
@@ -17,16 +17,18 @@ export default function Recovery() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState<string>();
   const { busy, error, run } = useWork();
+  // The server uses up the old code before the new one arrives, and tells it only once.
+  const options = { title: again.title, ...useStay(busy || !!code) };
   if (code)
     return (
       <>
-        <Stack.Screen options={{ title: again.title, headerBackVisible: false, gestureEnabled: false }} />
+        <Stack.Screen options={options} />
         <CodeCard code={code} done={router.back} />
       </>
     );
   return (
     <Page>
-      <Stack.Screen options={{ title: again.title }} />
+      <Stack.Screen options={options} />
       <Words>{again.intro}</Words>
       <Card>
         <Field

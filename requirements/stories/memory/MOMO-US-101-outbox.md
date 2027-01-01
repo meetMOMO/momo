@@ -5,7 +5,7 @@ status: In Review
 priority: Critical
 epic: MOMO-EPIC-002
 created: 2026-12-16
-updated: 2026-12-21
+updated: 2026-12-31
 tags: [outbox, storage]
 dependsOn: [MOMO-US-001]
 signoff: [3, 4, 7]
@@ -18,6 +18,8 @@ signoff: [3, 4, 7]
 ## 范围边界
 
 业务事务登记事件，消费者按事件编号领取和提交。同一事件可多次投递，库内结果幂等。外部付费调用按[费用故事](../release/MOMO-US-202-budget.md)另行核对。
+
+清理旧数据和检查队列也由后台处理器做。它们失败时只写日志，过 30 秒再试，不耽误删除、导出和记忆这些任务（[单测](../../../apps/worker/tests/unit.spec.ts)）。
 
 ## 验收标准
 

@@ -1,10 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 const headers = { 'X-Content-Type-Options': 'nosniff' };
+// The list of licences below knows the packages that code comes from. The handwriting is only a file, so its licence goes
+// along by itself.
+const handLicence: Plugin = {
+  name: 'hand-licence',
+  generateBundle() {
+    const source = readFileSync(resolve(import.meta.dirname, 'src/hand/LICENSE'));
+    this.emitFile({ type: 'asset', fileName: 'assets/lxgw-wenkai-LICENSE.txt', source });
+  }
+};
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), handLicence],
   // The chat's rules need only its version from there. The rest of that package reads files, which no browser can.
   resolve: {
     alias: { '@meetmomo/momo-admission': resolve(import.meta.dirname, '../../packages/admission/dist/version.js') }

@@ -90,12 +90,14 @@ describe('506.1 · 后台任务定时取数', () => {
     expect(await round()).toEqual(all);
   });
 
-  test('每秒取的那一项一直失败，也不挡住后面的任务', async () => {
+  test('每秒取的那一项一直失败，也不挡住后面的任务，过半分钟再试', async () => {
     const { lines, round } = watched('queue_health');
     expect(await round()).toEqual(all);
     expect(await round()).toEqual([]);
     vi.advanceTimersByTime(1000);
-    expect(await round()).toEqual(['queue_health']);
+    expect(await round()).toEqual([]);
+    vi.advanceTimersByTime(29_000);
+    expect(await round()).toEqual(all.slice(1));
     expect(lines.map(line => JSON.parse(line).query)).toEqual(['queue', 'queue']);
   });
 

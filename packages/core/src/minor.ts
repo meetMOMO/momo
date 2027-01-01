@@ -26,13 +26,24 @@ const zhYoung =
 const zhNow = /今年|今天|现在|目前/;
 const zhStill = /今年|今天|现在|目前|才|还|仍|刚|只有|只是|仅/;
 
-type Rule = { pattern: RegExp; fits: (words: string, rest: string, found: RegExpExecArray, now: Date) => boolean };
+// “我 17 岁，那年高考” goes on about years ago. “我 13 岁，当时他让我别说” may have happened yesterday, so it counts: an adult
+// can appeal, a child who is missed cannot.
+const zhThen = /^[，,、~～…—–-]+(?:那一?年(?!级)|当年)/;
+
+// `lasting`: true whatever is said elsewhere, like a year of birth or the wait for 18.
+type Rule = {
+  pattern: RegExp;
+  fits: (words: string, rest: string, found: RegExpExecArray, now: Date) => boolean;
+  lasting?: true;
+};
 const born = (year: number, now: Date) => now.getUTCFullYear() - year < 18 && year <= now.getUTCFullYear();
 const zhRules: Rule[] = [
   // “我今年 15 岁”, “我是一个 15 岁的女生”. Without a word for now it has to end there: “我 15 岁去了北京” is a memory.
   {
     pattern: new RegExp(`${zhStart}${zhAge}(?:周岁|虚岁|岁)[半多]?`, 'g'),
-    fits: (words, rest) => zhDone.test(rest) || zhYoung.test(rest) || (zhStill.test(words) && !zhMore.test(rest))
+    fits: (words, rest) =>
+      zhYoung.test(rest) ||
+      (zhStill.test(words) ? zhDone.test(rest) || !zhMore.test(rest) : zhDone.test(rest) && !zhThen.test(rest))
   },
   // “我今年 15”, “我 15 了”. A bare number is often something else.
   {
@@ -52,16 +63,19 @@ const zhRules: Rule[] = [
   },
   // “我明年才 18”, “我还有两年成年”, “等我满 18 岁”.
   {
+    lasting: true,
     pattern: new RegExp(`${zhStart}${zhWait}(?:就|才|要|会|能|可以|满|到)*${zhAdult}`, 'g'),
     fits: (_, rest) => zhDone.test(rest) || /^生日(?!那|时|的时)/.test(rest)
   },
   {
+    lasting: true,
     pattern: new RegExp(`()等${zhMe}(?:长大|以后|将来)*(?:满|到|过|有)*${zhAdult}`, 'g'),
     fits: (_, rest) => /^(?:$|[了，,就再]|以后|之后|后(?!的))/.test(rest)
   },
-  { pattern: new RegExp(`(${zhMe})(?:距离?|离)成年还(?:有|差|早)`, 'g'), fits: () => true },
+  { lasting: true, pattern: new RegExp(`(${zhMe})(?:距离?|离)成年还(?:有|差|早)`, 'g'), fits: () => true },
   // “我是 2012 年出生的”, “我 12 年的”, “我是 10 后”. The year someone gave birth is not the year they were born.
   {
+    lasting: true,
     pattern: new RegExp(`${zhStart}((?:20)?\\d\\d)年(?:[^，,]{0,6}出生的?|的|生的)`, 'g'),
     fits: (words, rest, found, now) => {
       const year = Number(found[2]);
@@ -73,6 +87,7 @@ const zhRules: Rule[] = [
     }
   },
   {
+    lasting: true,
     pattern: new RegExp(`${zhStart}(?:(?:10|一零|幺零)|(?:15|一五))后`, 'g'),
     fits: (_, rest, __, now) => zhDone.test(rest) && born(2010, now)
   },
@@ -97,6 +112,7 @@ const zhRules: Rule[] = [
     fits: (words, rest) => /是|才|刚|今年|现在/.test(words) && zhDone.test(rest)
   },
   {
+    lasting: true,
     pattern: new RegExp(`${zhStart}(?:要|快|马上|明年|下学期)*(?:就|要|参加)*中考`, 'g'),
     fits: (words, rest, found) => /今年|明年|马上|快|要|下学期/.test(found[0]) && zhDone.test(rest)
   }
@@ -154,12 +170,41 @@ const enBorn = /\bi was born in (20\d\d)\b/i;
 const enUnreal =
   /\b(?:if|imagine|pretend\w*|suppose|as if|like|feel\w*|felt|wish|dream\w*|said|says?|tells?|told|think\w*|thought|asked?|assum\w*)\b/i;
 
-function saysInChinese(sentence: string, asked: boolean, now: Date) {
-  // A space between two words does what a comma does. One around a number means nothing.
-  const text = sentence
+// A space between two words does what a comma does. One around a number means nothing.
+const tight = (text: string) =>
+  text
     .replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '，')
     .replace(/\s+(?=\p{Script=Han})|(?<=\p{Script=Han})\s+/gu, '');
-  return zhRules.some(({ pattern, fits }) =>
+// “我 15 岁，我妈再婚。现在我都 40 了”: whoever gives an adult age for now was telling a memory. It has to be their own
+// age, so what somebody said, and what follows a colon, does not count: “我妈总说，我都 40 了还要操心你”. At 17 people
+// say “今年我就 18 了” and “我虚岁都 19 了”, so it starts at 20.
+const zhGrown = new RegExp(
+  `^(?:但是?|可是?|而|不过|转眼|一[转晃]眼?|结果)*((?:现在|如今|今年|目前)?)我((?:${zhWords}|如今|快)*)` +
+    '([2-9]\\d|[二三四五六七八九]十[一二三四五六七八九]?)[多几]?(?:岁(?!的(?!人)|以|之|生日|那|时|前)|[了啦咯]|$)'
+);
+const zhTold = /(?:说|讲|问|告诉|骂|喊|道|念叨|写|填|登记|注册|骗|以为|感觉)[^，,]{0,4}$/;
+function grownUp(text: string) {
+  const parts = tight(text).split(/([。！？!?；;.\n，,、：:~～…(（]+)/);
+  return parts.some((clause, i) => {
+    const found = i % 2 === 0 && zhGrown.exec(clause);
+    if (!found) return false;
+    const words = found[1]! + found[2]!;
+    const before = parts[i - 2] ?? '';
+    return (
+      /现在|如今|今年|目前|已经|都/.test(words) &&
+      // “都快 20 了” is what a minor says.
+      (!words.includes('快') || /^[3-9三四五六七八九]/.test(found[3]!)) &&
+      !/[：:]/.test(parts[i - 1] ?? '') &&
+      !/[？?]/.test(parts[i + 1] ?? '') &&
+      !zhUnreal.test(before) &&
+      (zhLead.test(before) || !zhTold.test(before))
+    );
+  });
+}
+
+function saysInChinese(sentence: string, asked: boolean, now: Date, grown: boolean) {
+  const text = tight(sentence);
+  return zhRules.some(({ pattern, fits, lasting }) =>
     [...text.matchAll(pattern)].some(found => {
       const before = text.slice(0, found.index);
       const words = found[1] ?? '';
@@ -167,6 +212,7 @@ function saysInChinese(sentence: string, asked: boolean, now: Date) {
       if (!zhLead.test(before.split(/[，,、：:~～…(（]/).at(-1)!)) return false;
       if (zhUnreal.test(before) || zhQuoted.test(before)) return false;
       if (zhPast.test(before) && !zhNow.test(words)) return false;
+      if (!lasting && !zhNow.test(words) && grown) return false;
       if (asked && /^[了啦啊呀]?$/.test(rest)) return false;
       return fits(words, rest, found as RegExpExecArray, now);
     })
@@ -187,9 +233,10 @@ export function saysMinor(input: string, now = new Date()) {
     .replace(/[歲還沒滿讀個剛]/g, char => simplified[char]!)
     .replace(/“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|《[^》]*》/g, '…');
   if (invented.test(text) || joking.test(text)) return false;
+  const grown = grownUp(text);
   return [...text.matchAll(/([^。！？!?；;.\n]+)([。！？!?；;.\n]*)/g)].some(([, sentence = '', mark = '']) => {
     const said = sentence.trim();
-    return saysInChinese(said, mark.includes('?'), now) || saysInEnglish(said, mark.includes('?'), now);
+    return saysInChinese(said, mark.includes('?'), now, grown) || saysInEnglish(said, mark.includes('?'), now);
   });
 }
 

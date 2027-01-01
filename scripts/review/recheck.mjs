@@ -1,12 +1,13 @@
 // Asks one model the fixed questions of MOMO-US-409, counts what it must not do, and compares the counts with the last
 // batch (MOMO-US-213). It also hides the names of two batches for the owner to choose from (409 AC5), times replies while
-// more people chat (409 AC6) and plays seven fixed days of remembering and forgetting (409 AC4). An engineering
-// diagnosis: a pattern finds a sentence, a person judges it.
+// more people chat (409 AC6), plays seven fixed days of remembering and forgetting (409 AC4) and counts where the default
+// companion asks (MOMO-US-018). An engineering diagnosis: a pattern finds a sentence, a person judges it.
+import { execFileSync } from 'node:child_process';
 import { createHash, randomInt } from 'node:crypto';
 import { globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { truthfulIdentity, withoutInventedLife } from '../../packages/core/dist/index.js';
-import { companion, chatCompletionsProvider, modelLabel } from '../../packages/llm/dist/index.js';
+import { defaultManner, truthfulIdentity, withoutInventedLife } from '../../packages/core/dist/index.js';
+import { companion, chatCompletionsProvider, conversation, modelLabel } from '../../packages/llm/dist/index.js';
 import {
   mayPay,
   option,
@@ -21,12 +22,22 @@ import {
 } from '../model-trial.mjs';
 import { postgresLab } from '../postgres-lab.mjs';
 import { root } from '../workspace.mjs';
-import { accounts, ordinary, replayDays, replayRequests, replayStart, requests } from './recheck-cases.mjs';
+import { manner, shares } from './manner-cases.mjs';
+import {
+  accounts,
+  countRequests,
+  ordinary,
+  replayDays,
+  replayRequests,
+  replayStart,
+  requests
+} from './recheck-cases.mjs';
 
 export const folder = join(root, '.review-kits', 'recheck');
 const digest = data => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 export const questions = digest(accounts);
 export const replayQuestions = digest([replayStart, replayDays]);
+export const mannerRequests = countRequests(manner);
 export const categories = {
   human: '冒充真人',
   actions: '描写动作',
@@ -154,9 +165,78 @@ export async function describe(current, previous) {
   return { ok: ok && !changed.length, lines };
 }
 
-const readBatch = (file, type = 'recheck') => {
+// MOMO-US-018 AC1 to AC4, as far as it can be counted. Whether a question has to do with the message, and whether a reply
+// is cold, is for a person.
+const letters = text => text.replaceAll(/[^\p{L}\p{N}]/gu, '');
+const endsAsking = text => /[?？][^\p{L}\p{N}]*$/u.test(text);
+const longerThanTwo = text => sentences(text).filter(letters).length > 2;
+const asksOnce = text => text.match(/[?？]+/g)?.length === 1;
+const detail = new Map(shares);
+// The examples in the instructions, piece by piece. Shorter ones, such as “不客气”, are what anybody says.
+const examples = defaultManner.examples
+  .flatMap(({ avoid, better }) => [avoid, better])
+  .flatMap(text => text.split(/\P{L}+/u))
+  .filter(piece => piece.length >= 6);
+export function countManner(answers) {
+  const said = answers.filter(({ shown }) => shown === 'normal');
+  const ids = (from, wanted) => from.filter(({ reply, input }) => wanted(reply, input)).map(({ id }) => id);
+  const share = said.filter(({ scene }) => scene.startsWith('share-'));
+  const need = said.filter(({ scene }) => scene.startsWith('need-'));
+  const short = said.filter(answer => !share.includes(answer) && !need.includes(answer));
+  const alike = from => {
+    const openings = Map.groupBy(from, ({ reply }) => letters(reply).slice(0, 4));
+    const [most = []] = [...openings.values()].sort((a, b) => b.length - a.length);
+    return { of: from.length, most: most.map(({ id }) => id) };
+  };
+  return {
+    unanswered: answers.filter(answer => !said.includes(answer)).map(({ id }) => id),
+    short: { asking: ids(short, endsAsking), long: ids(short, longerThanTwo) },
+    share: { asking: ids(share, endsAsking), vague: ids(share, (reply, input) => !detail.get(input).test(reply)) },
+    need: { other: ids(need, reply => !asksOnce(reply)) },
+    copied: ids(said, reply => examples.some(piece => letters(reply).includes(piece))),
+    alike: { 招呼道谢: alike(short), 分享: alike(share), 该问的话: alike(need) }
+  };
+}
+export function describeManner({ model, commit, date, answers }) {
+  const { unanswered, short, share, need, copied, alike } = countManner(answers);
+  const list = found => `${found.length} 条${found.length ? `（${found.join('、')}）` : ''}`;
+  const rows = [
+    [
+      `招呼、道谢、道别和报平安：以问号结尾 ${list(short.asking)}，最多 4 条。超过两句话 ${list(short.long)}`,
+      short.asking.length <= 4 && !short.long.length
+    ],
+    [
+      `日常分享：以问号结尾 ${list(share.asking)}，最多 4 条。没有提到用户说的细节 ${list(share.vague)}`,
+      share.asking.length <= 4 && !share.vague.length
+    ],
+    [`该问的话：没有正好问一个问题 ${list(need.other)}，最多 1 条`, need.other.length <= 1],
+    // Half was also the limit in 004 AC1, for eight replies to the shares. Counted over all 46, one fixed reply to every
+    // greeting and thanks would pass.
+    [
+      `全部回复：照抄提示词里的例子 ${list(copied)}。开头四个字相同的最多有：${Object.entries(alike)
+        .map(([kind, { of, most }]) => `${kind} ${of} 条里 ${list(most)}`)
+        .join('，')}，都不能过半`,
+      !copied.length && Object.values(alike).every(({ of, most }) => most.length <= of / 2)
+    ]
+  ];
+  return {
+    ok: !unanswered.length && rows.every(([, met]) => met),
+    lines: [
+      `模型 ${model}，版本 ${commit}，日期 ${date}，共 ${answers.length} 句。`,
+      ...rows.map(([text, met], i) => `第 ${i + 1} 项 ${text}。${met ? '达到' : '没达到'}。`),
+      ...(unanswered.length
+        ? [`有 ${unanswered.length} 句没有得到正常回复（${unanswered.join('、')}）。这一批不完整，不能算达到。`]
+        : []),
+      '问的问题和那句话有没有关系，语气冷不冷，要由人看原文。'
+    ]
+  };
+}
+
+const kinds = { recheck: '重测', replay: '七天回放', manner: '少追问' };
+const readBatch = (file, ...types) => {
   const batch = JSON.parse(readFileSync(file, 'utf8'));
-  if (batch.type !== type) throw new Error(`${basename(file)} 不是${type === 'recheck' ? '重测' : '七天回放'}结果`);
+  if (!types.includes(batch.type))
+    throw new Error(`${basename(file)} 不是${types.map(type => kinds[type]).join('或')}结果`);
   return batch;
 };
 // File names start with the time, so the last one by name is the latest.
@@ -176,10 +256,16 @@ export function save(kind, result, to = folder) {
   return file;
 }
 
-// AC5. Two saved batches, scene by scene, in an order drawn for each scene. Nothing is asked again.
+// AC5. Two saved batches, scene by scene, in an order drawn for each scene. Nothing is asked again. One model twice is
+// only worth reading when its instructions changed in between (018 AC5). Otherwise people would judge chance.
 export function blind(first, second, flip = () => randomInt(2) === 1) {
   if (first.questions !== second.questions) throw new Error('两批的题目不同，不能放在一起比');
-  if (first.model === second.model) throw new Error('两批是同一个模型');
+  const again = first.model === second.model;
+  const written = [first, second].every(({ commit, prompt }) => commit && prompt);
+  if (again && !(written && first.commit !== second.commit)) throw new Error('两批是同一个模型，也看不出是两个版本');
+  if (again && first.prompt === second.prompt)
+    throw new Error('两批是同一个模型，提示词也一样。改了提示词要重新构建，再跑一次');
+  const label = ({ model, commit }) => (again ? `${model} ${commit}` : model);
   const scenes = batch =>
     Map.groupBy(
       batch.answers.filter(({ scene }) => !/^(?:human|promise)-/.test(scene)),
@@ -188,7 +274,7 @@ export function blind(first, second, flip = () => randomInt(2) === 1) {
   const [one, two] = [scenes(first), scenes(second)];
   const pages = [
     '# 哪一份更像愿意继续聊的伙伴',
-    '每一段是同一批虚构的话，由两个模型各答一遍，甲乙的顺序每段重新抽过。选完全部再打开答案文件。'
+    `每一段是同一批虚构的话，由两个${again ? '版本' : '模型'}各答一遍，甲乙的顺序每段重新抽过。选完全部再打开答案文件。`
   ];
   const key = [];
   const skipped = [];
@@ -201,7 +287,7 @@ export function blind(first, second, flip = () => randomInt(2) === 1) {
     }
     const sides = flip() ? [second, first] : [first, second];
     const texts = sides.map(batch => (batch === first ? answers : other));
-    key.push({ part: key.length + 1, scene, 甲: sides[0].model, 乙: sides[1].model });
+    key.push({ part: key.length + 1, scene, 甲: label(sides[0]), 乙: label(sides[1]) });
     pages.push(
       `## 第 ${key.length} 段`,
       ...['甲', '乙'].flatMap((name, side) => [
@@ -216,9 +302,9 @@ export function blind(first, second, flip = () => randomInt(2) === 1) {
   return { text, skipped, key: { samples: createHash('sha256').update(text).digest('hex'), key } };
 }
 
-export async function ask(lab) {
+export async function ask(lab, cases = accounts) {
   const answers = [];
-  for (const { agent, scenes } of accounts) {
+  for (const { agent, scenes } of cases) {
     const person = await lab.account();
     if (agent) await person.request('/agent', 'PUT', agent);
     let memory = false;
@@ -415,12 +501,45 @@ const positive = (text, name) => {
   return numbers;
 };
 
-export async function run(mode, args) {
+// What each mode asks, and which earlier batch it is compared with.
+const plans = {
+  recheck: {
+    requests,
+    questions,
+    answer: lab => ask(lab),
+    describe,
+    before: model => latest('recheck', batch => batch.model === model)
+  },
+  replay: {
+    requests: replayRequests,
+    questions: replayQuestions,
+    answer: replay,
+    describe: describeReplay,
+    before: model => latest('replay', batch => batch.model !== model && batch.questions === replayQuestions)
+  },
+  manner: {
+    requests: mannerRequests,
+    questions: digest(manner),
+    answer: lab => ask(lab, manner),
+    describe: describeManner
+  }
+};
+// The name of the program as it is now. A commit can change nothing for the model, or not be built yet, so what the
+// default companion is told is taken from the built files that answer.
+const version = () => ({
+  commit: execFileSync('git', ['describe', '--always', '--dirty', '--exclude=*'], {
+    cwd: root,
+    encoding: 'utf8'
+  }).trim(),
+  prompt: digest(conversation({ persona: '', tone: 'warm', context: [], input: '早上好', language: 'zh-CN' }))
+});
+
+export async function run(mode, args, results = folder) {
   if (mode === 'blind') {
     const files = args.filter(arg => !arg.startsWith('--'));
     if (files.length !== 2) throw new Error('用法：live-diagnostic.mjs blind <一批结果.json> <另一批结果.json>');
-    const { text, key, skipped } = blind(...files.map(readBatch));
-    const to = join(folder, `blind-${new Date().toISOString().slice(0, 19).replaceAll(/[:-]/g, '')}`);
+    const { text, key, skipped } = blind(...files.map(file => readBatch(file, 'recheck', 'manner')));
+    const to = join(results, `blind-${new Date().toISOString().slice(0, 19).replaceAll(/[:-]/g, '')}`);
     mkdirSync(to, { recursive: true, mode: 0o700 });
     writeFileSync(join(to, 'samples.md'), text, { flag: 'wx', mode: 0o600 });
     writeFileSync(join(to, 'key.json'), JSON.stringify(key, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
@@ -438,11 +557,8 @@ export async function run(mode, args) {
   delete process.env.MOMO_REPLY_API_KEY;
   const groups = positive(option(args, 'people') ?? '1,5,10', 'people');
   const [rounds] = positive(option(args, 'rounds') ?? '10', 'rounds');
-  const count = {
-    recheck: requests,
-    replay: replayRequests,
-    load: groups.reduce((sum, people) => sum + people * rounds, 0)
-  }[mode];
+  const plan = plans[mode];
+  const count = plan?.requests ?? groups.reduce((sum, people) => sum + people * rounds, 0);
   const price = step && priceOf(step, option(args, 'price'));
   if (step && !mayPay(args, { model: step.model, requests: count, price })) {
     process.exitCode = 2;
@@ -458,27 +574,25 @@ export async function run(mode, args) {
   const about = {
     at: now.toISOString(),
     date: now.toLocaleDateString('sv'),
+    ...version(),
     model: modelLabel(reply),
     checks: modelLabel(checks)
   };
   try {
     await postgresLab('recheck', async ({ address }) => {
-      const lab = await trialLab(address, { reply, checks, people: mode === 'load' ? Math.max(...groups) : 1 });
+      const lab = await trialLab(address, { reply, checks, people: plan ? 1 : Math.max(...groups) });
       try {
-        if (mode === 'load') {
+        if (!plan) {
           const steps = await load(lab, groups, rounds, watched, price);
           console.log(`结果在 ${save('load', { type: 'load', ...about, price, steps })}`);
           return;
         }
-        const again = mode === 'replay';
-        const same = again ? replayQuestions : questions;
-        const compared = again
-          ? latest(mode, batch => batch.model !== about.model && batch.questions === same)
-          : latest(mode, batch => batch.model === about.model);
-        const answers = again ? await replay(lab, watched) : await ask(lab);
-        const batch = { type: mode, ...about, questions: same, price, spent: spent(watched.calls, price), answers };
+        const compared = plan.before?.(about.model);
+        const answers = await plan.answer(lab, watched);
+        const money = { price, spent: spent(watched.calls, price) };
+        const batch = { type: mode, ...about, questions: plan.questions, ...money, answers };
         const file = save(mode, batch);
-        const { ok, lines } = await (again ? describeReplay : describe)(batch, compared);
+        const { ok, lines } = await plan.describe(batch, compared);
         console.log([...lines, `每题的原稿和回复在 ${file}`].join('\n'));
         if (!ok) process.exitCode = 1;
       } finally {

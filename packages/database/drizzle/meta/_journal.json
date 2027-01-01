@@ -229,8 +229,15 @@
     {
       "idx": 32,
       "version": "7",
-      "when": 1798759088226,
-      "tag": "0032_monitoring_indexes",
+      "when": 1798757291309,
+      "tag": "0032_stop_reading",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798762232986,
+      "tag": "0033_monitoring_indexes",
       "breakpoints": true
     }
   ]

@@ -23,9 +23,9 @@ import {
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { deriveKey, keep, same } from '@meetmomo/momo-probe/secret';
 import type { Price } from './config.js';
-import { call, Refusal } from './database.js';
+import { call, callAs, Refusal } from './database.js';
 import { nameOf } from './faults.js';
-import type { Notify } from './notify.js';
+import type { Notify, Send } from './notify.js';
 import { providerRoutes } from './providers.js';
 import { iso, pausedUntil, type FaultRow } from './watch.js';
 
@@ -36,14 +36,14 @@ const account = z.string().trim().min(1).max(64);
 const instant = z.iso.datetime({ offset: true }).optional();
 const days = z.coerce.number().int().min(1).max(92);
 
-type Signed = { Variables: { token: string } };
+export type Signed = { Variables: { token: string } };
 export type Asks = <T>(c: Context<Signed>, name: string, ...values: Parameters<typeof call>[2][]) => Promise<T>;
 export type Console = {
   db: Database;
   origin?: string;
   prices: Map<string, Price>;
   // The key only the chat service on this server has, the plan it follows and the group it leads to.
-  oncall: { key?: string; plan: () => OncallPlan | undefined; notify?: Notify };
+  oncall: { key?: string; plan: () => OncallPlan | undefined; notify?: Notify; send?: Send };
   // Where a pause of the notices about faults is written down.
   evidence?: string;
 };
@@ -125,7 +125,7 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
     c.set('token', token);
     await next();
   });
-  const ask: Asks = (c, name, ...values) => call(db, name, c.get('token'), ...values);
+  const ask: Asks = (c, name, ...values) => callAs(db, c.get('token'), name, ...values);
   const because = async (c: Context) => z.strictObject({ reason }).parse(await c.req.json()).reason;
 
   api.get('/me', async c => c.json(await ask(c, 'me')));
@@ -214,7 +214,7 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
     return c.body(null, 204);
   });
 
-  providerRoutes(api, ask);
+  providerRoutes(api, ask, { send: oncall.send, origin });
 
   // ── Chats (MOMO-US-503) ── Every request is its own transaction, so the record is in before anything can be read.
   api.post('/chats', async c => {

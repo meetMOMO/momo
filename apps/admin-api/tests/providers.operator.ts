@@ -12,9 +12,11 @@ import { publicHalf, unlock } from '@meetmomo/momo-probe/secret';
 import { createAccount } from '../../api/dist/chat/local-account.js';
 import { places } from '../../api/dist/chat/places.js';
 import { noticeTexts } from '../../api/dist/voice/notices.js';
+import { groupSender } from '../dist/notify.js';
 import { deviceLab, recordings } from '../../api/tests/device-lab.ts';
 import { PhoneCall } from '../../api/tests/phone-call.ts';
-import { audit, browser, newName, operator, rows, say, setSwitch, site, until } from './harness.ts';
+import { minimaxAt, wav } from '../../api/tests/speech-fixture.ts';
+import { audit, browser, group, newName, operator, rows, say, setSwitch, site, until } from './harness.ts';
 
 // MOMO-US-414、511、512、214 · 运维在后台按区域配供应商，一台服务器。对方都是本机的假服务，密钥都是编的。
 test.after(() => operator.$client.end());
@@ -35,7 +37,10 @@ async function company(t: TestContext, name: string) {
     const answer = (value: unknown) =>
       res.writeHead(state.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
     if (state.status !== 200) return answer({ error: { code: 'invalid_api_key' } });
-    if (req.url!.endsWith('/get_voice')) return answer({ base_resp: { status_code: 0 }, system_voice: [] });
+    if (req.url!.endsWith('/get_voice'))
+      return answer({ base_resp: { status_code: 0 }, system_voice: [{ voice_id: 'v-1' }, { voice_id: 'v-2' }] });
+    if (req.url!.endsWith('/t2a_v2'))
+      return answer({ base_resp: { status_code: 0 }, data: { audio: wav.toString('hex') } });
     const review = body.response_format?.json_schema.name === 'review';
     return answer({
       choices: [
@@ -55,6 +60,12 @@ async function company(t: TestContext, name: string) {
 }
 type Company = Awaited<ReturnType<typeof company>>;
 
+// 朗读那一步要填的。
+const reading = {
+  step: 'speech',
+  adapter: 'minimax',
+  settings: { model: 'speech-1', voices: ['v-1', 'v-2'], daily: 100_000 }
+};
 const facts = {
   stored_in: ['CN'],
   computed_in: ['CN'],
@@ -63,10 +74,14 @@ const facts = {
   source: 'https://example.com/terms',
   checked: '2026-12-26'
 };
-async function setup(t: TestContext, companies: Company[], more: { evaluated?: object; country?: string } = {}) {
+async function setup(
+  t: TestContext,
+  companies: Company[],
+  more: { evaluated?: object; country?: string; oncall?: object } = {}
+) {
   const secret = randomBytes(32).toString('hex');
   const hosts = companies.map(({ host }) => host);
-  const made = site(t);
+  const made = site(t, { oncall: more.oncall });
   const { db, engine, signIn } = made;
   const [own] = companies;
   engine.provider = chatCompletionsProvider({ baseUrl: own!.url, apiKey: 'key-from-env', model: 'env-1' });
@@ -136,7 +151,7 @@ async function setup(t: TestContext, companies: Company[], more: { evaluated?: o
   const shown = async (code: string, step: string) =>
     (await ops('/providers')).body.regions.find((item: any) => item.code === code).routes[step]?.providers ?? null;
   const route = async (code: string, step: string, ...providers: string[]) =>
-    ok(`/regions/${code}/${step}`, { providers, shown: await shown(code, step), reason });
+    ok(`/regions/${code}/${step}`, { providers, shown: await shown(code, step), reason }, step === 'reply' ? 200 : 204);
   // 某个区域的账号。命令建的不算真实用户，受邀的和自己注册的算。
   const person = async (code: string, origin: 'command' | 'invited' | 'open' = 'command') => {
     const name = newName();
@@ -254,7 +269,7 @@ test('511、512 · 没试成功、没填全不能启用；试一句不含用户�
   await refused(`/providers/${id}/remove`, { reason }, 'in_use');
 
   other.got.length = 0;
-  await ok(`/providers/${id}/disable`, { reason });
+  await ok(`/providers/${id}/disable`, { reason }, 200);
   const { kind } = await chat(someone, '停用以后的话');
   assert.equal(kind, 'safe');
   assert.equal(other.got.length + own.got.length, 0);
@@ -336,7 +351,7 @@ test('414 · 两个区域各用各的，别的区域没设就不回复；换过�
   await refused('/regions/SG/reply', { providers: null, shown: [b], reason }, 'not_own_region');
   await route('CN', 'reply', a);
   assert.equal((await chat(cn, '退回以后的话')).reply, '甲的回复。');
-  await ok('/regions/CN/reply', { providers: null, shown: [a], reason });
+  await ok('/regions/CN/reply', { providers: null, shown: [a], reason }, 200);
   assert.equal((await chat(cn, '交还以后的话')).reply, '自己的回复。');
 });
 
@@ -345,11 +360,10 @@ async function everyStep(context: Awaited<ReturnType<typeof setup>>, from: Compa
   const { engine, ok, region, draft, route, person, chat } = context;
   engine.budget = { ...engine.budget, features: { ...engine.budget.features, transcription: 1_000_000 } };
   await ok('/regions', region());
-  const reading = { model: 'speech-1', voices: ['v-1', 'v-2'], daily: 1000 };
   const ids: Record<string, string> = {};
   for (const [step, change] of [
     ['reply', {}],
-    ['speech', { adapter: 'minimax', settings: reading }],
+    ['speech', reading],
     ['hearing', {}]
   ] as const) {
     const { id } = await ok('/providers', draft(from, { ...change, name: `${from.name}-${step}`, step }), 201);
@@ -369,7 +383,7 @@ async function everyStep(context: Awaited<ReturnType<typeof setup>>, from: Compa
     204
   );
   // 要有一条能朗读的回复，由服务器设置里那家写。
-  await ok('/regions/CN/reply', { providers: null, shown: [ids.reply], reason });
+  await ok('/regions/CN/reply', { providers: null, shown: [ids.reply], reason }, 200);
   const { reply_id } = await chat(someone);
   const ticket = await page(`/speech/${reply_id}`, { method: 'POST' });
   assert.equal(ticket.status, 200, ticket.text);
@@ -470,6 +484,124 @@ test('414.6 · 求助电话和服务器自己的不同：打电话、绑定和�
   assert.equal(device.sound.length, 0);
 });
 
+// 收到的通知里从哪家换到哪家。
+const switches = (messages: string[]) =>
+  messages.map(body => /原来：(.*)\n现在：(.*)/.exec(JSON.parse(body).content.text)!.slice(1));
+
+test('512.1、512.5 · 换回复模型和退回都通知值班群，不写原因；没有送到也照样换，并说清楚', async t => {
+  const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
+  const { messages, state, url } = await group(t);
+  const send = groupSender({ kind: 'feishu', url });
+  const { ops, ok, refused, region, add, route, person, chat } = await setup(t, [own, first, second], {
+    oncall: { send }
+  });
+  await ok('/regions', region('CN', { name: '中国大陆' }));
+  const [a, b] = [await add(first), await add(second)];
+  const someone = await person('CN');
+  const why = '小林说甲一直超时';
+  // 换完马上发一条，看是谁答的。
+  const change = async (providers: string[] | null, shown: string[] | null) => {
+    const { status, body } = await ops('/regions/CN/reply', { body: { providers, shown, reason: why } });
+    assert.equal(status, 200);
+    return [body.told, (await chat(someone)).reply];
+  };
+  assert.deepEqual(await change([a], null), [true, '甲的回复。']);
+  assert.deepEqual(await change([b], [a]), [true, '乙的回复。']);
+  assert.deepEqual(await change([a], [b]), [true, '甲的回复。']);
+  assert.deepEqual(await change(null, [a]), [true, '自己的回复。']);
+  const file = '服务器 .env 里的设置';
+  const [one, other] = [`甲（${first.host}-model）`, `乙（${second.host}-model）`];
+  assert.deepEqual(switches(messages), [
+    [file, one],
+    [one, other],
+    [other, one],
+    [one, file]
+  ]);
+  assert.equal(
+    JSON.parse(messages[1]!).content.text.replace(/时间：.*\d:\d\d:\d\d$/, '时间'),
+    [
+      'Momo 值班通知：换了回复模型',
+      '区域：中国大陆（CN）',
+      `原来：${one}`,
+      `现在：${other}`,
+      `操作人：${ops.who.name}`,
+      '时间'
+    ].join('\n')
+  );
+  const [noted] = (await audit('route_set')).filter(({ operator_name }) => operator_name === ops.who.name).slice(1);
+  assert.deepEqual([noted.target, noted.reason], ['CN', why]);
+  assert.deepEqual(noted.detail, { step: 'reply', from: ['甲'], to: ['乙'] });
+
+  // 没有换成，或者换的是朗读，就不发。
+  messages.length = 0;
+  await refused('/regions/CN/reply', { providers: [b], shown: [a], reason }, 'changed_meanwhile');
+  await route('CN', 'speech', await add(first, { ...reading, name: '甲的朗读' }));
+  assert.equal(messages.length, 0);
+
+  state.answer = { code: 19024 };
+  assert.deepEqual(await change([a], null), [false, '甲的回复。']);
+  state.silent = true;
+  const { timeout } = AbortSignal;
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => timeout.call(AbortSignal, ms === 10_000 ? 200 : ms));
+  assert.deepEqual(await change([b], [a]), [false, '乙的回复。']);
+  assert.equal(messages.length, 2);
+});
+
+test('512.1 · 在用的那份改了型号再启用，或者停用，也通知；谁来回复没有变就不发', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { messages, url } = await group(t);
+  const send = groupSender({ kind: 'feishu', url });
+  const context = await setup(t, [own, first], { oncall: { send } });
+  const { ok, region, draft, attempt, add, route, person, chat } = context;
+  await ok('/regions', region('CN', { name: '中国大陆' }));
+  await ok('/regions', region('SG', { name: '新加坡', phone: '1767' }));
+  const id = await add(first);
+  await route('CN', 'reply', id);
+  await route('SG', 'reply', id);
+  const [model, nobody] = [`甲（${first.host}-model）`, '没有，暂时不能回复'];
+  assert.deepEqual(switches(messages), [
+    ['服务器 .env 里的设置', model],
+    [nobody, model]
+  ]);
+  const edit = async (settings: object) => {
+    await ok('/providers', { ...draft(first, { settings }), id, key: undefined }, 200);
+    assert.equal((await attempt(id)).result.ok, true);
+  };
+  messages.length = 0;
+  await edit({ model: 'next-model' });
+  assert.equal(messages.length, 0);
+  assert.deepEqual(await ok(`/providers/${id}/enable`, { reason }, 200), { told: true });
+  await chat(await person('CN'));
+  assert.equal(first.got.at(-1)!.body.model, 'next-model');
+  // 两个区域都用它，写在一条里。
+  assert.deepEqual(JSON.parse(messages[0]!).content.text.match(/区域：.*/g), [
+    '区域：中国大陆（CN）',
+    '区域：新加坡（SG）'
+  ]);
+
+  // 只改了资料，或者改的是没有在用的，还是原来那个在回复。
+  await edit({ model: 'next-model', retention: '30 天' });
+  await ok(`/providers/${id}/enable`, { reason });
+  await ok(`/providers/${await add(first, { name: '备用' })}/disable`, { reason });
+  assert.equal(messages.length, 1);
+
+  assert.deepEqual(await ok(`/providers/${id}/disable`, { reason }, 200), { told: true });
+  assert.deepEqual(await ok(`/providers/${id}/enable`, { reason }, 200), { told: true });
+  assert.deepEqual(switches(messages), [
+    [model, '甲（next-model）'],
+    ['甲（next-model）', nobody],
+    [nobody, '甲（next-model）']
+  ]);
+});
+
+test('512.1 · 没有填值班群也能换，会说没有通知到', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add } = await setup(t, [own, first]);
+  await ok('/regions', region());
+  const body = { providers: [await add(first)], shown: null, reason };
+  assert.deepEqual(await ok('/regions/CN/reply', body, 200), { told: false });
+});
+
 test('512 · 已经在等的消息由原来那家答完', async t => {
   const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
   const { ok, region, add, route, person, chat } = await setup(t, [own, first, second]);
@@ -526,7 +658,7 @@ test('512、020 · 有真实用户以后，没评测的模型和别的公司都�
   assert.equal((await context.chat(await person('CN'))).reply, '甲的回复。');
 
   // 改公司不能靠先停用再改名绕过去。
-  await ok(`/providers/${a}/disable`, { reason });
+  await ok(`/providers/${a}/disable`, { reason }, 200);
   const renamed = context.draft(first, { settings: { company: '丙公司' } });
   await ok('/providers', { ...renamed, id: a, key: undefined }, 200);
   assert.equal((await context.attempt(a)).result.ok, true);
@@ -534,7 +666,7 @@ test('512、020 · 有真实用户以后，没评测的模型和别的公司都�
   const same = context.draft(first, { settings: { model: 'next-model' } });
   await ok('/providers', { ...same, id: a, key: undefined }, 200);
   assert.equal((await context.attempt(a)).result.ok, true);
-  await ok(`/providers/${a}/enable`, { reason });
+  await ok(`/providers/${a}/enable`, { reason }, 200);
 });
 
 test('404、512 · 自己注册的人和受邀的一样算真实用户，已经标成测试的账号不算', async t => {
@@ -618,41 +750,237 @@ test('214 · 区域开放要满足条件；邀请码决定注册到哪个区域�
   assert.equal((await page()('/register')).body.open, true);
 });
 
+// 一个账号这边的朗读：开没开，打开就是同意（音色可以不选），读一条回复。
+function listener({ id, page }: { id: string; page: ReturnType<typeof browser> }) {
+  const on = async () => (await page('/channels')).body.speech as boolean;
+  const agree = async (voice?: string) => {
+    if (voice) {
+      const { name, description, style, version } = (await page('/conversations')).body.agent;
+      const body = { name, description, style, version, voice };
+      assert.equal((await page('/agent', { method: 'PUT', body })).status, 200);
+    }
+    const receiver = (await page('/channels')).body.available.speechReceiver;
+    assert.equal((await page('/speech', { method: 'PUT', body: { enabled: true, receiver } })).status, 204);
+    assert.equal(await on(), true);
+  };
+  const read = async (reply: string) => {
+    const ticket = await page(`/speech/${reply}`, { method: 'POST' });
+    return ticket.status === 200 ? (await page(`/audio/${ticket.body.id}`)).status : ticket.status;
+  };
+  const open = async () =>
+    (await rows(sql`select 1 from audio_requests where user_id=${id} and revoked_at is null`)).length;
+  return { on, agree, read, open };
+}
+const spoken = (from: Company) => from.got.filter(({ path }) => path.endsWith('/t2a_v2')).length;
+
+test('511.6 · 正在朗读时停用，马上停下；再启用也不会接着读，重新打开朗读才读，音色还是原来的，文字照常', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add, route, person, chat } = await setup(t, [own, first]);
+  await ok('/regions', region('CN'));
+  await ok('/regions', region('SG', { phone: '1767' }));
+  const id = await add(first, reading);
+  await route('CN', 'speech', id);
+  // 另一个区域用同一家公司，是单独登记的一份。
+  await route('SG', 'speech', await add(first, { ...reading, name: '甲，另一份' }));
+  await route('SG', 'reply', await add(first, { name: '甲，回复' }));
+  const people = [await person('CN'), await person('unknown'), await person('SG')];
+  const [someone, unknown, abroad] = people.map(listener);
+  for (const who of [someone, unknown, abroad]) await who!.agree('minimax/v-2');
+  const before = await chat(people[0]!);
+  assert.equal(await someone!.read(before.reply_id), 200);
+
+  // 文字已经发出去，声音还没回来，这时候停用。
+  const during = await chat(people[0]!, '再说一句', before.conversation);
+  first.got.length = 0;
+  let release = () => {};
+  first.state.held = new Promise<void>(resolve => (release = resolve));
+  const listening = someone!.read(during.reply_id);
+  await until(async () => spoken(first), 'the text is out');
+  await ok(`/providers/${id}/disable`, { reason });
+  assert.notEqual(await listening, 200);
+  release();
+  assert.deepEqual([await someone!.open(), await unknown!.open()], [0, 0]);
+  assert.equal((await people[0]!.page('/channels')).body.available.speech, false);
+  // 恢复更早的备份时，也照这个来。
+  const [{ record }] = await rows(sql`select record from recovery.journal
+    where record::jsonb#>>'{data,user_id}'=${people[0]!.id} order by seq desc limit 1`);
+  const { speech, speech_target } = JSON.parse(record).data;
+  assert.deepEqual([speech, speech_target], [false, null]);
+
+  // 设置没有变，地址也还是同意过的那个。
+  await ok(`/providers/${id}/enable`, { reason });
+  first.got.length = 0;
+  assert.equal((await people[0]!.page('/channels')).body.available.speechReceiver, first.url);
+  assert.deepEqual([await someone!.on(), await unknown!.on(), await abroad!.on()], [false, false, true]);
+  const after = await chat(people[0]!, '停用以后说的', before.conversation);
+  assert.equal(after.kind, 'normal');
+  for (const { reply_id } of [before, during, after]) assert.equal(await someone!.read(reply_id), 404);
+  assert.equal(spoken(first), 0);
+  assert.equal(await abroad!.read((await chat(people[2]!)).reply_id), 200);
+
+  // 网页和手机的开关都只发这一个请求，不用重新选音色。
+  await someone!.agree();
+  // 同意以前的不补读。
+  assert.equal(await someone!.read(after.reply_id), 404);
+  const again = await chat(people[0]!, '同意以后说的', before.conversation);
+  assert.equal(await someone!.read(again.reply_id), 200);
+  assert.equal(first.got.at(-1)!.body.voice_setting.voice_id, 'v-2');
+  assert.equal(spoken(first), 2);
+  assert.equal(await unknown!.on(), false);
+});
+
+test('511.6、406.2 · 换成别家，不同意就不读；先换掉再停用，以前的同意也作废；设置文件里还在用的不受影响', async t => {
+  const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
+  const { ok, region, add, route, person, chat, engine, report } = await setup(t, [own, first, second]);
+  await ok('/regions', region());
+  const [a, b] = [await add(first, reading), await add(second, reading)];
+  const who = await person('CN');
+  const someone = listener(who);
+  const silent = async () => {
+    first.got.length = second.got.length = 0;
+    assert.equal(await someone.on(), false);
+    assert.equal(await someone.read((await chat(who)).reply_id), 404);
+    assert.equal(spoken(first) + spoken(second), 0);
+  };
+  await route('CN', 'speech', a);
+  await someone.agree();
+  await route('CN', 'speech', b);
+  await silent();
+  // 只是换错了又退回来，甲没有停用过，用户对甲的同意还在。
+  await route('CN', 'speech', a);
+  assert.equal(await someone.on(), true);
+
+  await route('CN', 'speech', b);
+  await ok(`/providers/${a}/disable`, { reason });
+  await ok(`/providers/${a}/enable`, { reason });
+  await route('CN', 'speech', a);
+  await silent();
+
+  // 停的是乙，和同意过甲的人无关。
+  await someone.agree();
+  await ok(`/providers/${b}/disable`, { reason });
+  assert.equal(await someone.on(), true);
+
+  // 交还给设置文件，里面填的也是甲：后台那份停了，朗读还是由甲来。
+  engine.externalSpeech = [minimaxAt(first.url)];
+  engine.channels.speech = true;
+  await report({ steps: { speech_minimax: { model: 'speech-1', address: first.url }, speech_aliyun: null } });
+  await ok('/regions/CN/speech', { providers: null, shown: [a], reason });
+  await ok(`/providers/${a}/disable`, { reason });
+  await ok(`/providers/${a}/enable`, { reason });
+  assert.equal(await someone.on(), true);
+  // 设置文件里没有它了，就作废。
+  await report({ steps: { speech_minimax: null, speech_aliyun: null } });
+  await ok(`/providers/${a}/disable`, { reason });
+  await ok(`/providers/${a}/enable`, { reason });
+  await route('CN', 'speech', a);
+  await silent();
+});
+
+test('511.6 · 停用以前改过地址，再启用时改回来，或者停用那一刻才同意，都要重新同意', async t => {
+  const [own, first, second] = [await company(t, '自己'), await company(t, '甲'), await company(t, '乙')];
+  const { ok, region, add, draft, attempt, route, person } = await setup(t, [own, first, second]);
+  await ok('/regions', region());
+  const id = await add(first, reading);
+  await route('CN', 'speech', id);
+  const who = await person('CN');
+  const someone = listener(who);
+  await someone.agree();
+  // 同一份登记换成另一家的地址。
+  const move = async (to: Company) => {
+    await ok('/providers', { ...draft(to, { ...reading, name: '朗读' }), id }, 200);
+    assert.equal((await attempt(id)).result.ok, true);
+    await ok(`/providers/${id}/enable`, { reason });
+  };
+  await move(second);
+  assert.equal(await someone.on(), false);
+  // 中间没有停用过，改回来还算数。
+  await move(first);
+  assert.equal(await someone.on(), true);
+  await move(second);
+  await ok(`/providers/${id}/disable`, { reason });
+  await move(first);
+  assert.equal(await someone.on(), false);
+
+  // 停着的时候写进去的同意。原样启用，或者先用别的地址启用、以后再改回来，都不算。
+  const starts = [() => ok(`/providers/${id}/enable`, { reason }), () => move(second).then(() => move(first))];
+  for (const start of starts) {
+    await ok(`/providers/${id}/disable`, { reason });
+    await rows(sql`update accounts set speech=true,speech_target=${first.url},speech_version=speech_version+1
+      where user_id=${who.id}`);
+    await start();
+    assert.equal(await someone.on(), false);
+  }
+});
+
+test('511.6 · 区域还没有设的用户也一样；设置文件给所有人读的时候不受影响', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add, route, person, engine, report } = await setup(t, [own, first]);
+  engine.externalSpeech = [minimaxAt(first.url)];
+  engine.channels.speech = true;
+  await report({ steps: { speech_minimax: { model: 'speech-1', address: first.url }, speech_aliyun: null } });
+  const id = await add(first, reading);
+  const restart = async () => {
+    await ok(`/providers/${id}/disable`, { reason });
+    await ok(`/providers/${id}/enable`, { reason });
+  };
+  const people = [await person('CN'), await person('unknown'), await person('SG')].map(listener);
+  for (const { agree } of people) await agree();
+  const on = () => Promise.all(people.map(({ on }) => on()));
+  await restart();
+  assert.deepEqual(await on(), [true, true, true]);
+
+  // 只设了一个区域，它还用设置文件里的，另一个区域的用户从这时起没有人读。停过以后再设，不能接着以前的同意读。
+  await ok('/regions', region('CN'));
+  await restart();
+  await ok('/regions', region('SG', { phone: '1767' }));
+  await route('SG', 'speech', id);
+  assert.deepEqual(await on(), [true, true, false]);
+});
+
+test('511.6 · 有用户的账号正被占着，停用会等，不会因为超过两秒就没停成', async t => {
+  const [own, first] = [await company(t, '自己'), await company(t, '甲')];
+  const { ok, region, add, route, person } = await setup(t, [own, first]);
+  await ok('/regions', region());
+  const id = await add(first, reading);
+  await route('CN', 'speech', id);
+  const who = await person('CN');
+  await listener(who).agree();
+  let taken = () => {};
+  const busy = new Promise<void>(resolve => (taken = resolve));
+  const holding = operator.transaction(async tx => {
+    await tx.execute(sql`select 1 from accounts where user_id=${who.id} for update`);
+    taken();
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  });
+  await busy;
+  await ok(`/providers/${id}/disable`, { reason });
+  await holding;
+  assert.equal(await listener(who).on(), false);
+});
+
+test('511.6 · 同意的地址和后台填的写法不同，也认得出是同一家', async () => {
+  const [found] = await rows(sql`select admin.host_of('https://API.minimax.cn:443/v1')='https://api.minimax.cn' as port,
+    admin.host_of('https://dashscope.aliyuncs.com/compatible-mode/v1')=admin.host_of('https://dashscope.aliyuncs.com/api/v1') as path,
+    admin.host_of('http://127.0.0.1:81/v1')=admin.host_of('http://127.0.0.1:82/v1') as other`);
+  assert.deepEqual(found, { port: true, path: true, other: false });
+});
+
 test('511 · 朗读按区域选，音色列表和同意的对象跟着变；从备份恢复以后全部要重新启用', async t => {
   const [own, first] = [await company(t, '自己'), await company(t, '甲')];
-  const { ops, ok, region, add, route, person, regions, chat } = await setup(t, [own, first]);
+  const { ops, ok, region, add, route, person, regions, chat, signIn } = await setup(t, [own, first]);
   await ok('/regions', region());
   const someone = await person('CN');
   assert.equal((await someone.page('/channels')).body.available.speech, false);
-  const { id } = await ok(
-    '/providers',
-    {
-      name: '甲的朗读',
-      step: 'speech',
-      adapter: 'minimax',
-      key: first.key,
-      settings: {
-        base_url: first.url,
-        model: 'speech-1',
-        voices: ['v-1', 'v-2'],
-        daily: 1000,
-        company: '甲公司',
-        ...facts
-      },
-      reason
-    },
-    201
-  );
-  // 假服务给不出声音，所以这里直接写一次成功的结果，只看选择的过程。
-  await ok(`/providers/${id}/check`, {}, 202);
-  await rows(sql`update admin.provider_checks set taken_at=now(),finished_at=now(),result='{"ok":true}'`);
-  await ok(`/providers/${id}/enable`, { reason });
+  const id = await add(first, { name: '甲的朗读', ...reading });
   await route('CN', 'speech', id);
   const channels = (await someone.page('/channels')).body;
   assert.equal(channels.available.speech, true, JSON.stringify(channels));
   assert.equal((await someone.page('/voices')).body.groups.length, 1);
   await ok('/regions/CN/speech', { providers: [], shown: [id], reason });
   assert.equal((await someone.page('/channels')).body.available.speech, false);
+  await route('CN', 'speech', id);
+  await listener(someone).agree();
 
   await route('CN', 'reply', await add(first));
   assert.equal((await chat(someone)).reply, '甲的回复。');
@@ -664,4 +992,9 @@ test('511 · 朗读按区域选，音色列表和同意的对象跟着变；从�
   assert.equal((await ops('/providers')).status, 401);
   const kept = await rows(sql`select live,draft is not null as draft from admin.providers`);
   assert.ok(kept.every(({ live, draft }) => live === null && draft));
+  // 恢复也是停用：朗读重新启用以后，用户要重新同意。
+  const again = await signIn('ops');
+  assert.equal((await again(`/providers/${id}/enable`, { body: { reason } })).status, 204);
+  const { available, speech } = (await someone.page('/channels')).body;
+  assert.deepEqual([available.speech, speech], [true, false]);
 });

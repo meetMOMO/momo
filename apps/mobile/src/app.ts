@@ -294,7 +294,9 @@ async function clear() {
 }
 export async function reloadAccount() {
   void askNotice();
-  set({ account: await client.call<Conversations>('GET', '/conversations') });
+  const account = await client.call<Conversations>('GET', '/conversations');
+  // Somebody else may have logged in while it was on its way (MOMO-US-604).
+  if (account.user === (await client.user())) set({ account });
 }
 // Where it matters what kind of account it is, and the list of conversations may not have got an answer.
 export const knowAccount = async () => {

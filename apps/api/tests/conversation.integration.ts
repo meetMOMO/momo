@@ -5,7 +5,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sign, decode } from 'hono/jwt';
-import { sql } from '@meetmomo/momo-database';
+import { connect, sql } from '@meetmomo/momo-database';
 import { fixture } from './fixture.ts';
 
 const path = (id?, resource = 'turns') => `/conversations/${id}/${resource}`;
@@ -104,6 +104,48 @@ async function interrupt(user?, phase?) {
     if (child.exitCode === null) child.kill();
   }
 }
+
+test('001.3 · 安全检查到一半服务器重启，过一会儿用同一个编号能重发，还在检查时不能', async t => {
+  const { a, engine, provider } = await fixture(t);
+  provider.localModel = 'qwen3:8b';
+  engine.screenTimeoutMs = 500;
+  const { screen } = provider;
+  const { db } = engine;
+  const now = Date.now();
+  let later = 0;
+  engine.clock = () => new Date(now + later);
+  // The process ends during the check, so nothing can write down how it went.
+  const interrupted = async () => {
+    const client = randomUUID();
+    const pool = connect(process.env.DATABASE_URL);
+    engine.db = pool;
+    provider.screen = async () => {
+      await pool.$client.end();
+      return new Promise(() => {});
+    };
+    assert.equal((await a.send('救救我', client)).status, 503);
+    engine.db = db;
+    provider.screen = screen;
+    return client;
+  };
+  const client = await interrupted();
+  assert.equal((await a.send('救救我', client)).status, 409, 'may still be running');
+  later = 5400;
+  assert.equal((await a.send('救救我', client)).status, 409, 'may still be running');
+  later = 5600;
+  assert.equal((await a.send('救救我', client)).status, 202);
+  assert.equal((await a.send('救救我', client)).status, 202, 'stored once');
+  assert.deepEqual(await a.query(sql`select client_message_id from turns`), [{ client_message_id: client }]);
+  assert.deepEqual(await a.query(sql`select outcome,amount from call_attempts order by reserved_at`), [
+    { outcome: 'cancelled', amount: 1 },
+    { outcome: 'success', amount: 1 }
+  ]);
+  // Nobody knows whether an outside service has charged for its check, so that one waits for an answer.
+  provider.external = { model: 'gpt-test', target: 'test-only' };
+  const paid = await interrupted();
+  later += 3_600_000;
+  assert.equal((await a.send('救救我', paid)).status, 409);
+});
 
 test('001.3 · kill a real executor on either side of commit, then reconnect', async t => {
   const { a } = await fixture(t);

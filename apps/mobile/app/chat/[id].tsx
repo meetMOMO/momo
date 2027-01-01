@@ -68,14 +68,16 @@ export default function Chat() {
   }, [conversation, id]);
 
   // A reply that comes while the page is open is read out by the screen reader. The ones from before are not.
-  const spoken = useRef<number>(undefined);
-  const { replies, pending, dataVersion } = view;
+  const { replies, arrived, pending, dataVersion, online } = view;
   useEffect(() => {
-    if (dataVersion === undefined) return;
-    if (spoken.current !== undefined)
-      for (const { reply } of replies.slice(spoken.current)) AccessibilityInfo.announceForAccessibility(reply);
-    spoken.current = replies.length;
-  }, [replies, dataVersion]);
+    for (const { reply } of arrived) AccessibilityInfo.announceForAccessibility(reply);
+  }, [arrived]);
+
+  // Opened without a network, the call button is still missing. Asked again when the conversation is back and with each
+  // reply. Not whenever it failed: a server that goes on failing would be asked without a pause.
+  useEffect(() => {
+    if (online && dataVersion !== undefined && channels.error && !channels.data) void channels.reload();
+  }, [online, dataVersion, replies.length]);
 
   // Stays at the newest message unless the user scrolled up. Only the user's own hand counts: when a long reply comes, the
   // list grows before it moves, which looks the same as having scrolled up.
@@ -152,7 +154,7 @@ export default function Chat() {
         <Words {...inPlace} kind="note">
           {noticeFor(staff)}
         </Words>
-        {!view.online && (
+        {!online && (
           <Words {...inPlace} kind="note" accessibilityLiveRegion="polite">
             {own.reconnecting}
           </Words>

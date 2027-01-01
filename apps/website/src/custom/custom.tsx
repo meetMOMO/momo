@@ -6,6 +6,7 @@ import { Scene } from '../light/scene';
 import { Outline } from '../outline';
 import { Phrases } from '../pet/momo';
 import { picture } from '../pictures';
+import '../hand/names.css';
 import './custom.css';
 import { Choice } from './choice';
 import {

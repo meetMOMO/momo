@@ -1,7 +1,5 @@
 import '@fontsource-variable/figtree/index.css';
 import '@fontsource-variable/noto-sans-sc/index.css';
-import '@fontsource/lxgw-wenkai/500.css';
-import '@fontsource/lxgw-wenkai/700.css';
 import { lazy, Suspense, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router';
@@ -9,6 +7,7 @@ import { MomoProvider } from './chat/momo-context';
 import { Footer, Header } from './frame';
 import { Home } from './home/home';
 import { Momo } from './pet/momo';
+import './hand/hand.css';
 import './base.css';
 import './style.css';
 

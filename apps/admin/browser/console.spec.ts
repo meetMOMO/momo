@@ -549,3 +549,45 @@ test('511、512 · 新增、选用都要写原因，被拒绝时说人话，原�
   await expect(alert(page)).toContainText('供应商把数据存在这个区域不允许的国家');
   expect(sent.at(-1)!.body).toEqual({ providers: [live.id], shown: null, reason: '换一家' });
 });
+
+test('512.1 · 换好、停用以后，通知没有送到值班群就写明要自己去说；送到了只说换好了', async ({ page }) => {
+  const live = { ...service, live: service.draft, draft: null, missing: [] };
+  const { table } = await open(
+    page,
+    '/providers',
+    { role: 'ops' },
+    {
+      'GET /providers': { body: { ...configured, providers: [live] } },
+      'POST /regions/CN/reply': { body: { told: false } },
+      [`POST /providers/${live.id}/disable`]: { body: { told: false } }
+    }
+  );
+  const change = async () => {
+    await page.getByRole('button', { name: '换中国大陆的生成回复' }).click();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('选哪家').selectOption(live.id);
+    await form.getByLabel('原因').fill('换一家');
+    await form.getByRole('button', { name: '换成这个' }).click();
+    await expect(form).toHaveCount(0);
+  };
+  await change();
+  await expect(page.getByText('已经换好，从下一条消息开始用。通知没有送到值班群，请自己告诉值班的人。')).toBeVisible();
+  table['POST /regions/CN/reply'] = { body: { told: true } };
+  await change();
+  await expect(page.getByText('已经换好，从下一条消息开始用。', { exact: true })).toBeVisible();
+
+  const stop = async () => {
+    await page.getByRole('region', { name: '甲家' }).getByRole('button', { name: '停用' }).click();
+    const form = page.getByRole('dialog');
+    await expect(form).toContainText('要用户自己重新打开，打开就是同意，音色还是原来的。');
+    await form.getByLabel('原因').fill('怀疑泄露');
+    await form.getByRole('button', { name: '停用' }).click();
+    await expect(form).toHaveCount(0);
+  };
+  await stop();
+  await expect(page.getByText('已停用。通知没有送到值班群，请自己告诉值班的人。')).toBeVisible();
+  // 没有在用的，谁来回复没有变，也就不用通知。
+  table[`POST /providers/${live.id}/disable`] = { status: 204 };
+  await stop();
+  await expect(page.getByText('已停用。', { exact: true })).toBeVisible();
+});

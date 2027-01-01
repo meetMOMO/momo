@@ -141,6 +141,41 @@ test('604.5 · 登录失效后换一个人登录：看不到前一个人的字�
   expect(app.current().account).toBeUndefined();
 });
 
+test('604.5 · 前一个人的会话列表来晚了：换了人登录或已经退出，都不显示', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  const slow = async () => {
+    let arrive!: () => void;
+    const answer = new Promise(resolve => {
+      arrive = () => resolve(Response.json({ user: 'xiaoyu', conversations: [{ id: 'hers' }] }));
+    });
+    let asked = false;
+    phone.answer = (path, body) => {
+      if (path !== '/conversations') return server(path, body);
+      asked = true;
+      return answer as unknown as Response;
+    };
+    const late = app.reloadAccount();
+    await vi.waitFor(() => expect(asked).toBe(true));
+    phone.answer = server;
+    return async () => (arrive(), late);
+  };
+  let arrive = await slow();
+  await app.signOut();
+  await arrive();
+  expect(app.current().account).toBeUndefined();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  arrive = await slow();
+  await app.signOut();
+  await app.signIn('laowang', 'secret-two', '手机');
+  await arrive();
+  expect(app.current()).toMatchObject({ stage: 'signed_in', account: undefined });
+  await app.signOut();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  expect(app.current().account?.user).toBe('xiaoyu');
+});
+
 test('611.3 · 退出后手机上什么都不剩；重装后从头开始，换版本照旧登录着', async () => {
   let app = await start();
   await app.signIn('xiaoyu', 'secret-one', '手机');
