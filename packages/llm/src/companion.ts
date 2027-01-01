@@ -332,6 +332,7 @@ export function conversation(prompt: Prompt): Message[] {
   if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN', troubled(prompt)));
   if (prompt.mood && prompt.mood !== 'neutral') guidance.push(moodRule(prompt.mood, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
+  if (prompt.opening) guidance.push(prompt.opening);
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
   // A question of its own goes where Momo said it. Without it “还行吧” answers nothing. Some services take no two messages
   // of one role in a row, so it goes on from the reply before.

@@ -222,6 +222,16 @@ export async function openingsAsked(tx: Transaction, memory: boolean, ids: reado
   return asked;
 }
 
+// The user's plans whose day is over, for what was said about them before it.
+export async function plansOver(tx: Transaction, from: string, today: string) {
+  return (
+    await tx.execute<{ title: string; date: string; source_no: number }>(
+      sql`select proposal->>'title' as title,proposal->>'date' as date,source_no from memory_items
+        where kind='event' and state in ('confirmed','ended') and proposal->>'date'>=${from} and proposal->>'date'<${today}`
+    )
+  ).rows;
+}
+
 // The question the two are talking about, for the message that answers it and the few after it. Null once the plan is
 // forgotten or withdrawn, and in a room where others may listen.
 export async function openingTopic(tx: Transaction, turn: { conversation_id: string; source_no: number }) {

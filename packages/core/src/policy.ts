@@ -1332,6 +1332,8 @@ export type Prompt = {
   input: string;
   // What Momo itself had asked just before this message, when it spoke first (MOMO-US-308).
   asked?: string;
+  // What to do while the two talk about it. Written by this product, so it is an instruction and no fact.
+  opening?: string;
   context: string[];
   history?: { input: string; reply: string; asked?: string }[];
 };

@@ -30,6 +30,7 @@ import {
   retireMisstated,
   staleCorrections,
   withdrawnPlans,
+  plansOver,
   staleNotes,
   type Attempt,
   type Budget,
@@ -79,7 +80,9 @@ import {
   minorNotice,
   noteLine,
   openingLine,
+  openingRule,
   openingText,
+  saysAhead,
   amendReply,
   mentionsCorrecting,
   mentionsForgetting,
@@ -564,19 +567,22 @@ async function localHistory(
     sources
   }: Awaited<ReturnType<typeof buildContext>>,
   { historyTurns, historyChars, skills }: Pick<Engine, 'historyTurns' | 'historyChars' | 'skills'>,
-  opening?: { answer: number; text: string }
+  opening?: { answer: number; text: string },
+  // Only while plans may be used at all. Without a time zone nobody knows which day it is.
+  zone?: string
 ) {
   const recent = await tx.execute<{
     input: string;
     reply: string;
     received_at: string;
+    said_at: string;
     used_keys: string[];
     source_no: number;
     context_sources: number[];
     cursor: number;
     latest: number;
   }>(sql`
-    select input,reply,received_at,used_keys,source_no,context_sources,cursor,
+    select input,reply,received_at,coalesce(message_at,received_at) as said_at,used_keys,source_no,context_sources,cursor,
       (select cursor from conversations where id=${t.conversation_id} and user_id=${t.user_id}) as latest
     from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id}
       and state='committed' and kind='normal' and removed_at is null and source_no<${t.source_no}
@@ -589,6 +595,9 @@ async function localHistory(
   ]);
   const oldest = recent.rows.at(-1)?.received_at;
   const withdrawn = oldest ? await withdrawnPlans(tx, oldest) : [];
+  const dayOf = (at: string | Date) => localDate(new Date(at), zone!);
+  const since = recent.rows.at(-1)?.said_at;
+  const over = since && zone ? await plansOver(tx, dayOf(since), dayOf(t.message_at ?? t.received_at)) : [];
   const history = [];
   const inputs = [];
   const controlInputs = [];
@@ -611,7 +620,7 @@ async function localHistory(
   // role preference must not be used to pick a color or attach the wrong deletion keys.
   if (companionQuestion)
     return { pairs: [], inputs: [], controlInputs: controlInputs.reverse(), companionQuestion, colorTopic };
-  for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
+  for (const { input, reply, received_at, said_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
     // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
     // While the two talk about a plan Momo asked about, what was said about that one stays (MOMO-US-308).
     if (
@@ -636,6 +645,13 @@ async function localHistory(
       withdrawn.some(
         ({ title, until }) =>
           new Date(received_at) <= new Date(until) && (overlaps(title, input) || overlaps(title, reply))
+      )
+    )
+      continue;
+    // “我明天要面试” from before the day would put it in the future again (MOMO-US-308).
+    if (
+      over.some(
+        plan => dayOf(said_at) < plan.date && (plan.source_no === source_no || saysAhead(plan.title, { input, reply }))
       )
     )
       continue;
@@ -811,8 +827,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       // MOMO-US-308: Momo asked about a plan first, and this message or one just before it was the answer. An answer as
       // short as “Great!” is in the language of the question, unless the user wrote in another one before.
       const topic = memoryOn && personal && settings?.events ? await openingTopic(tx, t) : undefined;
-      const today = knownZone(t.received_timezone) ? localDate(at, t.received_timezone) : undefined;
-      const opening = topic && { ...topic, text: openingText(topic, today) };
+      const zone = memoryOn && settings?.events && knownZone(t.received_timezone) ? t.received_timezone : undefined;
+      const opening = topic && { ...topic, text: openingText(topic, zone && localDate(at, zone)) };
       const spoken = opening ? [{ input: opening.text }] : [];
       const language = replyLanguage(t.input, [...spoken, ...languageTail.rows.reverse()]);
       // MOMO-US-114: “忘掉我的名字”. Nothing is deleted from the chat, and the user hears that whatever a model says.
@@ -876,8 +892,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         memory.keys.push(`note:${found.id}` as FactKey);
         memory.sources.push(found.source);
       }
-      const history = personal ? await localHistory(tx, t, memory, engine, opening) : undefined;
-      if (topic) memory.context.push(openingLine(topic, language, topic.first));
+      const history = personal ? await localHistory(tx, t, memory, engine, opening, zone) : undefined;
+      if (topic) memory.context.push(openingLine(topic, language));
       // The same plan is named once.
       if (events.used.length !== 1 || events.used[0] !== topic?.item) memory.context.push(...events.lines);
       for (const id of events.used) if (id !== topic?.item) memory.keys.push(`event:${id}` as FactKey);
@@ -1247,7 +1263,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     ...(quiet ? { mode: 'listen' as const } : {}),
     ...(mood ? { mood } : {}),
     input: t.input,
-    ...(opening?.first && intent.label !== 'task' ? { asked: opening.text } : {}),
+    ...(opening && intent.label !== 'task'
+      ? {
+          ...(opening.first ? { asked: opening.text } : {}),
+          opening: openingRule(opening.title, language ?? 'zh-CN', opening.first)
+        }
+      : {}),
     context: memory.context,
     // Previous replies may repeat a personal fact even when this turn has no retrieved context.
     history: intent.label === 'task' ? [] : history?.pairs,

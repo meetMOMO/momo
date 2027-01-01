@@ -35,3 +35,7 @@ test('308.8 · 再聊下去，问句还在当时的位置，没问过的照旧',
   ]);
   expect(talk({}).map(({ role }) => role)).toEqual(['user']);
 });
+test('308.8 · 怎么接这句回答是指令，写在系统消息最后，不混在资料里', () => {
+  const [system] = conversation({ ...base, context: ['资料'], opening: '用户这句话就是回答。' });
+  expect(system!.content.endsWith('\n用户这句话就是回答。')).toBe(true);
+});
