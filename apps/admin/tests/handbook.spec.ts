@@ -11,7 +11,13 @@ const html = render(handbook);
 const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(m => m[1]!);
 // From one heading to the next of the same size.
 const section = (title: string) => handbook.split(/^## /m).find(part => part.startsWith(`${title}\n`))!;
-const column = (text: string) => all(text, /^\| ([^|]+?) +\|/gm).filter(name => !/^-+$/.test(name));
+// The rows of a table, without the line under its head.
+const table = (text: string) =>
+  text
+    .split('\n')
+    .filter(line => line.startsWith('| ') && !line.startsWith('| -'))
+    .map(line => line.split('|').map(cell => cell.trim()))
+    .map(([, ...cells]) => cells as [string, string, string]);
 
 // Where each name stands on its own, as a button, a page or a label.
 const console_ = {
@@ -30,7 +36,7 @@ test('504 · 手册里写的每个按钮和页面，后台和聊天页上都有'
   for (const [file, names] of Object.entries(console_)) {
     const page = read(`apps/admin/src/${file}`);
     for (const name of names) {
-      const alone = new RegExp(`(?:[>'"]|^\\s*)${name}(?:[<'"]|\\s*$)`, 'm');
+      const alone = new RegExp(`(?:[>'"]|^ *)${name}(?:[<'"]|$)`, 'm');
       expect(page, `${file} ${name}`).toMatch(alone);
       known.add(name);
     }
@@ -86,28 +92,27 @@ test('412, 504, 505 · 群里会出现的每种通知，手册都写了是什么
     .flatMap(source => all(source, /'(Momo [^']+)'/g))
     .concat(all(outside, /"(Momo [^：]+)：/g));
   expect(new Set(titles).size).toBeGreaterThan(6);
-  const told = column(section('收到通知先看哪里'));
+  const told = table(section('收到通知先看哪里')).map(([title]) => title);
   for (const title of titles) expect(told.join('\n'), title).toContain(title);
   const items = new Set(all(/const items[^=]+= \{([\s\S]+?)\n\};/.exec(faults)![1]!, /name: '([^']+)'/g));
   expect(items.size).toBeGreaterThan(15);
   expect(outside).toContain('从外面连不上');
-  const rows = column(section('故障通知')).slice(1);
-  expect(new Set(rows.flatMap(row => row.split('、')))).toEqual(new Set([...items, '从外面连不上']));
-  const who = section('故障通知')
-    .split('\n')
-    .filter(line => line.startsWith('| '))
-    .slice(2);
-  for (const line of who) expect(line).toMatch(/\| (服务器管理员|值班的人|同上)[^|]*\|$/);
+  const rows = table(section('故障通知')).slice(1);
+  expect(new Set(rows.flatMap(([names]) => names.split('、')))).toEqual(new Set([...items, '从外面连不上']));
+  for (const [name, , who] of rows) expect(who, name).toMatch(/^(服务器管理员|值班的人|同上)/);
 });
 
 test('504 · 还没有人决定的都写着建议和由谁定，最后的总表一条不少', () => {
   const proposals = [...handbook.matchAll(/^> \*\*建议 (\d+) · 待(.+?)决定。\*\*/gm)].map(m => [m[1], m[2]]);
-  const listed = [...section('还没有定的事').matchAll(/^\| (\d+) +\| .+? +\| (\S+) +\|$/gm)].map(m => [m[1], m[2]]);
+  const listed = table(section('还没有定的事'))
+    .slice(1)
+    .map(([number, , who]) => [number, who]);
   expect(proposals.length).toBeGreaterThan(10);
   expect(listed).toEqual(proposals);
   expect(proposals.map(([number]) => Number(number))).toEqual(proposals.map((_, index) => index + 1));
   // Every box is one of them, so nothing undecided stands there without a name.
-  expect(handbook.match(/(?<!^>.*\n)^>/gm)).toHaveLength(proposals.length);
+  const quoted = handbook.split('\n').map(line => line.startsWith('>'));
+  expect(quoted.filter((is, index) => is && !quoted[index - 1])).toHaveLength(proposals.length);
   // The repository is public. These three are for everybody.
   expect(new Set(all(handbook.replace('2027-01-01', ''), /(\d{3,})/g))).toEqual(new Set(['110', '120', '12356']));
 });

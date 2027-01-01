@@ -18,6 +18,7 @@
         "{workspaceRoot}/docs/duty-handbook.md",
         "{workspaceRoot}/apps/admin-api/src/**/*",
         "{workspaceRoot}/deploy/server/momo.sh",
+        "{workspaceRoot}/deploy/server/compose.yaml",
         "{workspaceRoot}/scripts/outside-check.sh",
         "{workspaceRoot}/packages/database/**/*"
       ]
