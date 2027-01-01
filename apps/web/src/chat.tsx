@@ -1307,10 +1307,10 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const hearOpening = useRef((next?: Opening) =>
     setAsked(previous => (previous?.id === next?.id && previous?.body === next?.body ? previous : next))
   ).current;
-  const [reveal, setReveal] = useState<{ id: string; at: number }>();
+  const [reveal, setReveal] = useState<{ id?: string; at: number }>();
   // To the memory panel, or to one part of it.
   const openPanel = useCallback(
-    (id = 'memory-inspector') => {
+    (id?: string) => {
       if (pet) openChatPage();
       setMenuOpen(false);
       setGuide(false);
@@ -1364,10 +1364,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     // A screen reader picks its voice by this, and a browser what to translate.
     document.documentElement.lang = language;
   }, [language, outside]);
-  // The panel is mounted but hidden on narrow screens, so wait for it to open before moving into it.
   useEffect(() => {
-    // What was kept a moment ago shows once the panel reads its list again, a few seconds at most.
-    if (reveal) return revealElement(reveal.id, 240);
+    if (reveal) return revealElement(reveal.id);
   }, [reveal]);
   const reloadAccount = useRef(() => {
     stopVoice();

@@ -291,9 +291,25 @@ for (const [name, width, height] of [
       await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 400)));
       await expect(erase).toBeFocused();
       if (how === 'keyboard') break;
-      await page.keyboard.press('Escape');
-      await expect(panel(page)).toBeVisible({ visible: width > 1000 });
-      await page.locator('.memory-inspector').evaluate(panel => panel.scrollTo(0, 0));
+      if (width > 1000) {
+        await page.keyboard.press('Escape');
+        await expect(panel(page)).toBeVisible();
+        await page.locator('.memory-inspector').evaluate(panel => panel.scrollTo(0, 0));
+        continue;
+      }
+      // A phone has no Escape key. The title and the way out stay in view, and nothing is written through them.
+      const close = page.getByRole('button', { name: '关闭记忆与数据' });
+      await expect(page.getByRole('heading', { name: '记忆与数据' })).toBeInViewport({ ratio: 1 });
+      await expect(close).toBeInViewport({ ratio: 1 });
+      await close.click();
+      await expect(panel(page)).toBeHidden();
+      // From the menu it opens at its top again, and not where somebody was led before.
+      await page.getByRole('button', { name: '会话与设置' }).click();
+      await page.getByRole('button', { name: '记忆与数据' }).click();
+      await expect(panel(page)).toBeFocused();
+      await expect(page.getByText('住过的第 1 个城市')).toBeInViewport();
+      await expect(erase).not.toBeInViewport();
+      await close.click();
     }
     expect(state.requests.filter(request => request.includes('/deletions'))).toEqual([]);
     await page.keyboard.press('Enter');
@@ -303,6 +319,55 @@ for (const [name, width, height] of [
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(panel(page)).toBeVisible();
   });
+
+for (const [name, width, height] of [
+  ['电脑', 1280, 720],
+  ['手机', 375, 667]
+] as const)
+  test(`013.5 · ${name}上点「删除我的数据」时记忆还没读到：焦点先到「记忆与数据」，读到以后再到「删除全部数据」`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height });
+    await chatting(page);
+    await longMemory(page);
+    let ready = false;
+    await page.route('**/api/local/memory', route =>
+      ready ? route.fallback() : route.fulfill({ status: 503, json: { error: 'unavailable' } })
+    );
+    await page.clock.install();
+    await page.goto('/');
+    await page.getByRole('button', { name: '投诉与退出' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '删除我的数据' }).click();
+    await expect(panel(page)).toBeFocused();
+    await expect(panel(page).getByRole('alert')).toBeVisible();
+    // However long it takes.
+    await page.clock.runFor(20_000);
+    await expect(panel(page)).toBeFocused();
+    ready = true;
+    await page.clock.runFor(5000);
+    const erase = panel(page).getByRole('button', { name: '删除全部数据' });
+    await expect(erase).toBeFocused();
+    await expect(erase).toBeInViewport({ ratio: 1 });
+  });
+
+test('013.5 · 记忆还没读到时已经去做别的：读到以后，焦点不会被拉回来', async ({ page }) => {
+  await chatting(page);
+  await longMemory(page);
+  let ready = false;
+  await page.route('**/api/local/memory', route =>
+    ready ? route.fallback() : route.fulfill({ status: 503, json: { error: 'unavailable' } })
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: '投诉与退出' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '删除我的数据' }).click();
+  await expect(panel(page)).toBeFocused();
+  await box(page).click();
+  ready = true;
+  await expect(panel(page).getByRole('button', { name: '删除全部数据' })).toBeVisible();
+  // Long enough for the page to look for it once more.
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 400)));
+  await expect(box(page)).toBeFocused();
+});
 
 test('013.5 · 手机上从菜单打开「记忆与数据」，焦点进到里面；按 Esc 关上，焦点回到菜单按钮', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
@@ -320,6 +385,18 @@ test('013.5 · 手机上从菜单打开「记忆与数据」，焦点进到里�
   // The next stop is inside it, not behind it.
   await page.keyboard.press('Tab');
   await expect(panel(page).getByRole('button', { name: '刷新记忆' })).toBeFocused();
+  // Going back up with the keyboard, nothing stops under the title that stays there.
+  const forget = panel(page).getByRole('button', { name: '忘记居住地' });
+  await forget.last().focus();
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press('Shift+Tab');
+    expect(
+      await page.evaluate(() => {
+        const { x, y, width, height } = document.activeElement!.getBoundingClientRect();
+        return !!document.elementFromPoint(x + width / 2, y + height / 2)?.closest('.memory-title');
+      })
+    ).toBe(false);
+  }
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
   await expect(menu).toBeFocused();

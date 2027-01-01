@@ -2425,6 +2425,19 @@ div.agent-preference {
     visibility: visible;
     transform: translateX(0);
   }
+  /* It covers the chat here, and a phone has no Escape key. So the way out stays in view however far down somebody is. */
+  .memory-title {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    margin: -18px -20px 0;
+    padding: 8px 20px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--page) 82%, var(--surface));
+  }
+  .chat-frame > .memory-inspector {
+    scroll-padding-block-start: 56px;
+  }
   .memory-title > .inspector-close {
     display: grid;
     width: 36px;
