@@ -4,6 +4,7 @@ import { exportNotice, type FactKey } from '@meetmomo/momo-core';
 import {
   externalServices,
   type AboutMe,
+  type DeletionPlan,
   type ExternalService,
   type MemoryFeatures,
   type MemoryScope
@@ -24,6 +25,7 @@ export function isLocalUser(user: string) {
 }
 
 type Scope = FactKey | MemoryScope | 'all';
+type Named = NonNullable<DeletionPlan['named']>[number];
 const scopeKind = { people: 'person', traits: 'trait', notes: 'note' } as const;
 const isScope = (key: Scope): key is MemoryScope => key in scopeKind;
 type Account = { user_id: string; source_no: number; data_version: number; memory_version: number; memory: boolean };
@@ -91,6 +93,7 @@ export async function setFeatures(tx: Transaction, a: FeatureAccount, body: Memo
 // optional selections and fragment changes, including a reply committed after preview.
 const numbers = (ids: number[]) => sql`${`{${ids.join(',')}}`}::integer[]`;
 const texts = (values: string[]) => sql`${`{${values.map(v => JSON.stringify(v)).join(',')}}`}::text[]`;
+const uuids = (ids: string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
 // The people or traits a scoped deletion targets: the whole kind, or one item with the changes that refer to it.
 async function scoped(tx: Transaction, key: Scope, item?: string) {
   if (!isScope(key))
@@ -132,8 +135,18 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
     names: allRows.flatMap(r => (r.name && [...r.name].length >= 2 && !r.subject_id ? [r.name] : []))
   };
 }
-export async function preview(tx: Transaction, a: Account, key: Scope, selected: number[] = [], item?: string) {
+export async function preview(
+  tx: Transaction,
+  a: Account,
+  key: Scope,
+  selected: number[] = [],
+  item?: string,
+  at = new Date()
+) {
   if (item && !isScope(key)) return;
+  // Reading and emptying years of messages takes longer than a statement may otherwise, and ends the same way every time.
+  // It holds for the rest of the transaction, so for the deletion too.
+  await tx.execute(sql`set local statement_timeout='20s'`);
   const target = await scoped(tx, key, item);
   if (!target) return;
   const fragments = (
@@ -188,14 +201,55 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     if (!f.required && f.used_keys.some(k => derived.includes(k) || linked.has(k))) f.required = true;
   sources = fragments.filter(f => f.required || extras.includes(f.source_no)).map(f => f.source_no);
   const turns = sources;
-  const notesResting = (await dependents(tx, a.user_id, sources)).flatMap(({ id, kind }) =>
-    kind === 'note' ? [id] : []
+  const going = await dependents(tx, a.user_id, sources);
+  const notesResting = going.flatMap(({ id, kind }) => (kind === 'note' ? [id] : []));
+  // A fact goes with its kind, with a message picked by hand, and with one that corrected it, even if it was corrected
+  // again since.
+  const facts = await tx.execute<{ id: string }>(
+    sql`select id from memory_items m where (kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
+      or corrected_by in (select id from turns where source_no=any(${numbers(sources)}))
+      or (key='city' and exists(select 1 from memory_sources s where s.item_id=m.id and s.source_no=any(${numbers(sources)})))))
+      or (kind='note' and (${key}='all' or id=any(${uuids([...target.ids, ...notesResting])}))) order by id`
   );
-  const facts = await tx.execute(
-    sql`select id from memory_items where (kind='fact' and (${key}='all' or key=${key} or source_no=any(${numbers(extras)})
-      or (key='city' and source_no=any(${numbers(cities)}))))
-      or (kind='note' and (${key}='all' or id=any(${sql`${`{${[...target.ids, ...notesResting].join(',')}}`}::uuid[]`}))) order by id`
-  );
+  // What goes, as the memory page calls it, so that the question can say it: what was asked for first. These are the lists
+  // `erase` deletes by. The page shows no value of a fact that waited too long or was never true, so none is said here.
+  const named = (
+    await tx.execute<{
+      kind: Named['kind'];
+      name: string | null;
+      date: string | null;
+      state: Named['state'] | null;
+    }>(sql`
+      select distinct key=${key} as asked,key as kind,coalesce(value,item) as name,null as date,null as state from memory_items
+        where kind='fact' and id=any(${uuids(facts.rows.map(({ id }) => id))}) and coalesce(value,item)<>'' and state<>'blocked'
+          and not (state='pending' and created_at<${at}::timestamptz-interval '24 hours') and not (value is null and retracted is not null)
+      union all select id=any(${uuids(target.ids)}),kind,
+          case kind when 'note' then value when 'event' then proposal->>'title' when 'trait' then proposal->>'value'
+            when 'person' then coalesce(proposal->>'name',proposal->'aliases'->>0) end,
+          case kind when 'event' then proposal->>'date' end,
+          case when state in ('ended','superseded','withdrawn') then state end
+        from memory_items m where subject_id is null and ((kind in ('event','habit') and state in ('confirmed','ended','superseded','withdrawn','held'))
+            or (kind='person' and state in ('confirmed','ended')) or (kind='trait' and state='confirmed') or kind='note')
+          and (${key}='all' or id=any(${uuids([...target.ids, ...going.map(({ id }) => id)])}) or (kind='trait'
+            and not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(${numbers(sources)})))
+            or (kind='habit' and source_no=any(${numbers(sources)}) and (state<>'confirmed' or source_no=any(${numbers(extras)}))))
+      union all select id=any(${uuids(target.ids)}),'person',name,null,case state when 'ended' then state end from manual_people
+        where state in ('confirmed','ended') and (${key}='all' or id=any(${uuids(target.ids)}))
+      order by asked desc,kind,date,name`)
+  ).rows.map(({ kind, name, date, state }): Named => ({
+    kind,
+    name,
+    ...(date ? { date } : {}),
+    ...(state ? { state } : {})
+  }));
+  // Where it was said or corrected. Any other message goes because it mentions or used it, and the question explains that.
+  const said = new Set([
+    ...target.sources,
+    ...(
+      await tx.execute<{ source_no: number }>(sql`select source_no from memory_items where kind='fact' and key=${key}
+        union select t.source_no from memory_items f join turns t on t.id=f.corrected_by where f.kind='fact' and f.key=${key}`)
+    ).rows.map(r => r.source_no)
+  ]);
   const files = await tx.execute(sql`select id from exports where revoked_at is null order by id`);
   const revision = createHash('sha256')
     .update(
@@ -210,7 +264,8 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
         facts.rows,
         files.rows,
         derived,
-        target
+        target,
+        named
       ])
     )
     .digest('hex');
@@ -224,7 +279,9 @@ export async function preview(tx: Transaction, a: Account, key: Scope, selected:
     extras,
     fragments: fragments.map(f => ({ source: f.source_no, required: f.required, snippet: f.input?.slice(0, 80) })),
     facts: facts.rowCount,
-    files: files.rowCount
+    files: files.rowCount,
+    named,
+    others: key !== 'all' && turns.some(n => !said.has(n) && !extras.includes(n))
   };
 }
 
@@ -234,9 +291,10 @@ export async function erase(
   key: Scope,
   revision: string,
   selected: number[] = [],
-  item?: string
+  item?: string,
+  at = new Date()
 ) {
-  const plan = await preview(tx, a, key, selected, item);
+  const plan = await preview(tx, a, key, selected, item, at);
   if (!plan || plan.revision !== revision) return;
   const id = crypto.randomUUID();
   const proof = crypto.randomUUID();
@@ -355,7 +413,18 @@ export async function deletionProgress(tx: Transaction, user: string, id: string
     ...(retained.length ? { retained } : {})
   };
 }
+// One live file per account (MOMO-US-103). One that is still being made is handed out again: the worker reads the data
+// when its turn comes, so whatever changed since is in it. A job that gave up is not waited for.
 export async function exportFile(tx: Transaction, a: Account, now: Date) {
+  const waiting = (
+    await tx.execute<{ id: string; expires: Date }>(sql`select e.id,e.expires_at as expires from exports e
+      join outbox o on o.operation='export' and o.reference=e.id and o.state in ('queued','processing')
+      where e.revoked_at is null and e.body is null and e.expires_at>${now} and e.data_version=${a.data_version}`)
+  ).rows[0];
+  if (waiting) return { id: waiting.id, expires: new Date(waiting.expires) };
+  await tx.execute(
+    sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id} and revoked_at is null`
+  );
   const id = crypto.randomUUID();
   const expires = new Date(now.getTime() + 86400000);
   await tx.execute(

@@ -266,7 +266,7 @@ test('记忆、角色和频道错误提示及可访问名称跟随语言切换',
   await expect(page.getByLabel('Interface language', { exact: true })).toHaveValue('en');
   const memoryPanel = page.getByRole('region', { name: 'Memory & data', exact: true });
   await expect(memoryPanel.getByRole('alert')).toHaveText(
-    'Could not access memory. Return to chat and confirm that you are signed in.'
+    'Memory cannot be read right now. This page will try again by itself.'
   );
   await expect(page.getByRole('button', { name: 'Refresh memory', exact: true })).toBeVisible();
 
@@ -291,7 +291,7 @@ test('记忆、角色和频道错误提示及可访问名称跟随语言切换',
 
   await page.getByLabel('Interface language', { exact: true }).selectOption('zh-CN');
   const chineseMemory = page.getByRole('region', { name: '记忆与数据', exact: true });
-  await expect(chineseMemory.getByRole('alert')).toHaveText('无法访问记忆，请返回聊天确认登录状态。');
+  await expect(chineseMemory.getByRole('alert')).toHaveText('暂时读不到记忆，稍后会自动再读。');
 
   const chineseChannels = page.getByRole('region', { name: 'Momo 可以先开口', exact: true });
   const chineseGreeting = chineseChannels.getByRole('checkbox', { name: 'Momo 可以先开口' });

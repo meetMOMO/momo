@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import { signupNoticeVersion, type DeletionPlan } from '@meetmomo/momo-contract';
 import { expect, test } from 'vitest';
 import * as wording from '../src/index.ts';
 
@@ -82,4 +82,31 @@ test('注册说明不说每个人都填过紧急联系人', () => {
   expect(said('zh-CN')).not.toMatch(/你填的紧急联系人/);
   expect(said('en')).toMatch(/If you gave an emergency contact, the person on duty can look it up in a crisis/);
   expect(said('en')).not.toMatch(/contact you gave/);
+});
+
+// MOMO-US-103: what the question before a deletion says. Which things those are is covered by privacy.integration.ts.
+test('103.1 · 确认删除前逐项写出会没有的事实、安排、人、记下的事和习惯，说法和记忆页一样，不在用的也写明', () => {
+  const { deletedNames, memoryCopy } = wording;
+  const plan = {
+    named: [
+      { kind: 'city', name: '上海' },
+      { kind: 'event', name: '参加面试', date: '2027-01-08', state: 'withdrawn' },
+      { kind: 'event', name: '参加面试', date: '2027-01-09', state: 'superseded' },
+      { kind: 'habit', name: null },
+      { kind: 'person', name: null, state: 'ended' },
+      { kind: 'note', name: '我养了两盆茉莉' },
+      { kind: 'trait', name: '夜班' }
+    ]
+  } as DeletionPlan;
+  expect(deletedNames(plan, 'zh-CN')).toEqual([
+    '居住地 · 上海',
+    '安排 · 2027-01-08 · 参加面试 · 已撤回',
+    '安排 · 2027-01-09 · 参加面试 · 已改期',
+    `交流习惯 · ${memoryCopy['zh-CN'].habitText}`,
+    '身边的人 · 未命名 · 已结束',
+    '让我记住的事 · 我养了两盆茉莉',
+    '生活习惯 · 夜班'
+  ]);
+  // An older server does not say.
+  expect(deletedNames({} as DeletionPlan, 'en')).toEqual([]);
 });

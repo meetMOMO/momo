@@ -24,13 +24,14 @@ export function Modal({
   busy = false,
   close,
   children,
-  ...labels
+  ...rest
 }: {
   className?: string;
   light?: boolean;
   busy?: boolean;
   close: () => void;
   children: ReactNode;
+  initialFocus?: 'content';
   'aria-label'?: string;
   'aria-labelledby'?: string;
   'aria-describedby'?: string;
@@ -45,7 +46,7 @@ export function Modal({
         if (!open) close();
       }}
     >
-      <DialogContent className={`overlay ${className}`} lang={language} {...labels}>
+      <DialogContent className={`overlay ${className}`} lang={language} {...rest}>
         {children}
       </DialogContent>
     </Dialog>

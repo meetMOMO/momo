@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
 import { asUser, buildExport, noteList, processJob, recallEntries, sql, takeJob } from '@meetmomo/momo-database';
 import { amendReply } from '@meetmomo/momo-core';
-import { claims, person, understandingSetup } from './understanding-fixture.ts';
+import { claims, person, trait, understandingSetup } from './understanding-fixture.ts';
 
 // What stays behind after a deletion, an expiry or a change made elsewhere. Real database, engine, worker code and routes,
 // a scripted model. What a restored backup does with the same things is in apps/admin-api/tests/memory.operator.ts.
@@ -419,4 +420,262 @@ test('119.7 · 回退期间旧版本删掉了说更正的消息，被它改过�
     ['我养了三盆茉莉']
   );
   assert.equal((await rows('correction')).length, 1);
+});
+
+// Everything the memory page shows, one line for each thing it calls by the same words.
+const line = (kind: string, name: string | null, date = '', state = '') => [kind, name, date, state].join('|');
+async function listed(s: Setup) {
+  const { facts, candidates, notes } = await s.memory();
+  return [
+    ...new Set<string>([
+      ...facts.flatMap(({ fact_key, value, item }) => (value || item ? [line(fact_key, value ?? item)] : [])),
+      ...candidates
+        .filter(({ state }) => state !== 'proposed')
+        .map(({ kind, state, proposal }) =>
+          line(
+            kind,
+            kind === 'habit' ? null : (proposal.title ?? proposal.name ?? proposal.value),
+            proposal.date,
+            /^(ended|superseded|withdrawn)$/.test(state) ? state : ''
+          )
+        ),
+      ...notes.map(({ text }) => line('note', text))
+    ])
+  ].sort();
+}
+const named = (plan): string[] => plan.named.map(({ kind, name, date, state }) => line(kind, name, date, state));
+// What is forgotten is said first, in a conversation of its own, and the plan is made there afterwards. A fact is passed on
+// from reply to reply, so it takes a plan along that has nothing to do with it. A note or a person takes one that names it.
+type Target = { key: string; item?: string; extras?: number[] };
+const habit = '以后分享小事别总用问题结尾';
+const firsts: [string, string, string, (s: Setup) => Promise<Target>][] = [
+  ['称呼', '我叫小雨', '下周六要参加面试', async () => ({ key: 'name' })],
+  [
+    '称呼，再补选说交流习惯的那条消息',
+    '我叫小雨',
+    '下周六要参加面试',
+    async s => ({ key: 'name', extras: [(await s.candidates()).find(c => c.kind === 'habit').source_no] })
+  ],
+  ['喜欢的颜色', '我最喜欢的颜色是紫色', '下周六要参加面试', async () => ({ key: 'color' })],
+  [
+    '一件记下的事',
+    '帮我记住我养了两盆茉莉',
+    '下周六要带茉莉参加展览',
+    async s => ({ key: 'notes', item: (await s.notes()).find(n => n.text.includes('茉莉')).id })
+  ],
+  [
+    '一个人',
+    '我同事小周今天升职了',
+    '下周六要和小周参加面试',
+    async s => ({ key: 'people', item: (await s.people()).find(p => p.proposal.name === '小周').id })
+  ],
+  ['全部数据', '我叫小雨', '下周六要参加面试', async () => ({ key: 'all' })]
+];
+for (const [what, first, made, target] of firsts)
+  test(`103.1 · 忘记${what}前列出的，正好是删完以后记忆页上少了的那些`, async t => {
+    const s = await setup(t);
+    const sister = '我姐林悦今天来看我';
+    const night = '我上夜班三年了';
+    s.script.set('我同事小周今天升职了', claims([person('同事小周', '小周', 'colleague', '同事小周')]));
+    s.script.set(sister, claims([person('我姐林悦', '林悦', 'sibling', '我姐林悦')]));
+    s.script.set(night, claims([], [trait('routine', '夜班', 'stated_stable', night)]));
+    // Said before, elsewhere: nothing of it rests on what goes.
+    await s.plan('下周日要去看牙');
+    for (const text of ['帮我记住我周末常去河边跑步', '我住在北京', habit]) await s.say(text);
+    await s.confirmAll();
+    const added = await s.a.request('/people', 'POST', { name: '陈晨', relation: 'friend' });
+    assert.equal(added.status, 201);
+    const conversation = await s.a.create();
+    // The city was said elsewhere and goes with the message that corrected it.
+    for (const text of [first, sister, night, made, '帮我记住我周三下午去游泳', '说错了，不是北京，是上海']) {
+      await s.say(text, conversation);
+      await s.confirmAll();
+    }
+    const before = await listed(s);
+    const scope = { extras: [], ...(await target(s)) };
+    const plan = await (await s.a.request('/deletions/preview', 'POST', scope)).json();
+    const [asked] = plan.named;
+    assert.equal(asked.kind, { people: 'person', notes: 'note', all: 'city' }[scope.key] ?? scope.key);
+    const gone = named(plan).sort();
+    const done = await s.a.request('/deletions', 'POST', { ...scope, revision: plan.revision });
+    assert.equal(done.status, 201);
+    if (scope.key === 'all') {
+      const [left] = await s.a.query(sql`select (select count(*) from memory_items)
+        +(select count(*) from manual_people) as n`);
+      assert.equal(Number(left.n), 0);
+      assert.deepEqual(gone, before);
+      assert.match(gone.join(), /habit/);
+      return;
+    }
+    const after = await listed(s);
+    assert.deepEqual(
+      gone,
+      before.filter(line => !after.includes(line))
+    );
+    // The plan goes although only something else was to be forgotten, and the one made before stays.
+    assert.match(gone.join(), /参加/);
+    assert.match(after.join(), /看牙/);
+    assert.match(after.join(), /陈晨/);
+    assert.equal(/habit/.test(gone.join()), !!scope.extras.length);
+    if (scope.key === 'name') assert.match(gone.join(), /city\|上海/);
+  });
+
+test('103.1 · 预览以后改了名字，要重新看过才能删', async t => {
+  const s = await setup(t);
+  const input = '我同事小周今天升职了';
+  s.script.set(input, claims([person('同事小周', '小周', 'colleague', '同事小周')]));
+  await s.plan(input);
+  const [{ id, revision }] = await s.people();
+  const scope = { key: 'people', item: id, extras: [] };
+  const plan = await (await s.a.request('/deletions/preview', 'POST', scope)).json();
+  assert.deepEqual(plan.named, [{ kind: 'person', name: '小周' }]);
+  assert.equal((await s.edit(id, { action: 'rename', revision, name: '小邹' })).status, 200);
+  const late = await s.a.request('/deletions', 'POST', { ...scope, revision: plan.revision });
+  assert.equal(late.status, 409);
+});
+
+test('103.1 · 改过期又撤回的安排写明哪一条已经不在用；过了一天还没确认的事实，页面不写内容，预览也不写', async t => {
+  const s = await setup(t);
+  const ask = async () => (await s.a.request('/deletions/preview', 'POST', { key: 'name', extras: [] })).json();
+  for (const text of ['我叫小雨', '下周六要参加面试', '面试改到下周五了']) await s.plan(text);
+  await s.act(
+    (await s.candidates()).find(c => c.state === 'confirmed'),
+    'withdraw'
+  );
+  const plan = await ask();
+  assert.deepEqual(
+    plan.named.map(({ kind, state }) => [kind, state]),
+    [
+      ['name', undefined],
+      ['event', 'withdrawn'],
+      ['event', 'superseded']
+    ]
+  );
+  assert.deepEqual(named(plan).sort(), await listed(s));
+  s.clock.setTime(s.clock.getTime() + 25 * 3_600_000);
+  const later = await ask();
+  assert.equal(later.facts, 1);
+  assert.doesNotMatch(JSON.stringify(later.named), /小雨/);
+  assert.deepEqual(named(later).sort(), await listed(s));
+});
+
+test('103.1 · 还有别的消息一起删掉时才说明，不论在哪个会话里，也不论那个人是说出来的还是手动添加的', async t => {
+  const s = await setup(t);
+  const ask = async (scope: Target) => {
+    const plan = await (await s.a.request('/deletions/preview', 'POST', { extras: [], ...scope })).json();
+    return [plan.turns.length, plan.others];
+  };
+  // Said, and corrected: both are about the name itself.
+  for (const text of ['我叫小雨', '说错了，我叫小雪']) await s.say(text);
+  assert.deepEqual(await ask({ key: 'name' }), [2, false]);
+  const elsewhere = await s.a.create();
+  const { row: picked } = await s.say('今天去公园走了走', elsewhere);
+  assert.deepEqual(await ask({ key: 'name', extras: [picked.source_no] }), [3, false]);
+  await s.say('我叫什么名字', elsewhere);
+  assert.deepEqual(await ask({ key: 'name' }), [3, true]);
+  assert.deepEqual(await ask({ key: 'all' }), [4, false]);
+
+  assert.equal((await s.a.request('/people', 'POST', { name: '陈晨', relation: 'friend' })).status, 201);
+  const [{ id: item }] = await s.people();
+  assert.deepEqual(await ask({ key: 'people', item }), [0, false]);
+  await s.say('今天和陈晨喝了咖啡', await s.a.create());
+  assert.deepEqual(await ask({ key: 'people', item }), [1, true]);
+});
+
+test('103.7 · 几千条消息的账号也能全部删除：清空它们超过平时的两秒也照样完成，另一账号不受影响', async t => {
+  const { db, a, b, send } = await setup(t);
+  await send('我叫小雨', undefined, b);
+  const other = () => b.query(sql`select input,reply,state from turns order by source_no`);
+  const before = await other();
+  for (let from = 1; from <= 3000; from += 1000)
+    await a.query(sql`insert into turns(user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,state,reply_id,reply,cursor,committed_at)
+      select user_id,${a.id},gen_random_uuid(),n,'今天去公园走了走','normal',data_version,memory_version,'committed',gen_random_uuid(),'听起来不错',n,now()
+      from accounts,generate_series(${from}::int,${from + 999}::int) n`);
+  await a.query(sql`update accounts set source_no=3000`);
+  const scope = { key: 'all', extras: [] };
+  const { revision, turns } = await (await a.request('/deletions/preview', 'POST', scope)).json();
+  assert.equal(turns.length, 3000);
+  // One message held by somebody else makes emptying them slow on any machine.
+  const held = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<void>();
+  const holder = asUser(db, a.user, async tx => {
+    await tx.execute(sql`select 1 from turns where source_no=1500 for update`);
+    held.resolve();
+    await done.promise;
+  });
+  await held.promise;
+  const deletion = a.request('/deletions', 'POST', { ...scope, revision });
+  try {
+    const end = Date.now() + 20_000;
+    while (
+      !(
+        await a.query(
+          sql`select 1 from pg_stat_activity where wait_event_type='Lock' and query like 'update turns set input=null%'`
+        )
+      ).length
+    ) {
+      assert.ok(Date.now() < end, 'the deletion never came to the messages');
+      await wait(20);
+    }
+    await wait(2200);
+  } finally {
+    done.resolve();
+    await holder;
+  }
+  assert.equal((await deletion).status, 201);
+  assert.deepEqual(
+    await a.query(sql`select state,count(*)::int as n,count(input)::int as texts from turns group by 1`),
+    [{ state: 'removed', n: 3000, texts: 0 }]
+  );
+  assert.deepEqual(await other(), before);
+  assert.equal((await b.request('/memory')).status, 200);
+});
+
+test('103.1 · 连着要五次导出只做一份；做好以后再要一份，旧的那份作废，新的里有后来改的，另一账号不受影响', async t => {
+  const { a, b, db, send, work } = await setup(t);
+  await send('我叫小雨');
+  const ask = async (who = a) => {
+    const res = await who.request('/exports', 'POST');
+    assert.equal(res.status, 202);
+    return (await res.json()) as { id: string; expires: string };
+  };
+  const make = async (id: string, who = a) => {
+    const [job] = await who.query(sql`select id from outbox where operation='export' and reference=${id}`);
+    assert.equal(await work(job.id), true);
+  };
+  const names = async (id: string) =>
+    (await (await a.request(`/exports/${id}`)).json()).facts.flatMap(({ active, value }) => (active ? [value] : []));
+  const other = await ask(b);
+  await make(other.id, b);
+  const asked: { id: string; expires: string }[] = [];
+  for (let i = 0; i < 5; i++) asked.push(await ask());
+  assert.deepEqual(asked, Array(5).fill(asked[0]));
+  assert.deepEqual(await a.query(sql`select reference from outbox where operation='export'`), [
+    { reference: asked[0].id }
+  ]);
+  // Said while it waits, so it is in the file.
+  await send('我叫小雪');
+  await make(asked[0].id);
+  assert.deepEqual(await names(asked[0].id), ['小雪']);
+
+  await send('我叫小雷');
+  const next = await ask();
+  assert.notEqual(next.id, asked[0].id);
+  assert.equal((await a.request(`/exports/${asked[0].id}`)).status, 404);
+  // What the page asks when its link is pressed.
+  assert.equal((await a.request(`/exports/${asked[0].id}`, 'HEAD')).status, 404);
+  await make(next.id);
+  assert.equal((await a.request(`/exports/${next.id}`, 'HEAD')).status, 200);
+  assert.deepEqual(await names(next.id), ['小雷']);
+  const files = () =>
+    a.query(sql`select id,body is not null as held from exports where revoked_at is null or body is not null`);
+  assert.deepEqual(await files(), [{ id: next.id, held: true }]);
+
+  // One whose making was given up is not waited for.
+  const lost = await ask();
+  await asUser(db, a.user, tx => tx.execute(sql`update outbox set state='failed' where reference=${lost.id}`));
+  const again = await ask();
+  assert.notEqual(again.id, lost.id);
+  assert.deepEqual(await files(), [{ id: again.id, held: false }]);
+  assert.equal((await b.request(`/exports/${other.id}`)).status, 200);
 });

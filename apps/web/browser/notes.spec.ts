@@ -10,8 +10,13 @@ async function mock(page: Page) {
   const server = {
     notes: [] as any[],
     candidates: [] as any[],
+    facts: [] as any[],
+    named: undefined as any[] | undefined,
+    others: undefined as boolean | undefined,
     refuse: undefined as string | undefined,
-    ...{ down: false, enabled: true },
+    ...{ down: 0, enabled: true },
+    // How often the list was read, and what its answer or that of a deletion waits for.
+    ...{ reads: 0, reading: undefined as Promise<void> | undefined, deleting: undefined as Promise<void> | undefined },
     // How many times the export is asked for before it is there, and how often it was. `lost` answers one of those.
     ...{
       ready: Infinity,
@@ -39,10 +44,17 @@ async function mock(page: Page) {
     const json = (value: unknown, status = 200) => route.fulfill({ status, json: value as object });
     if (body) server.requests.push({ path, body });
     if (path === '/conversations')
-      return json({ user: 'synthetic-a', conversations: [{ id: 'c1', created_at: '2026-12-21T00:00:00Z' }] });
+      return json({
+        user: 'synthetic-a',
+        conversations: ['c1', 'c2'].map(id => ({ id, created_at: '2026-12-21T00:00:00Z' }))
+      });
     if (path === '/channels')
       return json({ user: 'synthetic-a', available: { input: false, greeting: false, speech: false } });
-    if (path === '/memory' && server.down) return json({ error: 'unavailable' }, 503);
+    if (path === '/memory' && method === 'GET') {
+      server.reads++;
+      await server.reading;
+      if (server.down) return json({ error: 'unavailable' }, server.down);
+    }
     if (path === '/exports') {
       server.exports++;
       server.gone = false;
@@ -66,7 +78,7 @@ async function mock(page: Page) {
         version: 1,
         ...{ reflection: false, events: false, people: false, traits: false },
         timezone: 'Asia/Shanghai',
-        facts: [],
+        facts: server.facts,
         candidates: server.candidates,
         about: { facts: [], events: [], habits: [], people: [], traits: [] },
         notes: server.notes
@@ -103,10 +115,12 @@ async function mock(page: Page) {
     if (path === '/deletions/preview')
       return json({
         ...{ key: body.key, item: body.item, items: [], revision: 'a'.repeat(64), cutoff: 20 },
-        ...{ turns: [1], extras: [], facts: 1, files: 0 },
+        ...{ turns: server.named ? [1, 2, 3] : [1], extras: [], facts: 1, files: 0 },
+        ...{ named: server.named, others: server.others },
         fragments: [{ source: 1, required: true, snippet: '记住我周末常去河边跑步' }]
       });
     if (path === '/deletions') {
+      await server.deleting;
       server.notes = server.notes.filter(note => note.id !== body.item);
       server.gone = true;
       return json({ id: 'receipt-1', proof: 'p'.repeat(32) }, 201);
@@ -132,10 +146,18 @@ async function mock(page: Page) {
         ...{ replies: server.replies, pending: [], more: false },
         ...{ cursor: server.replies.length, revision: server.replies.length, dataVersion: 1 }
       });
+    if (path === '/conversations/c2/turns')
+      return json({
+        ...{ replies: [earlier], pending: [], more: false, cursor: 1, revision: 1, dataVersion: 1 }
+      });
     return route.fulfill({ status: 404, json: { error: `unmocked ${method} ${path}` } });
   });
   return server;
 }
+const earlier = {
+  ...{ client_message_id: 'm1', reply_id: 'r1', input: '记住我养了两盆茉莉' },
+  ...{ reply: '记下了：「我养了两盆茉莉」。', kind: 'normal' }
+};
 const panel = (page: Page) => page.locator('section.memory-panel');
 const say = async (page: Page, text: string) => {
   const message = page.getByRole('textbox', { name: '消息', exact: true });
@@ -285,15 +307,149 @@ test('115.7 · 记忆有一次没读到，正在改写的那条和安排的新�
   await words.fill('我周末常去公园');
   const title = page.locator('#pending-e1').getByRole('textbox', { name: '内容' });
   await title.fill('陪妈妈看牙');
-  server.down = true;
+  server.down = 503;
   const unread = panel(page).getByRole('alert');
-  await expect(unread).toContainText('无法访问记忆');
+  await expect(unread).toHaveText('暂时读不到记忆，稍后会自动再读。');
   await expect(words).toHaveValue('我周末常去公园');
   await expect(title).toHaveValue('陪妈妈看牙');
-  server.down = false;
+  server.down = 0;
   await expect(unread).toHaveCount(0);
   await expect(words).toHaveValue('我周末常去公园');
   await expect(title).toHaveValue('陪妈妈看牙');
+  // Only a clear refusal is about the login.
+  server.down = 403;
+  await expect(unread).toHaveText('无法访问记忆，请返回聊天确认登录状态。');
+});
+
+test('103.7 · 删除要等很久时写明正在删除，按钮看得出按不了；这时读不到列表不算出错', async ({ page }) => {
+  await page.clock.install();
+  const server = await mock(page);
+  server.notes = [kept('n1', '我周末常去河边跑步')];
+  await page.goto('/chat/c1');
+  await page.locator('#pending-n1').getByRole('button', { name: '忘记这条' }).click();
+  const question = page.getByRole('dialog');
+  const confirm = question.getByRole('button', { name: '确认删除' });
+  await expect(confirm).toHaveCSS('opacity', '1');
+  await expect(question.getByRole('status')).toHaveCount(0);
+  // One reading of the list is under way when the deletion starts. The server holds it up and then gives it up.
+  const read = Promise.withResolvers<void>();
+  const deleted = Promise.withResolvers<void>();
+  server.reading = read.promise;
+  server.deleting = deleted.promise;
+  const { reads } = server;
+  await page.clock.fastForward(3000);
+  await expect.poll(() => server.reads).toBe(reads + 1);
+  await confirm.click();
+  await expect(question.getByRole('status')).toHaveText('正在删除，消息很多时要多等一会儿。');
+  await expect(confirm).toBeDisabled();
+  await expect(confirm).toHaveCSS('opacity', '0.5');
+  server.down = 503;
+  const refused = page.waitForResponse(answer => answer.status() === 503);
+  read.resolve();
+  await refused;
+  await page.clock.fastForward(12_000);
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  expect(server.reads).toBe(reads + 1);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/deleting.png` });
+  server.down = 0;
+  deleted.resolve();
+  await expect(toast(page, '已停止使用相关数据')).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('#pending-n1')).toHaveCount(0);
+});
+
+test('014.1 · 去看一眼来源会话再回来，没发出的草稿还在；手机上面板自己关上，看得到那段对话', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  const server = await mock(page);
+  const from = { source_no: 1, conversation_id: 'c2' };
+  server.notes = [kept('n1', '我养了两盆茉莉', from)];
+  server.facts = [
+    {
+      ...{ fact_key: 'name', item: '', value: '小雨', turn_id: 't1', state: 'confirmed', ...from },
+      ...{ valid_from: '2026-12-24T08:00:00.000Z', valid_until: null },
+      ...{ overdue: false, active: true, uncertain: false, latest: true }
+    }
+  ];
+  const plan = (id: string, state: string, title: string) => ({
+    ...{ id, kind: 'event', state, proposal: { title, date: '2027-01-09' }, revision: 0, ...from },
+    ...{ created_at: '2026-12-21T00:00:00Z', decided_at: null, expired: false }
+  });
+  server.candidates = [plan('e1', 'proposed', '看牙'), plan('e2', 'confirmed', '参加面试')];
+  await page.goto('/chat/c1');
+  const message = page.getByRole('textbox', { name: '消息', exact: true });
+  await message.fill('这句还没发出去');
+  for (const row of ['我养了两盆茉莉', '小雨', '看牙', '参加面试']) {
+    await page.getByRole('button', { name: '会话与设置', exact: true }).click();
+    await page.getByRole('button', { name: '记忆与数据' }).click();
+    await page.locator('.fact-row', { hasText: row }).getByRole('link', { name: '查看来源会话' }).click();
+    await expect(page).toHaveURL(/\/chat\/c2$/);
+    await expect(panel(page)).not.toBeInViewport();
+    await expect(page.getByRole('log').getByText('记下了：「我养了两盆茉莉」')).toBeInViewport();
+    await expect(message).toHaveValue('');
+    await page.goBack();
+    await expect(page).toHaveURL(/\/chat\/c1$/);
+    await expect(message).toHaveValue('这句还没发出去');
+  }
+});
+
+test('103.1 · 忘记称呼以前，先看到会删掉的每一样叫什么，也说明为什么还有别的消息，手机宽度也放得下', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  const server = await mock(page);
+  server.facts = [
+    {
+      ...{ fact_key: 'name', item: '', value: '小雨', source_no: 1, turn_id: 't1', conversation_id: 'c1' },
+      ...{ state: 'confirmed', valid_from: '2026-12-24T08:00:00.000Z', valid_until: null },
+      ...{ overdue: false, active: true, uncertain: false, latest: true }
+    }
+  ];
+  server.named = [
+    { kind: 'name', name: '小雨' },
+    { kind: 'city', name: '上海' },
+    { kind: 'event', name: '参加面试', date: '2027-01-08' },
+    { kind: 'event', name: '参加面试', date: '2027-01-09', state: 'superseded' },
+    { kind: 'note', name: '我周三下午去游泳，游完再去接孩子放学，然后一起回家做饭' },
+    { kind: 'person', name: '林悦' }
+  ];
+  server.others = true;
+  await page.goto('/chat/c1');
+  await page.getByRole('button', { name: '会话与设置', exact: true }).click();
+  await page.getByRole('button', { name: '记忆与数据' }).click();
+  await panel(page).getByRole('button', { name: '忘记称呼' }).click();
+  const question = page.getByRole('dialog', { name: '确认删除称呼？' });
+  await expect(question).toContainText('将清除 1 条事实、3 轮相关对话');
+  await expect(question).toContainText(
+    '其他消息提到过要忘记的内容，或者回复时用到过，也会一起删掉，别的会话里的也一样。'
+  );
+  await expect(question.getByRole('listitem')).toHaveText([
+    '称呼 · 小雨',
+    '居住地 · 上海',
+    '安排 · 2027-01-08 · 参加面试',
+    '安排 · 2027-01-09 · 参加面试 · 已改期',
+    '让我记住的事 · 我周三下午去游泳，游完再去接孩子放学，然后一起回家做饭',
+    '身边的人 · 林悦'
+  ]);
+  // A screen reader starts at the top and says what goes, not at the first button below it.
+  await expect(question).toBeFocused();
+  await expect(question).toHaveAccessibleDescription(/其他消息提到过.*居住地 · 上海.*身边的人 · 林悦/);
+  await expect(question.getByRole('listitem').first()).toBeInViewport();
+  // Long ones wrap, so each has to be told from the next.
+  await expect(question.getByRole('list')).toHaveCSS('list-style-type', 'disc');
+  await expect(question.getByRole('button', { name: '确认删除' })).toBeInViewport();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/forget-name-phone.png` });
+  expect(server.requests.some(r => r.path === '/deletions')).toBe(false);
+
+  // A server that does not say what goes: the question as before.
+  await question.getByRole('button', { name: '取消' }).click();
+  server.named = server.others = undefined;
+  await panel(page).getByRole('button', { name: '忘记称呼' }).click();
+  await expect(question).toContainText('1 轮相关对话');
+  await expect(question.getByRole('listitem')).toHaveCount(0);
+  await expect(question).not.toContainText('会删掉');
+  await expect(question).not.toContainText('回复时用到过');
 });
 
 test('103.1 · 导出排队半分钟也等得到，等的时候别的照常能用', async ({ page }) => {
@@ -354,6 +510,26 @@ test('103.1 · 等导出时忘了一条或关掉长期记忆，写明导出取�
   await stopped();
 });
 
+test('103.1 · 在别处又做了一份导出后，这里的旧链接点了会说已经失效，不只是下载失败', async ({ page }) => {
+  const server = await mock(page);
+  server.ready = 1;
+  await page.goto('/chat/c1');
+  await panel(page).getByRole('button', { name: '创建导出' }).click();
+  const link = panel(page).getByRole('link', { name: /下载 JSON/ });
+  const press = async () => {
+    const checked = page.waitForResponse(answer => answer.request().method() === 'HEAD');
+    await link.click();
+    return (await checked).status();
+  };
+  expect(await press()).toBe(200);
+  await expect(toast(page)).toHaveCount(0);
+  await expect(link).toBeVisible();
+  server.gone = true;
+  expect(await press()).toBe(404);
+  await expect(toast(page, '这份导出已经失效')).toBeVisible();
+  await expect(link).toHaveCount(0);
+});
+
 test('103.1 · 等导出时断了一下网或服务器在重启，接着等；90 秒还没有才说没完成', async ({ page }) => {
   await page.clock.install();
   const server = await mock(page);
@@ -376,6 +552,8 @@ test('103.1 · 等导出时断了一下网或服务器在重启，接着等；90
   Object.assign(server, { ready: Infinity, asked: 0, lost: () => 'restarting' });
   await create.click();
   await expect.poll(() => server.asked).toBe(1);
+  // The server dropped the file that link led to.
+  await expect(link).toHaveCount(0);
   await next();
   await expect(toast(page)).toHaveCount(0);
   await page.clock.fastForward(90_000);
