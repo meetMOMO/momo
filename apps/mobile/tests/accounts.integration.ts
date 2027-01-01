@@ -1,7 +1,13 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { signupNoticeVersion, type AppTokens, type Conversations, type SignupState } from '@meetmomo/momo-contract';
+import {
+  signupNoticeVersion,
+  type AgentProfile,
+  type AppTokens,
+  type Conversations,
+  type SignupState
+} from '@meetmomo/momo-contract';
 import { connect, sql } from '../../../packages/database/dist/index.js';
 import { appleAccounts } from '../../api/dist/chat/apple.js';
 import { fakeApple, nonceOf } from '../../api/tests/apple-fixture.ts';
@@ -101,6 +107,25 @@ test('615.3、615.7 · 用 Apple 注册、换一台登录、全部删除，一�
   await assert.rejects(other.client.call('GET', '/conversations'), { code: 'signed_out' });
   assert.deepEqual(other.ended, ['signed_out']);
   await assert.rejects(client.enter('/login/apple', await vouched()), { code: 'signup_needed' });
+});
+
+test('611.8 · 用 Apple 注册、没有口令的人，在手机上也能改 Momo 的名字和语气；别处先改过就不会盖掉', async t => {
+  const { apple, phone } = await install(t);
+  const subject = randomUUID();
+  const vouched = () => apple.statement(subject, nonceOf());
+  const [mine, other] = [phone().client, phone().client];
+  await mine.enter('/register/apple', { ...(await vouched()), ...agreement });
+  await other.enter('/login/apple', await vouched());
+  const agent = async ({ call }: typeof mine) => (await call<Conversations>('GET', '/conversations')).agent!;
+  const { version } = await agent(mine);
+  const written = { name: '小满', description: '养了一盆薄荷', style: '短一点' };
+  const saved = await mine.call<AgentProfile>('PUT', '/agent', { ...written, version });
+  assert.deepEqual(await agent(other), saved);
+  assert.deepEqual([saved.name, saved.style], [written.name, written.style]);
+  await assert.rejects(other.call('PUT', '/agent', { ...written, name: '团子', version }), { code: 'changed' });
+  const wrong = { ...written, name: '#', version: saved.version };
+  await assert.rejects(other.call('PUT', '/agent', wrong), { code: 'invalid_request' });
+  assert.equal((await agent(mine)).name, '小满');
 });
 
 test('615.4 · 不开放注册的服务器答得清楚，App 不会当成登录失效', async t => {

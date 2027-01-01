@@ -18,6 +18,8 @@ const phone = vi.hoisted(() => ({
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
   signIn: (async () => {}) as () => Promise<unknown>,
+  reload: (async () => {}) as () => Promise<unknown>,
+  save: (async () => {}) as (edit: object) => Promise<unknown>,
   opened: [] as string[],
   asked: [] as [string, string, { text: string; onPress?: () => void }[]][]
 }));
@@ -71,6 +73,10 @@ vi.mock('../src/app.ts', () => ({
   hasPassword: ({ account }: { account?: object }) => !!account,
   codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
   useApp: () => ({ ...phone.app, ...phone.state }),
+  current: () => ({ ...phone.app, ...phone.state }),
+  usesApple: () => false,
+  knowAccount: async () => {},
+  saveAgent: (edit: object) => phone.save(edit),
   forgetVouched() {},
   active: async () => {},
   dial() {},
@@ -84,9 +90,10 @@ vi.mock('../src/app.ts', () => ({
   signupOffered: () => 'closed',
   askSignup: async () => {},
   visited() {},
-  reloadAccount: async () => {}
+  reloadAccount: () => phone.reload()
 }));
-vi.mock('../src/sound.ts', () => ({ microphone: {}, phoneSound() {} }));
+vi.mock('../src/watch.ts', () => ({ useWatch: () => undefined }));
+vi.mock('../src/sound.ts', () => ({ microphone: { state: async () => 'granted' }, phoneSound() {} }));
 vi.mock('../src/apple.ts', () => ({}));
 vi.mock('expo-apple-authentication', () => ({}));
 const { Stack } = await import('expo-router');
@@ -96,14 +103,20 @@ const { default: Recover } = await import('../app/recover.tsx');
 const { default: Help } = await import('../app/settings/help.tsx');
 const { default: Password } = await import('../app/settings/password.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
+const { default: Settings } = await import('../app/settings/index.tsx');
+const { default: Momo } = await import('../app/settings/momo.tsx');
+const { default: VoicePage } = await import('../app/settings/voice.tsx');
+const { Choices } = await import('../src/choices.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
 const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
-const { failed } = await import('../src/text.ts');
+const { agent: agentText, failed, ui } = await import('../src/text.ts');
+const { FlatList, Pressable } = await import('react-native');
 const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
   Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
+  phone.reload = phone.save = async () => {};
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -397,6 +410,212 @@ test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关�
   expect(waysBack().android).toBe(false);
   page.close();
   expect(phone.back).toEqual([]);
+});
+
+// The name, the introduction, the style and the voice. `phone.state` is what the server has, once it is read again.
+const own = appCopy['zh-CN'];
+const agentIs = (agent: object) =>
+  void (phone.state = {
+    account: { user: 'local:xiaoyu', agent: { name: 'Momo', description: '', style: '', version: 3, ...agent } }
+  });
+const buttonOf = (label: string) => page.all(Button).find(({ props }) => props.label === label)?.props;
+const texts = () => page.all(Words).map(({ props }) => [props.children].flat().join(''));
+const written = () => page.all(Field).map(({ props }) => props.value);
+const settled = () => vi.advanceTimersByTimeAsync(0);
+test('611.8 · 设置里能改名字、介绍和语气，没存成时写的都还在，说明原因；服务器不能改时没有这一项', async () => {
+  phone.call = async () => ({ available: { speech: false } });
+  phone.state = { account: { user: 'local:xiaoyu' } };
+  page = show(Settings);
+  await settled();
+  expect(buttonOf(ui('agentSettings'))).toBeUndefined();
+  page.close();
+  agentIs({});
+  page = show(Settings);
+  buttonOf(ui('agentSettings'))!.onPress();
+  expect(phone.pushed).toEqual(['/settings/momo']);
+  page.close();
+
+  page = show(Momo);
+  await settled();
+  expect(page.all(Field).map(({ props }) => [props.label, props.maxLength])).toEqual([
+    [agentText.name, 24],
+    [agentText.role, 300],
+    [agentText.style, 120]
+  ]);
+  expect([page.all(Choices), buttonOf(agentText.changeVoice)]).toEqual([[], undefined]);
+  expect(buttonOf(agentText.save)!.disabled).toBe(true);
+  ['小满', '养了一盆薄荷', '短一点'].forEach((text, i) => page.all(Field)[i]!.props.onChangeText(text));
+  const sent: object[] = [];
+  for (const [failure, said] of [
+    [new Failure('offline', true), own.failures.offline],
+    [new Failure('invalid_request', false), agentText.invalidName]
+  ] as const) {
+    phone.save = async edit => {
+      sent.push(edit);
+      throw failure;
+    };
+    buttonOf(agentText.save)!.onPress();
+    await settled();
+    expect(written()).toEqual(['小满', '养了一盆薄荷', '短一点']);
+    expect([...texts(), ...page.all(Problem).map(({ props }) => props.error && failed(props.error))]).toContain(said);
+  }
+  phone.save = async edit => agentIs({ ...edit, version: 4 });
+  buttonOf(agentText.save)!.onPress();
+  await settled();
+  expect(sent[0]).toEqual({ name: '小满', description: '养了一盆薄荷', style: '短一点', voice: undefined, version: 3 });
+  expect(texts()).toContain(agentText.saved);
+  expect(buttonOf(agentText.save)!.disabled).toBe(true);
+});
+test('611.8 · 别处刚改过时不盖掉别处的，写的还在；只是声音换了不算；上次其实存好了就说存好了', async () => {
+  phone.call = async () => ({ available: { speech: false } });
+  const changed = (agent: object) => {
+    phone.save = async () => {
+      agentIs(agent);
+      throw new Failure('changed', false);
+    };
+    buttonOf(agentText.save)!.onPress();
+    return settled();
+  };
+  agentIs({});
+  page = show(Momo);
+  await settled();
+  page.all(Field)[0]!.props.onChangeText('小满');
+  await changed({ name: '团子', version: 4 });
+  expect(texts()).toContain(own.agent.changed);
+  expect([written()[0], buttonOf(agentText.save)!.disabled]).toEqual(['小满', true]);
+  buttonOf(own.agent.restart)!.onPress();
+  expect([written()[0], texts().includes(own.agent.changed)]).toEqual(['团子', false]);
+
+  page.all(Field)[0]!.props.onChangeText('小满');
+  await changed({ name: '团子', voice: 'minimax/b', version: 5 });
+  expect(texts()).not.toContain(own.agent.changed);
+  let sent: object | undefined;
+  phone.save = async edit => void (sent = edit);
+  buttonOf(agentText.save)!.onPress();
+  await settled();
+  expect(sent).toEqual({ name: '小满', description: '', style: '', voice: 'minimax/b', version: 5 });
+
+  page.all(Field)[2]!.props.onChangeText('短一点 ');
+  await changed({ name: '团子', style: '短一点', voice: 'minimax/b', version: 6 });
+  expect(texts()).toContain(agentText.saved);
+});
+test('611.8 · Momo 自己的两个声音和名字一起保存；外面的声音另有一页；没开朗读就都没有', async () => {
+  const available: { speech: boolean; speechReceiver?: string; speechService?: string } = { speech: true };
+  phone.call = async () => ({ available });
+  agentIs({});
+  page = show(Momo);
+  await settled();
+  const [choice] = page.all(Choices);
+  expect([choice!.props.label, choice!.props.value]).toEqual([agentText.voice, 'Serena']);
+  choice!.props.onChange('Vivian');
+  let sent: object | undefined;
+  phone.save = async edit => void (sent = edit);
+  buttonOf(agentText.save)!.onPress();
+  await settled();
+  expect(sent).toMatchObject({ name: 'Momo', voice: 'Vivian' });
+  page.close();
+  Object.assign(available, { speechReceiver: 'https://api.minimax.test/v1', speechService: 'minimax' });
+  page = show(Momo);
+  await settled();
+  expect(page.all(Choices)).toEqual([]);
+  expect(texts()).toContain('MiniMax');
+  buttonOf(agentText.changeVoice)!.onPress();
+  expect(phone.pushed).toEqual(['/settings/voice']);
+});
+
+// Two services, one of which reads now.
+const voicesOf = (ids: string[], language = 'zh', speaker?: string) =>
+  ids.map(id => ({ id, name: id.split('/')[1], language, ...(speaker && { speaker }) }));
+const offered = {
+  selected: 'minimax/a',
+  groups: [
+    {
+      service: 'minimax',
+      receiver: 'https://api.minimax.test/v1/t2a',
+      voices: [...voicesOf(['minimax/a', 'minimax/b'], 'zh', 'woman'), ...voicesOf(['minimax/c'], 'pt')]
+    },
+    { service: 'aliyun', receiver: 'https://dashscope.test/api', voices: voicesOf(['aliyun/d'], 'zh', 'man') }
+  ]
+};
+const voicePage = async (speech: boolean) => {
+  phone.call = async (_, path) => (path === '/voices' ? offered : { speech });
+  agentIs({ name: '小满', voice: 'minimax/a' });
+  page = show(VoicePage);
+  await settled();
+};
+const rows = () => {
+  const { data, renderItem } = page.all(FlatList)[0]!.props;
+  return (data as { id: string }[]).map(item => {
+    const row = show(() => renderItem({ item }));
+    return { id: item.id, ...row.all(Pressable)[0]!.props };
+  });
+};
+const choices = (label: string) => page.all(Choices).find(({ props }) => props.label === label)?.props;
+test('611.8 · 换声音的一页：正在用的有标记，能换供应商、按语言和男女筛选，搜索查全部语言', async () => {
+  await voicePage(false);
+  const { voices: text } = agentText;
+  expect(rows().map(({ id, accessibilityState }) => [id, accessibilityState.checked])).toEqual([
+    ['minimax/a', true],
+    ['minimax/b', false]
+  ]);
+  expect(rows()[0].accessibilityLabel).toBe('a · 使用中');
+  expect(texts()).toContain(own.agent.sample);
+  choices(text.language).onChange('other');
+  expect(rows().map(({ accessibilityLabel }) => accessibilityLabel)).toEqual(['c · PT']);
+  page.all(Field)[0]!.props.onChangeText('MINIMAX/');
+  expect(rows()).toHaveLength(3);
+  choices(text.speaker).onChange('man');
+  expect([rows(), texts().includes(text.empty)]).toEqual([[], true]);
+  page.all(Field)[0]!.props.onChangeText('');
+  choices(text.services).onChange('aliyun');
+  expect(rows().map(({ id }) => id)).toEqual(['aliyun/d']);
+});
+test('411.5 · 手机上换声音：换之前写明文字发给谁、哪个地址，朗读开着要点同意，只把看过的地址带上', async () => {
+  const { voices: text } = agentText;
+  const sent: object[] = [];
+  const press = (id: string) => {
+    rows()
+      .find(row => row.id === id)!
+      .onPress();
+    const [title, message, [no, yes]] = phone.asked.at(-1)!;
+    return { title, message, no: no!.text, yes: yes! };
+  };
+  await voicePage(true);
+  phone.save = async edit => void sent.push(edit);
+  // The same service gets the same text as before, so there is nothing to agree to.
+  const near = press('minimax/b');
+  expect([near.title, near.message, near.yes.text]).toEqual(['已选 b · MiniMax', undefined, text.use]);
+  choices(text.services).onChange('aliyun');
+  const far = press('aliyun/d');
+  expect(far.message).toMatch(/^自动朗读开着。.*改发给阿里云百炼（dashscope\.test）/);
+  expect([far.no, far.yes.text]).toEqual([text.cancel, text.agree]);
+  expect(sent).toEqual([]);
+  far.yes.onPress!();
+  await settled();
+  const saved = { name: '小满', description: '', style: '', version: 3 };
+  expect(sent).toEqual([{ ...saved, voice: 'aliyun/d', speechReceiver: 'https://dashscope.test/api' }]);
+  expect(rows()[0].accessibilityState.checked).toBe(true);
+  page.close();
+
+  // Reading aloud is off: nothing is agreed to here, so no address goes along.
+  await voicePage(false);
+  choices(text.services).onChange('aliyun');
+  const off = press('aliyun/d');
+  expect([off.message, off.yes.text]).toEqual([text.receiver('阿里云百炼', 'dashscope.test'), text.use]);
+  off.yes.onPress!();
+  await settled();
+  expect(sent[1]).toEqual({ ...saved, voice: 'aliyun/d' });
+});
+test('611.8 · 声音没换成：说明原因，原来的还是原来的', async () => {
+  await voicePage(false);
+  phone.save = async () => {
+    throw new Failure('offline', true);
+  };
+  rows()[1].onPress();
+  phone.asked.at(-1)![2][1]!.onPress!();
+  await settled();
+  expect(texts()).toContain(own.failures.offline);
+  expect(rows().map(({ accessibilityState }) => accessibilityState.checked)).toEqual([true, false]);
 });
 
 test('503 · App 里的说明旧了，同意不了时说明要更新 App，不让人来回转', async () => {

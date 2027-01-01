@@ -652,6 +652,7 @@
 | [MOMO-US-611 AC#5](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 一直写着对面是 AI。满 2 小时提醒休息。能找到投诉和退出入口，和 013 一致 | ⚠️（须签字） |
 | [MOMO-US-611 AC#6](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 文字不被截断，按钮都能读出来，新回复会被读屏念到 | ⚠️ |
 | [MOMO-US-611 AC#7](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 三种情况说法不同，都告诉用户该做什么。登录失效后回到原会话，草稿还在 | ⚠️ |
+| [MOMO-US-611 AC#8](stories/platform/MOMO-US-611-mobile-chat.md#验收标准) | 保存后下一条回复就用新的，网页上也是同一份。没存成时写的都还在，说明原因。别处刚改过时不会盖掉别处的。服务器没有的那几项不显示 | ⚠️ |
 | [MOMO-US-612 AC#1](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 系统弹窗之前先写明录音发给谁、会自动发送。拒绝后仍能打字，并告诉在哪里重新打开 | ⚠️（须签字） |
 | [MOMO-US-612 AC#2](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 没有一次把自己的声音当成用户说的话（暂定 0/30） | ⬜ |
 | [MOMO-US-612 AC#3](stories/platform/MOMO-US-612-mobile-call.md#验收标准) | 停下来听，用户的第一个字没有丢 | ⚠️ |

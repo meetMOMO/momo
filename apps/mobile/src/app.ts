@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import {
   signupNoticeVersion,
+  type AgentProfile,
   type AppTokens,
   type Conversations,
   type DeletionReceipt,
@@ -337,6 +338,16 @@ export async function reloadAccount() {
   const account = await client.call<Conversations>('GET', '/conversations');
   // Somebody else may have logged in while it was on its way (MOMO-US-604).
   if (account.user === (await client.user())) set({ account });
+}
+// The name, the introduction, the style and the voice. What the server answers holds from here on, also in the titles.
+// `speechReceiver`: where the text of replies goes with that voice, as the user has just read it (MOMO-US-411).
+type AgentEdit = Pick<AgentProfile, 'name' | 'description' | 'style' | 'voice' | 'version'> & {
+  speechReceiver?: string;
+};
+export async function saveAgent(edit: AgentEdit) {
+  const user = await client.user();
+  const agent = await client.call<AgentProfile>('PUT', '/agent', edit);
+  if (state.account?.user === user) set({ account: { ...state.account!, agent } });
 }
 // Where it matters what kind of account it is, and the list of conversations may not have got an answer.
 export const knowAccount = async () => {

@@ -1,5 +1,5 @@
 import type { VoiceEnd, VoiceProblem } from '@meetmomo/momo-contract/voice';
-import { phoneNames, type UiLanguage } from '@meetmomo/momo-wording';
+import { phoneNames, uiWording, type UiLanguage } from '@meetmomo/momo-wording';
 
 // What only the app says (MOMO-US-611, 612). Everything the page says too lives in packages/wording.
 export type AppCopy = {
@@ -85,6 +85,8 @@ export type AppCopy = {
   systemSettings: string;
   microphone: { label: string; on: string; off: string; ask: string };
   speech: { label: string; hint: (receiver?: string) => string };
+  // The page for the name, the introduction, the style and the voice. `changed`: saved somewhere else meanwhile.
+  agent: { changed: string; restart: string; voices: string; sample: string };
   // Bluetooth on this phone, for the round display (MOMO-US-627). `oldAndroid`: why the system asks for the location.
   // `failed`: the system did not search, which Android does after a few searches in a row.
   display: { unsupported: string; failed: string; oldAndroid: string; location: string };
@@ -211,8 +213,9 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         watch_offline: '手表连不上服务器。请检查手表的网络，再试一次。',
         watch_other_server: '手表和手机上的 Momo 连的不是同一台服务器，不能一起用。请把两边都更新到同一个版本。',
         watch_app_outdated: '手表上的 Momo 太旧了。请等手表更新完，再试一次。',
-        watch_too_many: '试的次数太多了。请过 15 分钟再试，或者在手表上输账号和口令。',
-        watch_server_outdated: '这台服务器还不能让手机帮手表登录。请在手表上输账号和口令。',
+        watch_too_many: '试的次数太多了。请过 15 分钟再试。有口令的账号，也可以直接在手表上登录。',
+        watch_server_outdated:
+          '这台服务器还不能让手机帮手表登录。有口令的账号可以直接在手表上登录，通过 Apple 注册的要等服务器更新。',
         watch_failed: '手表没有登录成功。请关掉手表上的 Momo 重新打开，再试一次。'
       }
     },
@@ -234,6 +237,12 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       label: '把回复念出来',
       hint: receiver =>
         receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。关掉后只显示文字。` : '关掉后只显示文字。'
+    },
+    agent: {
+      changed: '别处刚改过这些，现在不能直接保存。你写的还在，想留下就先复制。',
+      restart: '换成现在保存的',
+      voices: '都是 AI 合成的声音。',
+      sample: `想先听一听，可以在网页的「${uiWording.table['zh-CN'].agentSettings}」里试听。`
     },
     display: {
       unsupported: '这台手机不能用蓝牙设置圆屏。',
@@ -421,9 +430,10 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         watch_other_server:
           'Momo on the watch and Momo on the phone use different servers, so they cannot work together. Update both to the same version.',
         watch_app_outdated: 'Momo on the watch is too old. Wait for the watch to update and try again.',
-        watch_too_many: 'Too many tries. Wait 15 minutes, or type your account and password on the watch.',
+        watch_too_many:
+          'Too many tries. Wait 15 minutes. An account that has a password can also log in on the watch itself.',
         watch_server_outdated:
-          'This server cannot log in the watch from the phone yet. Type your account and password on the watch.',
+          'This server cannot log in the watch from the phone yet. An account with a password can log in on the watch itself. One made with Apple has to wait until the server is updated.',
         watch_failed: 'The watch could not log in. Close Momo on the watch, open it again and try once more.'
       }
     },
@@ -447,6 +457,13 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         receiver
           ? `When on, the text of replies is sent to ${receiver} to be turned into sound. When off, replies are only shown.`
           : 'When off, replies are only shown.'
+    },
+    agent: {
+      changed:
+        'This was just changed somewhere else, so it cannot be saved as it is. Your text is still here. Copy it if you want to keep it.',
+      restart: 'Show what is saved now',
+      voices: 'All voices are AI-generated.',
+      sample: `To listen to them first, open “${uiWording.table.en.agentSettings}” on the web page.`
     },
     display: {
       unsupported: 'This phone cannot set up a round display over Bluetooth.',

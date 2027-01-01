@@ -172,7 +172,7 @@
 
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 |
 | --- | --- | --- | --- | --- |
-| [MOMO-US-611 在 iPhone 和安卓上登录、打字，看到和网页一样的对话](stories/platform/MOMO-US-611-mobile-chat.md) | High | In Review | 0/7 | MOMO-US-601、MOMO-US-602、MOMO-US-604 |
+| [MOMO-US-611 在 iPhone 和安卓上登录、打字，看到和网页一样的对话](stories/platform/MOMO-US-611-mobile-chat.md) | High | In Review | 0/8 | MOMO-US-601、MOMO-US-602、MOMO-US-604 |
 | [MOMO-US-612 用手机和 Momo 打电话，锁屏、来电和换耳机都不乱](stories/platform/MOMO-US-612-mobile-call.md) | High | In Review | 0/9 | MOMO-US-605、MOMO-US-611 |
 | [MOMO-US-613 在手机上决定它能记什么，也能导出和删掉全部数据](stories/platform/MOMO-US-613-mobile-data.md) | High | In Review | 0/6 | MOMO-US-103、MOMO-US-112、MOMO-US-611 |
 | [MOMO-US-614 受邀的人能装上测试版，出问题时能让旧版停用](stories/platform/MOMO-US-614-mobile-release.md) | Medium | In Progress | 0/7 | MOMO-US-602、MOMO-US-611、MOMO-US-613 |

@@ -112,6 +112,31 @@ test('611.7 · 手机的安全存储拒绝保存：不算登录成功，说得�
   expect(app.current().stage).toBe('signed_in');
 });
 
+test('611.8 · 改了名字，各页马上用新的；答复来晚、已经换人登录时，不写进后一个人的账号', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  const agent = { name: '小满', description: '', style: '', version: 1 };
+  phone.answer = (path, body) => (path === '/agent' ? Response.json({ ...body, version: 2 }) : server(path, body));
+  await app.saveAgent(agent);
+  expect(app.current().account).toBeUndefined();
+  await app.reloadAccount();
+  await app.saveAgent({ ...agent, version: 2 });
+  expect(app.current().account).toMatchObject({ user: 'xiaoyu', agent: { name: '小满' } });
+  const onItsWay = Promise.withResolvers<Response>();
+  phone.answer = (path, body) =>
+    path === '/agent'
+      ? (onItsWay.promise as unknown as Response)
+      : path === '/conversations'
+        ? Response.json({ user: 'laowang', conversations: [] })
+        : server(path, body);
+  const late = app.saveAgent({ ...agent, name: '团子', version: 2 });
+  await app.signIn('laowang', 'secret-two', '手机');
+  await app.reloadAccount();
+  onItsWay.resolve(Response.json({ ...agent, name: '团子', version: 3 }));
+  await late;
+  expect(app.current().account).toEqual({ user: 'laowang', conversations: [] });
+});
+
 test('614.5 · 一页画不出来也记下来，下次打开时报告一次，不带出错的文字', async () => {
   let app = await start();
   await app.signIn('xiaoyu', 'secret-one', '手机');

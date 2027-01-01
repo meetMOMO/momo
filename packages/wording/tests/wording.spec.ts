@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { signupNoticeVersion, type DeletionPlan } from '@meetmomo/momo-contract';
 import { expect, test } from 'vitest';
 import * as wording from '../src/index.ts';
@@ -22,6 +23,7 @@ test('每张文案表两种语言的内容项相同', () => {
   expect(tables.map(([name]) => name).sort()).toEqual([
     'accessCopy',
     'accountWording',
+    'agentCopy',
     'devicesCopy',
     'displayCopy',
     'feedbackCopy',
@@ -36,6 +38,22 @@ test('每张文案表两种语言的内容项相同', () => {
     'watchCopy'
   ]);
   for (const [name, table] of tables) expect(shape(table['en']), name).toEqual(shape(table['zh-CN']));
+});
+
+// The page has these words in files of its own. A name that changes only there would be another one on the phone.
+test('611.8 · 改名字、介绍、语气和声音的文案，手机和网页一字不差', () => {
+  const page = ['agent-panel', 'voice-picker']
+    .map(name => readFileSync(new URL(`../../../apps/web/src/${name}.tsx`, import.meta.url), 'utf8'))
+    .join();
+  // What is filled in stands between the pieces of a sentence.
+  const pieces = (value: unknown): string[] =>
+    typeof value === 'function'
+      ? value('§', '§').split('§')
+      : typeof value === 'string'
+        ? [`'${value}'`]
+        : Object.values(value as object).flatMap(pieces);
+  for (const language of ['zh-CN', 'en'] as const)
+    for (const piece of pieces(wording.agentCopy[language])) expect(page, piece).toContain(piece);
 });
 
 test('服务器上的说法只换掉列出来的那几项', () => {
