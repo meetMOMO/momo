@@ -720,14 +720,14 @@
 | [MOMO-US-627 AC#7](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 中文和英文都有，选过以后只显示一种 | ⚠️ |
 | [MOMO-US-627 AC#8](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 说明是哪一种问题，能再连一次。不会停在没有反应的画面，也不会把蓝牙的问题说成服务器的 | ⚠️（须签字） |
 | [MOMO-US-627 AC#9](stories/platform/MOMO-US-627-display-setup.md#验收标准) | 三种都能走通。写下输数字那一步要几秒，传脸要几秒 | ⬜ |
-| [MOMO-US-628 AC#1](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 依次变成「高」「增强」「高」，每次正好一档，简短答应一句。这几句不当成聊天内容去生成回复 | ⬜ |
-| [MOMO-US-628 AC#2](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 音量落到最接近的一档，亮度按说的变。再怎么调暗，屏幕也看得见 | ⬜ |
-| [MOMO-US-628 AC#3](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 音量 0 时完全没有声音，屏幕照样显示回复。手机和网页的圆屏设置里写着「静音」，选任意一档就恢复 | ⬜ |
-| [MOMO-US-628 AC#4](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 手机上的数值跟着变。重启后还是新的值 | ⬜ |
-| [MOMO-US-628 AC#5](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 声音变小，歌从停下的地方接着放。连续对话不中断，接着听下一句 | ⬜ |
-| [MOMO-US-628 AC#6](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 都回答出错，圆屏的设置和绑定不变，能接着聊 | ⬜（须签字） |
-| [MOMO-US-628 AC#7](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 只有音量和亮度。没有 Wi-Fi 名、网卡地址和令牌 | ⬜（须签字） |
-| [MOMO-US-628 AC#8](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 都能正常聊天。旧固件配新服务器时，说这台设备做不了 | ⬜ |
+| [MOMO-US-628 AC#1](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 依次变成「高」「增强」「高」，每次正好一档，简短答应一句。这几句不当成聊天内容去生成回复 | ✅ |
+| [MOMO-US-628 AC#2](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 音量落到最接近的一档，亮度按说的变。再怎么调暗，屏幕也看得见 | ⚠️ |
+| [MOMO-US-628 AC#3](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 音量 0 时完全没有声音，屏幕照样显示回复。手机和网页的圆屏设置里写着「静音」，选任意一档就恢复 | ⚠️ |
+| [MOMO-US-628 AC#4](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 手机上的数值跟着变。重启后还是新的值 | ⚠️ |
+| [MOMO-US-628 AC#5](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 声音变小，歌从停下的地方接着放。连续对话不中断，接着听下一句 | ✅ |
+| [MOMO-US-628 AC#6](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 都回答出错，圆屏的设置和绑定不变，能接着聊 | ⚠️（须签字） |
+| [MOMO-US-628 AC#7](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 只有音量和亮度。没有 Wi-Fi 名、网卡地址和令牌 | ⚠️（须签字） |
+| [MOMO-US-628 AC#8](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 都能正常聊天。旧固件配新服务器时，说这台设备做不了 | ✅ |
 | [MOMO-US-628 AC#9](stories/platform/MOMO-US-628-display-voice-control.md#验收标准) | 识别正确的每次都照做，屏幕显示出识别的文字后 3 秒内（暂定）变好。不断线，播放中断的次数不比 0.11.0 多 | ⬜ |
 
 ## MOMO-EPIC-012
