@@ -90,6 +90,32 @@ test('615 · 退出时服务器确认了，那边也就停了。没有网时手�
   await assert.rejects(other.client.call('DELETE', `/sessions/${still[0]!.id}`), { code: 'not_found' });
 });
 
+test('615 · 服务器停掉了前一个人的登录，答复却丢了，这时换人登录：后来的人不会被退掉，还能接着用', async t => {
+  const { phone } = await install(t);
+  const lost = Promise.withResolvers<never>();
+  let arrived = false;
+  const go: Fetch = async (url, init) => {
+    const answer = await fetch(url, init);
+    if (!url.endsWith('/logout')) return answer;
+    arrived = true;
+    return lost.promise;
+  };
+  const { client, tokens, ended } = phone(go);
+  const [before, after] = [0, 1].map(() => ({ user: `u${randomUUID().slice(0, 12)}`, password: 'sample-password' }));
+  await client.enter('/register', { ...before, ...agreement });
+  const leaving = client.logout();
+  while (!arrived) await new Promise(resolve => setTimeout(resolve, 20));
+  // Another page asks meanwhile, and hears that the login is over.
+  await assert.rejects(client.call('GET', '/conversations'), { code: 'signed_out' });
+  assert.deepEqual([tokens(), ended], [undefined, ['signed_out']]);
+  await client.enter('/register', { ...after, ...agreement });
+  lost.reject(new TypeError('Network request failed'));
+  await leaving;
+  assert.equal(tokens()?.user, `local:${after!.user}`);
+  assert.equal((await client.call<Conversations>('GET', '/conversations')).user, `local:${after!.user}`);
+  assert.equal((await client.call<LoginRecord[]>('GET', '/sessions')).length, 1);
+});
+
 // What the app and the page count on when an answer got lost: how the server refuses the second try, and what helps then.
 test('404.11、509.5、509.6 · 答复丢了以后再试一次：服务器说名字用过、恢复码不对，但口令已经能登录，用口令能换到新的恢复码', async t => {
   const { phone } = await install(t);
