@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { Devices, DisplaySecret, DisplayTicket, DisplayTicketMade } from '@meetmomo/momo-contract';
 import {
   displaySetup,
+  shownSettings,
   type Account,
   type DisplaySettings,
   type DisplaySetup,
@@ -519,7 +520,7 @@ function Linking({
 
 function Screen({ text, setup, view, busy, problem }: Part) {
   const copy = text.screen;
-  const settings = { ...view.state.settings, ...view.chosen };
+  const settings = shownSettings(view);
   const send = (change: Partial<DisplaySettings>) => void setup.change(change);
   // While the slider is held. The display gets it once it was let go.
   const [held, hold] = useState<number>();
@@ -535,10 +536,26 @@ function Screen({ text, setup, view, busy, problem }: Part) {
     slider.addEventListener('change', done);
     return () => slider.removeEventListener('change', done);
   });
-  const choice = (label: string, value: number, options: string[], pick: (value: 0 | 1 | 2 | 3) => void) => (
+  // `now`: what it is instead of any of them. Nobody can choose that here.
+  const choice = (
+    label: string,
+    value: number,
+    options: string[],
+    pick: (value: 0 | 1 | 2 | 3) => void,
+    now?: string
+  ) => (
     <label className="agent-preference">
       {label}
-      <select className="ui-select" value={value} onChange={event => pick(Number(event.target.value) as 0 | 1 | 2 | 3)}>
+      <select
+        className="ui-select"
+        value={now ? '' : value}
+        onChange={event => pick(Number(event.target.value) as 0 | 1 | 2 | 3)}
+      >
+        {now && (
+          <option value="" disabled>
+            {now}
+          </option>
+        )}
         {options.map((option, index) => (
           <option key={option} value={index}>
             {option}
@@ -567,7 +584,13 @@ function Screen({ text, setup, view, busy, problem }: Part) {
             onChange={event => hold(event.target.valueAsNumber)}
           />
         </label>
-        {choice(copy.volume, settings.volume, copy.volumes, volume => send({ volume }))}
+        {choice(
+          copy.volume,
+          settings.volume,
+          copy.volumes,
+          volume => send({ volume }),
+          settings.muted ? copy.muted : undefined
+        )}
         {choice(copy.sleep, settings.sleep, copy.sleeps, sleep => send({ sleep }))}
         <label className="agent-preference">
           {copy.language}

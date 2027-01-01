@@ -76,6 +76,7 @@ type Copy = {
     light: string;
     volume: string;
     volumes: string[];
+    muted: string;
     sleep: string;
     sleeps: string[];
     animate: string;
@@ -176,6 +177,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       light: '亮度',
       volume: '音量',
       volumes: ['低', '中', '高', '增强'],
+      muted: '静音',
       sleep: '自动休眠',
       sleeps: ['从不', '5 分钟', '15 分钟', '30 分钟'],
       animate: '待机动画',
@@ -282,6 +284,7 @@ export const displayCopy: Record<UiLanguage, Copy> = {
       light: 'Brightness',
       volume: 'Volume',
       volumes: ['Low', 'Medium', 'High', 'Boost'],
+      muted: 'Muted',
       sleep: 'Sleep after',
       sleeps: ['Never', '5 minutes', '15 minutes', '30 minutes'],
       animate: 'Idle animation',

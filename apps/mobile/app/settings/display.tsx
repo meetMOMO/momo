@@ -2,7 +2,7 @@ import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import type { Devices } from '@meetmomo/momo-contract';
-import type { DisplaySettings, SetupTask, SetupView } from '@meetmomo/momo-display';
+import { shownSettings, type DisplaySettings, type SetupTask, type SetupView } from '@meetmomo/momo-display';
 import { Choices } from '../../src/choices.tsx';
 import { complete, ConsentFields, noConsent } from '../../src/consent.tsx';
 import {
@@ -349,9 +349,10 @@ function Link({ view, run, problem, devices }: Part & { devices: Loaded }) {
   );
 }
 
+const muted = 'muted';
 const numbered = (names: string[]) => names.map((name, index) => [String(index), name] as const);
 function Screen({ view, run, problem }: Part) {
-  const settings = { ...view.state!.settings, ...view.chosen };
+  const settings = shownSettings({ ...view, state: view.state! });
   // Changes wait for each other, everything else has to be over first.
   const disabled = !!view.task && view.task !== 'set';
   const change = (next: Partial<DisplaySettings>) => void run('set', () => setup.change(next));
@@ -370,10 +371,11 @@ function Screen({ view, run, problem }: Part) {
       />
       <Choices
         label={text.screen.volume}
-        options={numbered(text.screen.volumes)}
-        value={String(settings.volume)}
+        // Only a voice makes it silent, so that is no choice here. Any other one ends it.
+        options={[...(settings.muted ? [[muted, text.screen.muted] as const] : []), ...numbered(text.screen.volumes)]}
+        value={settings.muted ? muted : String(settings.volume)}
         disabled={disabled}
-        onChange={volume => change({ volume: Number(volume) as DisplaySettings['volume'] })}
+        onChange={volume => volume !== muted && change({ volume: Number(volume) as DisplaySettings['volume'] })}
       />
       <Choices
         label={text.screen.sleep}

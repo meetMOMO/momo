@@ -55,6 +55,12 @@ const wordMs = 60_000;
 // So many wrong tries, and it puts its digits away for a while.
 const tries = 3;
 
+// What was just chosen counts already, also while it is on its way.
+export function shownSettings({ state, chosen }: { state: DisplayState; chosen?: Partial<DisplaySettings> }) {
+  const { muted, ...settings } = state.settings;
+  return { ...settings, ...chosen, muted: !!muted && chosen?.volume === undefined };
+}
+
 export function displaySetup(account: Account, random: Random, now = () => Date.now()) {
   let view: SetupView = { step: 'idle' };
   let link: DisplayLink | undefined;

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
-import { displaySetup, type Account } from '../src/index.ts';
+import { displaySetup, shownSettings, type Account } from '../src/index.ts';
 import { sessionSecret } from '../src/keys.ts';
 import { fakeDisplay, type FakeDisplay } from '../src/testing.ts';
 
@@ -239,6 +239,23 @@ test('627.5 · 先绑定，断开后再连上配网，绑好了也认得是自�
   display.state.link = 'linked';
   display.changed();
   await vi.waitFor(() => expect(setup.view().device?.name).toBe('书房'));
+});
+
+test('628.3 · 静音时看得出来，选哪一档都恢复，别的设置不影响', async () => {
+  const display = fakeDisplay({ random, token });
+  const { setup, connect } = home({ display, mine: true });
+  await connect();
+  const shown = () => shownSettings({ ...setup.view(), state: setup.view().state! });
+  expect(shown().muted).toBe(false);
+  display.state.settings.muted = 1;
+  display.changed();
+  await vi.waitFor(() => expect(shown().muted).toBe(true));
+  await setup.change({ light: 40 });
+  expect(shown()).toMatchObject({ light: 40, volume: 1, muted: true });
+  const sent = setup.change({ volume: 1 });
+  expect(shown().muted).toBe(false);
+  await sent;
+  expect(shown()).toMatchObject({ volume: 1, muted: false });
 });
 
 test('627.6 · 连着改的设置一个不丢，马上显示；接着做的事排在后面', async () => {

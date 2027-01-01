@@ -43,6 +43,8 @@ export type DisplaySettings = {
   animate: 0 | 1;
   sleep: 0 | 1 | 2 | 3;
   volume: 0 | 1 | 2 | 3;
+  // Somebody told it to be silent (MOMO-US-628). Only a voice does that, and choosing any volume ends it.
+  muted?: 1;
   // Missing until somebody chose one. The screen shows both until then.
   language?: DisplayLanguage;
 };
