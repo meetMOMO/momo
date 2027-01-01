@@ -109,7 +109,8 @@ const table = {
     removed: '会话已移除。',
     logout: '退出 {user}',
     createConversationFailed: '没能确认新会话建好没有。请检查连接，没看到新会话再试一次。',
-    removeConfirm: '移除 {time} 开始的会话和里面的消息？所有窗口都将无法再读取这段会话。',
+    // What was remembered from it goes too (MOMO-US-103), which nobody would expect unasked.
+    removeConfirm: '删掉 {time} 开始的会话、里面的消息，还有从里面记下的事？删掉以后找不回来。',
     removeFailed: '会话移除失败，请重试。',
     logoutFailed: '退出失败，请检查连接。',
     welcome: '你好，我是 {name}',
@@ -214,7 +215,7 @@ const table = {
     createConversationFailed:
       'Could not confirm the new conversation. Check the connection, and try again if you don’t see it.',
     removeConfirm:
-      'Remove the conversation started on {time} and its messages? No window will be able to read it afterward.',
+      'Delete the conversation started on {time}, its messages and anything remembered from them? This cannot be undone.',
     removeFailed: 'Could not remove the conversation. Try again.',
     logoutFailed: 'Could not log out. Check the connection.',
     welcome: 'Hello, I’m {name}',
@@ -229,7 +230,6 @@ export const uiWording: Wording<typeof table> = {
     'zh-CN': {
       modelConflict: '消息没发出去，请再发一次。',
       submitUnknown: '不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。',
-      removeConfirm: '删掉 {time} 开始的会话和里面的消息？删掉以后找不回来。',
       localIntro:
         '账号、对话和记忆都存在 Momo 的服务器上。回复是外部模型服务写的，你的消息、最近几轮对话和用得上的记忆会发给它。长期记忆一开始是关着的，登录后可以在「记忆与数据」里打开。日期按你浏览器的时区算。',
       // Whether anything is reviewed depends on the server's settings, which the page does not know.
@@ -242,7 +242,6 @@ export const uiWording: Wording<typeof table> = {
     en: {
       modelConflict: 'Your message was not sent. Please send it again.',
       submitUnknown: 'We’re not sure that message went out. You can press send again. It will not be sent twice.',
-      removeConfirm: 'Delete the conversation started on {time} and its messages? This cannot be undone.',
       localIntro:
         'Your account, conversations and memory are stored on Momo’s server. Replies are written by an external model service, which receives your messages, the last few turns and any memory that applies. Long-term memory starts off. You can turn it on under Memory & data after you log in. Dates use your browser’s time zone.',
       processing: 'Writing a reply',

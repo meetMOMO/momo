@@ -842,6 +842,16 @@ for (const language of ['zh-CN', 'en'] as const) {
         await expect(guide.locator(`[data-need="${need}"]`)).toHaveCount(0);
       await guide.getByRole('button', { name: text('关闭说法指南', 'Close phrase guide') }).click();
 
+      // Removing a conversation says that what was remembered from it goes too.
+      await page.getByRole('button', { name: text('移除本会话', 'Remove conversation'), exact: true }).click();
+      const removal = page.getByRole('alertdialog');
+      await expect(removal).toContainText(
+        text('开始的会话、里面的消息，还有从里面记下的事？', 'anything remembered from them?')
+      );
+      await clean(page, 'removing a conversation');
+      await removal.getByRole('button', { name: text('取消', 'Cancel'), exact: true }).click();
+      await expect(removal).toHaveCount(0);
+
       // Deleting everything says what an outside service keeps.
       state.retained = ['aliyun'];
       await memory.getByRole('button', { name: text('删除全部数据', 'Delete all data') }).click();

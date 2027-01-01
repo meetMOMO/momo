@@ -174,7 +174,7 @@ for (const [locale, list, names, remove, question, confirm] of [
     '会话列表',
     ['12/31 09:05', '12/30 21:40', '12/2 08:00', '2025/12/31 09:05'],
     '移除本会话',
-    '移除 12/30 21:40 开始的会话和里面的消息？',
+    '删掉 12/30 21:40 开始的会话、里面的消息，还有从里面记下的事？删掉以后找不回来。',
     '移除'
   ],
   [
@@ -182,7 +182,7 @@ for (const [locale, list, names, remove, question, confirm] of [
     'Conversations',
     ['12/31, 09:05 AM', '12/30, 09:40 PM', '12/2, 08:00 AM', '12/31/2025, 09:05 AM'],
     'Remove conversation',
-    'Remove the conversation started on 12/30, 09:40 PM and its messages?',
+    'Delete the conversation started on 12/30, 09:40 PM, its messages and anything remembered from them? This cannot be undone.',
     'Remove'
   ]
 ] as const)
