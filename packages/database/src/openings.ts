@@ -222,12 +222,30 @@ export async function openingsAsked(tx: Transaction, memory: boolean, ids: reado
   return asked;
 }
 
+// The user's plans whose day is over, for what was said about them before it.
+export async function plansOver(tx: Transaction, from: string, today: string) {
+  return (
+    await tx.execute<{ title: string; date: string; source_no: number }>(
+      sql`select proposal->>'title' as title,proposal->>'date' as date,source_no from memory_items
+        where kind='event' and state in ('confirmed','ended') and proposal->>'date'>=${from} and proposal->>'date'<${today}`
+    )
+  ).rows;
+}
+
 // The question the two are talking about, for the message that answers it and the few after it. Null once the plan is
 // forgotten or withdrawn, and in a room where others may listen.
 export async function openingTopic(tx: Transaction, turn: { conversation_id: string; source_no: number }) {
   const [row] = (
-    await tx.execute<{ item: string; title: string; date: string; source_no: number; first: boolean }>(
-      sql`select m.id as item,m.proposal->>'title' as title,m.proposal->>'date' as date,m.source_no,t.source_no=${turn.source_no} as first
+    await tx.execute<{
+      item: string;
+      template: OpeningTemplate;
+      title: string;
+      date: string;
+      source_no: number;
+      answer: number;
+      first: boolean;
+    }>(
+      sql`select m.id as item,g.template,m.proposal->>'title' as title,m.proposal->>'date' as date,m.source_no,t.source_no as answer,t.source_no=${turn.source_no} as first
         from turns t join greetings g on g.id=t.greeting_id join memory_items m on m.id=g.item_id
         where t.conversation_id=${turn.conversation_id} and t.source_no<=${turn.source_no} and t.removed_at is null and ${readable}
           and (select count(*) from turns later where later.conversation_id=t.conversation_id

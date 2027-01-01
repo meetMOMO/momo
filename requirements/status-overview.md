@@ -92,7 +92,7 @@
 | --- | --- | --- | --- | --- |
 | [MOMO-US-301 站内问候可撤销](stories/beta/MOMO-US-301-greeting.md) | Medium | Deferred | 0/6 | MOMO-US-002、MOMO-US-011、MOMO-US-103、MOMO-US-202、MOMO-US-205、不做。由 308 接替，只问用户确认过的安排 |
 | [MOMO-US-302 只朗读已提交且可见的回复](stories/beta/MOMO-US-302-speech.md) | Medium | In Review | 0/5 | MOMO-US-002、MOMO-US-011、MOMO-US-103、MOMO-US-202、MOMO-US-205 |
-| [MOMO-US-308 安排过后先问一句](stories/beta/MOMO-US-308-ask-after-event.md) | Medium | In Review | 2/9 | MOMO-US-002、MOMO-US-011、MOMO-US-103、MOMO-US-106、MOMO-US-205 |
+| [MOMO-US-308 安排过后先问一句](stories/beta/MOMO-US-308-ask-after-event.md) | Medium | In Review | 3/9 | MOMO-US-002、MOMO-US-011、MOMO-US-103、MOMO-US-106、MOMO-US-205 |
 
 ## MOMO-EPIC-005
 

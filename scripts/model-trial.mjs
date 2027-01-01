@@ -124,9 +124,9 @@ export async function ownModel(own = local(process.env)) {
   return ollama.provider;
 }
 
-// Yuan per million tokens, from https://help.aliyun.com/zh/model-studio/role-play as read on 2026-12-24. It holds for the
+// Yuan per million tokens, from https://help.aliyun.com/zh/model-studio/role-play as read on 2027-01-01. It holds for the
 // Beijing address only: Singapore costs about five times as much. Any other model or address needs --price.
-const listed = { input: 0.8, output: 2, source: '阿里云官网 2026-12-24 的北京地域价格' };
+const listed = { input: 0.8, output: 2, source: '阿里云官网 2027-01-01 的北京地域价格' };
 export function priceOf({ baseUrl, model }, given) {
   if (given !== undefined) {
     const [, input, output] = given.match(/^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/) ?? [];
@@ -208,17 +208,20 @@ export function watchReplies(address, limit = Infinity) {
   return { calls, stop: () => (globalThis.fetch = send) };
 }
 
-// Fresh local accounts on the product routes, the real engine and a throwaway database (see postgres-lab.mjs).
+// Fresh local accounts on the product routes, the real engine and a throwaway database (see postgres-lab.mjs). Without
+// `checks` it runs as a server whose safety checks are off.
 export async function trialLab(address, { reply, checks, people = 1 }) {
   const [
     { createEngine, executeTurn },
     { chatRoutes },
     { claim },
+    { speakFirst },
     { asUser, connect, isLocalUser, processJob, sql, takeJob }
   ] = await Promise.all([
     import('../apps/api/dist/chat/engine.js'),
     import('../apps/api/dist/chat/routes.js'),
     import('../apps/api/dist/chat/store.js'),
+    import('../apps/api/dist/chat/openings.js'),
     import('../packages/database/dist/index.js')
   ]);
   // The migration tool leaves its last line open.
@@ -240,7 +243,8 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
       },
       isLocalUser
     );
-    engine.safety = checks;
+    if (checks) engine.safety = checks;
+    else engine.unchecked = true;
     engine.clock = clock;
     const app = chatRoutes(engine, { key: randomUUID(), local: true }, () => {});
     const name = randomUUID().replaceAll('-', '');
@@ -248,11 +252,19 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
     let cookie = '';
     let conversation;
     async function request(path, method = 'GET', body) {
-      const response = await app.request(path, {
-        method,
-        headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
-        body: body && JSON.stringify(body)
-      });
+      const send = () =>
+        app.request(path, {
+          method,
+          headers: { cookie, 'X-Momo': 'chat', 'Content-Type': 'application/json' },
+          body: body && JSON.stringify(body)
+        });
+      let response = await send();
+      // A busy computer keeps the database past its two seconds. Nothing was kept then, and no model is asked in here, so
+      // it is only tried again.
+      for (let again = 0; response.status === 503 && again < 5; again++) {
+        await pause(1000);
+        response = await send();
+      }
       assert.ok(response.ok, `${method} /${path.split('/')[1]} ${response.status}`);
       if (path === '/login') cookie = response.headers.get('set-cookie').split(';')[0];
       return response.status === 204 ? undefined : response.json();
@@ -271,12 +283,12 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
         await open();
       },
       // One message, from sending it to reading the finished reply back.
-      async send(input) {
+      async send(input, extra = {}) {
         writtenFor = {};
         const client = randomUUID();
         const path = `/conversations/${conversation}/turns`;
         const started = performance.now();
-        const { id } = await request(path, 'POST', { client_message_id: client, input });
+        const { id } = await request(path, 'POST', { client_message_id: client, input, ...extra });
         const turn = await claim(db, user, engine.leaseMs);
         assert.equal(turn?.id, id);
         await executeTurn(engine, turn);
@@ -291,6 +303,7 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
           check: turn.screen,
           shown: shown?.kind,
           reply: shown?.reply,
+          asked: shown?.asked,
           past,
           ms,
           timings,
@@ -301,6 +314,22 @@ export async function trialLab(address, { reply, checks, people = 1 }) {
       async remember({ id }) {
         const jobs = await rows(sql`select id from outbox where reference=${id} and operation in ('memory','reflect')`);
         for (const job of jobs) await processJob(worker, await takeJob(worker, 15000, job.id), clock(), async () => '');
+      },
+      // MOMO-US-308: the user lets Momo ask first, and agrees that the plan they just named is one.
+      async letMomoAsk() {
+        engine.channels.greeting = true;
+        await request('/memory', 'PUT', { enabled: true });
+        await request('/memory/features', 'PUT', { events: true });
+        await request('/greeting', 'PUT', { enabled: true, timezone: credentials.timezone });
+      },
+      async confirmPlan() {
+        const [plan] = (await request('/memory')).candidates;
+        await request(`/candidates/${plan.id}/confirm`, 'POST', { revision: plan.revision });
+      },
+      // What the timer of the server does every few minutes. Answers the question that is on the screen now.
+      async momoAsks() {
+        assert.equal(await speakFirst(engine, user), true);
+        return (await request('/channels')).inbox[0];
       },
       async forget(key) {
         const { revision } = await request('/deletions/preview', 'POST', { key });

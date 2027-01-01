@@ -82,13 +82,28 @@ export function openingText({ template, title, date }: OpeningSubject, today?: s
   const day = yesterday ? '昨天' : spokenDay(date, language);
   return template === 'smooth' ? `${day}是你说的「${title}」，顺利吗？` : `${day}你要「${title}」，后来怎么样？`;
 }
-// What the model is told while the two talk about it. `first`: this message is the answer itself.
-export function openingLine(
-  { title, date }: Omit<OpeningSubject, 'template'>,
-  language: ReplyLanguage,
-  first: boolean
-) {
+// What the model is told while the two talk about it. Facts only: everything in that list is read as data.
+export const openingLine = ({ title, date }: Omit<OpeningSubject, 'template'>, language: ReplyLanguage) =>
+  language === 'en'
+    ? `You asked the user first how “${title}” went. It was planned for ${date}, and that day is over. Only the plan and its date are known.`
+    : `你主动问过用户「${title}」怎么样了。那是 ${date} 的安排，日子已经过了。只知道安排和日期。`;
+// What to do about it, which is an instruction. `first`: this message is the answer itself, and “挂了” or “Great!” says
+// nothing without the question. What happened is the user's to tell, and so is whether it happened at all.
+export function openingRule(title: string, language: ReplyLanguage, first: boolean) {
   if (language === 'en')
-    return `You asked the user first how “${title}” on ${date} went.${first ? ' This message is their answer.' : ''} Only the plan and date are known; do not invent other details.`;
-  return `你主动问过用户：${date} 的「${title}」怎么样了。${first ? '用户这句话是在回答你。' : ''}只知道安排和日期，不要编造其他细节。`;
+    return `${
+      first
+        ? `You have just asked how “${title}” went, and this message is the answer, however short. It is not a goodbye or a new topic. Respond to that answer, in English.`
+        : `You asked how “${title}” went, and the user has answered.`
+    } Do not speak of it as still to come. Only if the user says it was moved has it not happened yet, and then do not ask how it went. Speak as yourself, never as the user. Do not add what happened there, and do not say the user told you anything they did not.`;
+  return `${
+    first
+      ? `你刚问过「${title}」怎么样，用户这句话就是回答，再短也是。不是道别，也不是换话题。先回应这个回答。`
+      : `你问过「${title}」怎么样，用户已经回答过。`
+  }不要说成还没发生。只有用户说改期了才是还没发生，那就别问结果。用你自己的身份说话，不要替用户补经过、感受和结果，也不要说用户讲过没讲过的事。`;
 }
+// A message from before the day still says “明天要面试”, and no message carries its date. Read a day later, the plan would lie
+// ahead again.
+const ahead = /明天|明早|明晚|明儿|后天|\btomorrow\b/i;
+export const saysAhead = (title: string, { input, reply }: { input: string; reply: string }) =>
+  ahead.test(`${input}\n${reply}`) && (overlaps(title, input) || overlaps(title, reply));

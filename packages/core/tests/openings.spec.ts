@@ -5,6 +5,8 @@ import {
   knownZone,
   openingDay,
   openingLine,
+  openingRule,
+  saysAhead,
   openingTemplate,
   openingTemplates,
   openingText
@@ -85,10 +87,26 @@ describe('308 · what it says', () => {
         }
   });
   test('the model learns the plan and the day, and nothing else', () => {
-    expect(openingLine(on, 'zh-CN', true)).toBe(
-      '你主动问过用户：2027-01-02 的「面试」怎么样了。用户这句话是在回答你。只知道安排和日期，不要编造其他细节。'
+    expect(openingLine(on, 'zh-CN')).toBe(
+      '你主动问过用户「面试」怎么样了。那是 2027-01-02 的安排，日子已经过了。只知道安排和日期。'
     );
-    expect(openingLine(on, 'zh-CN', false)).not.toContain('在回答你');
-    expect(openingLine(on, 'en', true)).toContain('This message is their answer.');
+    expect(openingLine(on, 'en')).toContain('Only the plan and its date are known.');
+  });
+  test('the answer is an answer, and nothing is added to it', () => {
+    expect(openingRule('面试', 'zh-CN', true)).toContain('用户这句话就是回答');
+    expect(openingRule('面试', 'zh-CN', false)).toContain('用户已经回答过');
+    expect(openingRule('an exam', 'en', true)).toContain('in English');
+    for (const first of [true, false]) {
+      expect(openingRule('面试', 'zh-CN', first)).toContain('不要替用户补经过');
+      expect(openingRule('an exam', 'en', first)).toContain('never as the user');
+    }
+  });
+  test('only words that put this plan ahead are out of date after it', () => {
+    const said = (input: string, reply = '') => saysAhead('面试', { input, reply });
+    expect(said('我明天要面试')).toBe(true);
+    expect(said('有点紧张', '明天面试别紧张。')).toBe(true);
+    expect(said('面试要带简历吗')).toBe(false);
+    expect(said('我明天想去爬山')).toBe(false);
+    expect(saysAhead('an interview', { input: 'My interview is tomorrow', reply: '' })).toBe(true);
   });
 });

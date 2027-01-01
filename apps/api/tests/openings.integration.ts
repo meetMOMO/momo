@@ -550,17 +550,25 @@ test('308.8 · 点了回复就接得住，接下来几轮也记得怎么答的�
   await s.speak();
   const [asked] = await s.inbox();
   const first = await s.say('还行吧', fresh, { opening: asked.id });
-  assert.deepEqual(first.prompt.context, [
-    '你主动问过用户：2039-03-02 的「面试」怎么样了。用户这句话是在回答你。只知道安排和日期，不要编造其他细节。'
-  ]);
+  const known = '你主动问过用户「面试」怎么样了。那是 2039-03-02 的安排，日子已经过了。只知道安排和日期。';
+  // Apart from what is stored, so that “你还记得我面试的是哪家公司吗” still counts as unanswered (114).
+  assert.deepEqual([first.prompt.context, first.prompt.opening.fact], [[], known]);
+  // Momo's own words stand before the answer, so “还行吧” answers something.
+  assert.equal(first.prompt.asked, question);
+  assert.match(first.prompt.opening.rule, /用户这句话就是回答/);
   const key = `event:${plan.id}`;
   const keys = async id => (await s.a.query(sql`select used_keys from turns where id=${id}`))[0].used_keys;
   assert.ok((await keys(first.turn.id)).includes(key));
   for (let n = 1; n <= 6; n++) {
-    const next = await s.say(`他们问得挺细的，第 ${n} 轮`, fresh);
-    assert.deepEqual(next.prompt.context, [
-      '你主动问过用户：2039-03-02 的「面试」怎么样了。只知道安排和日期，不要编造其他细节。'
-    ]);
+    const next = await s.say(n === 3 ? '他们问了我什么，你还记得吗' : `他们问得挺细的，第 ${n} 轮`, fresh);
+    assert.equal(next.prompt.memoryNote, n === 3 ? 'asked' : undefined);
+    assert.deepEqual([next.prompt.context, next.prompt.opening.fact], [[], known]);
+    assert.equal(next.prompt.asked, undefined);
+    assert.match(next.prompt.opening.rule, /用户已经回答过/);
+    assert.deepEqual(
+      next.prompt.history.map(({ asked }) => asked),
+      [question, ...Array(n - 1).fill(undefined)]
+    );
     assert.equal(next.prompt.history[0].input, '还行吧');
     assert.equal(next.prompt.history.length, n);
     assert.ok((await keys(next.turn.id)).includes(key));
@@ -568,9 +576,48 @@ test('308.8 · 点了回复就接得住，接下来几轮也记得怎么答的�
   }
   // Out of reach after that, like every other reply that rested on a plan.
   const later = await s.say('中午吃什么好', fresh);
-  assert.deepEqual([later.prompt.context, later.prompt.history], [[], []]);
+  assert.deepEqual([later.prompt.context, later.prompt.history, later.prompt.opening], [[], [], undefined]);
   // A reload shows the question before the answer.
   assert.equal((await s.a.history(fresh)).replies[0].asked, question);
+});
+test('308.8 · 隔天才回答的，问句写日期。只答「Great!」，用问句的语言回', async t => {
+  const s = await setup(t);
+  await s.plan();
+  s.at(nine);
+  await s.speak();
+  const [asked] = await s.inbox();
+  s.at(nine + day);
+  const late = await s.say('还行吧', await s.a.create(), { opening: asked.id });
+  assert.equal(late.prompt.asked, '3月2日是你说的「面试」，顺利吗？');
+  assert.equal(late.prompt.language, 'zh-CN');
+
+  const e = await setup(t);
+  await e.plan('I have an interview tomorrow');
+  e.at(nine);
+  await e.speak();
+  const [question] = await e.inbox();
+  const { prompt } = await e.say('Great!', await e.a.create(), { opening: question.id });
+  assert.equal(prompt.asked, 'You had “an interview” yesterday. Did it go well?');
+  assert.equal(prompt.language, 'en');
+});
+test('308.8 · 日子过了以后，之前说「明天要面试」的不再发给模型，别的照旧', async t => {
+  const s = await setup(t);
+  const inputs = ({ prompt }) => prompt.history.map(({ input }) => input);
+  await s.say('楼下的桂花开了');
+  // Before the plan is confirmed. From then on a message that uses it is not carried along anyway.
+  await s.say('一想到明天的面试就紧张');
+  await s.say('面试要带简历吗');
+  await s.plan();
+  const before = ['楼下的桂花开了', '一想到明天的面试就紧张', '面试要带简历吗', '我明天要面试'];
+  assert.deepEqual(inputs(await s.say('今晚早点睡')), before);
+  s.at(nine);
+  await s.speak();
+  // The question stays unanswered. What the user says now has nothing to do with it.
+  const ignored = await s.say('晚上吃什么好呢');
+  assert.deepEqual(inputs(ignored), ['楼下的桂花开了', '面试要带简历吗', '今晚早点睡']);
+  assert.deepEqual([ignored.prompt.context, ignored.prompt.opening], [[], undefined]);
+  // The user still reads all of it.
+  assert.ok((await s.a.history()).replies.some(({ input }) => input === '我明天要面试'));
 });
 test('308.8 · 没点回复直接说别的，不提那件安排', async t => {
   const s = await setup(t);

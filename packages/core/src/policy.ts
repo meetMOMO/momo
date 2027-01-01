@@ -1337,6 +1337,11 @@ export type Prompt = {
   persona: string;
   tone: string;
   input: string;
+  // What Momo itself had asked just before this message, when it spoke first (MOMO-US-308).
+  asked?: string;
+  // While the two talk about it: what is known, and what to do. Kept apart from `context`, which says whether anything is
+  // stored that could answer a question. Knowing that there was a plan answers none about how it was.
+  opening?: { title: string; fact: string; rule: string };
   context: string[];
-  history?: { input: string; reply: string }[];
+  history?: { input: string; reply: string; asked?: string }[];
 };
