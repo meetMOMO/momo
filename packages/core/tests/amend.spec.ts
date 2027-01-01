@@ -973,3 +973,46 @@ test('115.6 · 问还记不记得，不是要求记住', () => {
     expect(mentionsKeeping(said), said).toBe(true);
   expect(claimsRemembered('我记住了')).toBe(true);
 });
+
+test.each([
+  '记得吃饭',
+  '你也记得早点睡',
+  '我记得小时候常来这里',
+  '我还依稀记得那条河',
+  '我都不记得昨晚几点睡的',
+  '我妈总是记得给我留灯',
+  '外婆记得清清楚楚',
+  '老师说记得带作业本',
+  '我爸老提醒我记得关灯',
+  '我妹叫我别忘了带伞',
+  '今天开会我负责做记录',
+  '今天打破了自己的记录',
+  '聊天记录怎么删',
+  'i still remember that summer',
+  'i can’t remember where i put my keys',
+  'remember when phones had buttons'
+])('115.6 · 平常说到记得和记录，不算要求记住 · %s', said => {
+  expect(mentionsKeeping(said)).toBe(false);
+});
+test.each([
+  '记住了吗',
+  '你记着啊，下周三',
+  '记一下',
+  '麻烦帮我记低，下周三复诊',
+  '记录一下今天的体重',
+  '你帮我做个记录，今天跑了五公里',
+  '我想记录今天的心情',
+  '记得我怕狗',
+  '你要记得我不吃辣',
+  '我希望你记得我喜欢雨天',
+  '记得按时吃药',
+  '提醒我记得关灯',
+  '我爸生日记得提醒我',
+  '明天记得带伞',
+  '我妈生日是十月初二，你记着',
+  '我记得跟你说过，你再记一下',
+  'i need to remember my locker is 12',
+  'i want you to remember this'
+])('115.6 · 像是要求记住的都算，没记下就要说 · %s', said => {
+  expect(mentionsKeeping(said)).toBe(true);
+});

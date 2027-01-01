@@ -24,6 +24,7 @@ import {
   hobbyWithdrawal,
   localReply,
   mentionsForgetting,
+  mentionsKeeping,
   misstatement,
   namesAnEntry,
   noteProblem,
@@ -154,6 +155,27 @@ test('问谁的名字和住处 · 称呼、时间和问法重复到很长', () =
   ])
     for (const end of ['', '叫什么', '住在哪', '名', '的', 'x'])
       for (const key of ['name', 'city'] as const) inTime(() => whose(key, long('', part, end, 20_000)));
+});
+test('是不是要求记住 · 平常的说法重复到很长', () => {
+  for (const part of [
+    '我',
+    '我还',
+    '我记得',
+    '还都',
+    '妈说',
+    '他',
+    '妈',
+    '记得',
+    '记得吃',
+    '记录',
+    '请记录',
+    ' ',
+    'i ',
+    'i can ',
+    'remember '
+  ])
+    for (const end of ['', '记得', '记得吃饭', '记录', ' remember', 'x'])
+      inTime(() => mentionsKeeping(long('', part, end)));
 });
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));

@@ -612,9 +612,26 @@ function asked(input: string, withheld = false): NoteRequest | undefined {
 // “还记得……吗” asks about something from before and keeps nothing either way.
 const recalling =
   /(?:还|记不)记得|(?<![能会要]|可以|帮我|请)记得[^。！!?？\n]*(?:吗|么|[?？])|\b(?:do|did|don['’]?t) you (?:still |even )?remember\b|^\s*remember\b[^.!?\n]*\?/gi;
+// Somebody remembers, or does not, or was told to: “我记得小时候常来这里”, “我妈总是记得给我留灯”, “老师说记得带作业本”. “你记得”,
+// “帮我记得” and “我爸生日记得提醒我” may ask for something, so they are not here.
+const someone = '(?:[他她佢]们?|[爸妈爷奶公婆哥姐弟妹叔姨姑舅]|朋友|同事|同学|室友|老师|老板|孩子|儿子|女儿|大家|别人)';
+const seldom =
+  '(?:还|都|也|只|就|总是?|老是|一直|经常|依稀|隐约|好像|似乎|明明|仍然|从来|永远|居然|竟然|已经|不|没|未|唔|太|完全|早就|真的|现在|谁|会|能|每天|成日){0,5}';
+const remembering = new RegExp(
+  `(?:(?<![帮让叫替给跟醒])我们?|${someone})${seldom}记得|记得很?清` +
+    `|${someone}[^,，。！!？?\\n你您]{0,12}(?:说|叮嘱|嘱咐|提醒|让|叫|催)(?:我们?)?(?:记得|别忘)` +
+    // Care for the other one, and that is the whole message: “记得吃饭”. “记得吃药” may be meant as a reminder.
+    `|^\\s*(?:你|您)?(?:自己)?(?:也|要|一定|千万){0,2}记得(?:要|也|先|多|每天|按时|好好|早点|早些){0,2}(?:吃|喝|睡|休息|带|穿|关|锁|洗|锻炼|照顾|保暖)[^,，。！!？?\\n我咱你您药\\d]{0,6}[。！!~～\\s]*$` +
+    "|\\b(?:i|we|he|she|they)(?: (?:still|always|never|only|just|really|even|barely|hardly|vaguely|will|would|can|could|do|did|can['’]?t|cannot|(?:do|did|could|would|wo)n['’]?t)){0,3} remember\\b" +
+    '|^\\s*remember when\\b(?! my\\b)',
+  'gi'
+);
+// A record somebody has or makes: 聊天记录, “我负责做记录”. “记录一下” and “帮我做个记录” ask for one.
+const aRecord = /(?<!^|[\s,，。！!？?想要来再先]|[帮请你替给][^,，。！!？?\n]{0,6})记录(?!一?下|[:：\s]|我)/g;
+// When in doubt it counts as a request: to be told that nothing was kept does less harm than to believe that it was.
 export const mentionsKeeping = (input: string) =>
-  /记(?:住|下|着|得|好|录|上|牢|到|一|个|[\s:：])|[寄计]一下|留个?底|存一下|别忘|\b(?:rem(?:em)?ber|notes?|jot|save|keep|store|write (?:this|that|it) down|do(?:n['’]?t| not) forget)\b/i.test(
-    simplified(input).replace(recalling, ' ')
+  /记(?:住|下|着|得|好|录|上|牢|到|低|一|个|[\s:：])|[寄计]一下|留个?底|存一下|别忘|\b(?:rem(?:em)?ber|notes?|jot|save|keep|store|write (?:this|that|it) down|do(?:n['’]?t| not) forget)\b/i.test(
+    simplified(input).replace(recalling, ' ').replace(remembering, ' ').replace(aRecord, ' ')
   );
 
 // ── “帮我记住这个” ─────────────────────────────────────────────────────────────────────────────────────────────

@@ -200,6 +200,26 @@ test('115.6 · 不是在请它记的话不保存，草稿里的「我记住了�
   assert.deepEqual(await rows(), []);
 });
 
+test('115.6 · 平常说到记得和记录时，回复照发，不加没有记下的说明；像是在要求时仍然加', async t => {
+  const { send, rows, answer, prompts } = await setup(t);
+  for (const [said, draft] of [
+    ['记得吃饭', '好，你也记得按时吃。'],
+    ['我记得小时候常来这里', '小时候的地方最让人记得牢。'],
+    ['我妈总是记得给我留灯', '她一直记得你，真好。'],
+    ['今天开会我负责做记录', '辛苦了，记得歇一会儿。']
+  ] as const) {
+    answer(draft);
+    assert.equal((await send(said)).reply.reply, draft, said);
+    assert.equal(prompts.at(-1).memoryNote, undefined, said);
+  }
+  answer('好的，我记住了。');
+  for (const said of ['记住了吗', '我想记录今天的心情'])
+    assert.match((await send(said)).reply.reply, /刚才没有记下/, said);
+  // That may be meant as a reminder. How to ask for a note is no answer to it, and no promise goes out either.
+  assert.doesNotMatch((await send('记得按时吃药')).reply.reply, /记住了/);
+  assert.deepEqual(await rows(), []);
+});
+
 test('115.7 · 改写后只用新内容，忘记、关闭和删除全部后都不再出现，另一账号不变', async t => {
   const { a, b, send, notes, reword, forget, exported, prompts, clock, answer } = await setup(t, '嗯，挺好的。');
   await send(`记住${run}`);
