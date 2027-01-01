@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   askedPlans,
+  mayAskPlans,
   cleanTitle,
   dayAhead,
   eventProposals,
@@ -413,19 +414,31 @@ export function severalPlans(plans: readonly Dated[], language: 'zh-CN' | 'en', 
   return `用户确认过多件安排：${plans.map(p => `${planLabel(p, today, language)}`).join('；')}。${more ? `另有 ${more} 件离今天更远的没有列出。` : ''}不确定指哪件时先问清楚，不要猜。`;
 }
 // “我明天有什么安排” is answered from what was confirmed for those days. With none, the model is told that there is none.
-function agendaLine(plans: readonly Plan[], { from, to }: Days, language: 'zh-CN' | 'en', today: string, more: number) {
+// `sure`: the whole sentence asks for it. Otherwise it only sounds like it, and the model decides.
+function agendaLine(
+  plans: readonly Plan[],
+  { from, to }: Days,
+  language: 'zh-CN' | 'en',
+  today: string,
+  more: number,
+  sure: boolean
+) {
   const list = plans.map(p => planLabel(p, today, language));
   if (language === 'en') {
     const when =
       from === to ? `${from} (${relativeDay(from, today, language)})` : to ? `${from} to ${to}` : 'today or later';
+    const asks = sure
+      ? 'The user is asking about their own plans.'
+      : 'The user may be asking about their own plans. If they are not, mention none of this.';
     return plans.length
-      ? `The user is asking about their own plans. Confirmed for ${when}: ${list.join('; ')}.${more ? ` ${more} later ones are not listed.` : ''} Answer from these. Only the plan and date are known; do not invent a time, a place or other plans.`
-      : `The user is asking about their own plans. None is confirmed for ${when}. Say plainly that you have none on record and that there may be some they never confirmed; do not invent any.`;
+      ? `${asks} Confirmed for ${when}: ${list.join('; ')}.${more ? ` ${more} later ones are not listed.` : ''} Answer from these. Only the plan and date are known; do not invent a time, a place or other plans.`
+      : `${asks} None is confirmed for ${when}. Say plainly that you have none on record and that there may be some they never confirmed; do not invent any.`;
   }
   const when = from === to ? `${from}（${relativeDay(from, today, language)}）` : to ? `${from} 到 ${to} ` : '今天以后';
+  const asks = sure ? '用户在问自己的安排。' : '用户可能在问自己的安排，不是在问时，下面这些都不要提。';
   return plans.length
-    ? `用户在问自己的安排。${when}确认过的有：${list.join('；')}。${more ? `另有 ${more} 件更晚的没有列出。` : ''}照这些回答，只知道安排和日期，不要编造钟点、地点和别的安排。`
-    : `用户在问自己的安排。${when}没有确认过的安排。照实说没有记到，也说明可能有还没确认的，不要编造。`;
+    ? `${asks}${when}确认过的有：${list.join('；')}。${more ? `另有 ${more} 件更晚的没有列出。` : ''}照这些回答，只知道安排和日期，不要编造钟点、地点和别的安排。`
+    : `${asks}${when}没有确认过的安排。照实说没有记到，也说明可能有还没确认的，不要编造。`;
 }
 // Upcoming confirmed events for a progress update; ended ones only for a question about the past.
 // One relevant event is named. Several are listed, the ones nearest to today, at most as many as one reply may carry.
@@ -446,14 +459,15 @@ export async function eventContext(
       order by m.proposal->>'date',m.created_at`)
   ).rows;
   const coming = rows.filter(r => r.state === 'confirmed' && r.date >= today);
-  const days = a.room ? undefined : askedPlans(input, at, a.timezone);
+  const asked = a.room ? undefined : askedPlans(input, at, a.timezone);
+  const days = a.room ? undefined : (asked ?? mayAskPlans(input, at, a.timezone));
   if (days) {
     const then = coming.filter(r => r.date >= days.from && (!days.to || r.date <= days.to));
     const shown = then.slice(0, recalledPerReply);
     return {
       ...none,
       days: true,
-      lines: [agendaLine(shown, days, language, today, then.length - shown.length)],
+      lines: [agendaLine(shown, days, language, today, then.length - shown.length, !!asked)],
       used: shown.map(r => r.id),
       sources: shown.map(r => r.source_no)
     };

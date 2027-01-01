@@ -26,6 +26,7 @@ import {
   hobbyWithdrawal,
   localReply,
   mayTellDay,
+  mayAskPlans,
   mentionsForgetting,
   mentionsKeeping,
   misstatement,
@@ -136,12 +137,24 @@ test('问安排 · 日期、称呼和问法重复到很长', () => {
     'tomorrow ',
     'i have ',
     'can you ',
-    ','
+    ',',
+    '二十号到',
+    '23到',
+    '周二到',
+    '月底',
+    '我和',
+    '帮我',
+    '“',
+    ' ',
+    'my ',
+    'the 22nd or ',
+    'christmas '
   ];
   for (const part of parts)
     for (const end of ['', '有什么安排', '紧张', 'x'])
       inTime(() => {
         askedPlans(long('我', part, end, 20_000), now, 'Asia/Shanghai');
+        mayAskPlans(long('我', part, end, 20_000), now, 'Asia/Shanghai');
         dayAhead(long('', part, end, 20_000), now, 'Asia/Shanghai');
       });
 });

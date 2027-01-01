@@ -45,7 +45,7 @@ export const cues = {
 // A topic word alone (住 in 住院, 叫 in 猫叫团子) does not ask for the user's records.
 // Questions in chat often omit the question mark. Include indirect requests and short labels.
 export const factRequest =
-  /[?？]|什么|啥|哪|谁|怎么|多少|吗|么|呢|来着|记得|知道|记不记得|告诉我|说说|回忆|重复|列出|按|根据|推荐|建议|安排|帮我|(?:名字|姓名|称呼|昵称|现居地|兴趣|爱好|偏好|颜色)[。！!\s]*$|\b(?:what|which|who|where|how|remember|know|tell|recall|suggest|recommend|based on|suits?|fits?)\b/i;
+  /[?？]|什么|啥|哪|谁|怎么|多少|吗|么|呢|来着|记得|知道|记不记得|告诉我|说说|回忆|重复|列出|按|根据|推荐|建议|安排|帮我|(?:名字|姓名|称呼|昵称|现居地|兴趣|爱好|偏好|颜色)[。！!\s]*$|\b(?:whats?|which|whos?|wheres?|how|remember|know|tell|recall|suggest|recommend|based on|suits?|fits?)\b/i;
 
 // Whose name or home a question is about. “我妈叫什么名字”, “这首歌叫什么” and “我钥匙在哪” have the words of the topics above, and
 // being told that there is no record of the user's name misleads the answer. Between 我 and the word only a time or an adverb

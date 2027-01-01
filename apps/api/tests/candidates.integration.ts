@@ -292,7 +292,21 @@ test('106.7 · 问哪天的安排就带哪天确认过的，没有就写明没�
     (await ask('What do I have tomorrow?')).context[0],
     /Confirmed for 2026-12-18 \(tomorrow\): 面试 on 2026-12-18 \(tomorrow\)\. Answer from these/
   );
-  for (const input of ['明天有什么好看的电影', '你明天有安排吗', '帮我安排一下明天', '他明天有事吗'])
+  // It only sounds like the question, so the model is told that it may be something else.
+  const perhaps = await ask('哎帮我瞅瞅 明天我是不是约好了 有人找我打牌');
+  assert.deepEqual(perhaps, {
+    context: [
+      '用户可能在问自己的安排，不是在问时，下面这些都不要提。2026-12-18（明天）确认过的有：2026-12-18（明天）面试。照这些回答，只知道安排和日期，不要编造钟点、地点和别的安排。'
+    ],
+    used: 1
+  });
+  for (const input of [
+    '明天有什么好看的电影',
+    '你明天有安排吗',
+    '老板问我明天有没有空',
+    '帮我安排一下明天',
+    '他明天有事吗'
+  ])
     assert.deepEqual(await ask(input), { context: [], used: 0 }, input);
   // A small model takes such a question for a task, and a task is given nothing of the user. The rules know better.
   engine.intent = { version: 'scripted', classify: async () => JSON.stringify({ label: 'task', confidence: 0.95 }) };
