@@ -6,7 +6,7 @@ import {
   hobbyWithdrawal,
   preferenceQuestions
 } from './preferences.js';
-import { localDate, valid } from './events.js';
+import { localDate, spokenNumber, valid } from './events.js';
 import { cityAt, cityNamed, englishCityNamed, isAway, namesUnlisted } from './cities.js';
 import { simplified, withoutGaps } from './language.js';
 import { declaredName, forMomo, inPapers, tellers, unwished, wished } from './names.js';
@@ -78,7 +78,7 @@ export function activityQuestion(input: string) {
     .normalize('NFKC')
     .replace(/\s+/g, '')
     .match(
-      /^(?:请问|你还记得)?我?(?:现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})?我?(?:还|正|仍|有)?在(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)(?:吗|么)[?。!]?$/
+      /^(?:请问|你还记得)?我?(?:现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年|[去前今]年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})?我?(?:还|正|仍|有)?在(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)(?:吗|么)[?。!]?$/
     );
   if (match) return match[1]!.includes('房') ? 'housing' : 'job';
 }
@@ -427,7 +427,8 @@ export type Correction =
 const cityName = '([\\p{Script=Han}]{2,7}?)';
 // “我搬到杭州啦” and “我搬到杭州” name the same place.
 const ending = '[了啦呀啊哦噢喔咯]+';
-const pastDate = '(\\d{4}年\\d{1,2}月\\d{1,2}[日号]|\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]|昨天|前天)';
+const pastDate =
+  '(\\d{4}年\\d{1,2}月\\d{1,2}[日号]|\\d{4}-\\d{1,2}-\\d{1,2}|(?:(?:大?前|[去今])年的?)?\\d{1,2}月\\d{1,2}[日号]|昨天|前天)';
 const numberedMove = new RegExp(
   `^我?第([一二三四五六七八九十]|[1-9]\\d?)次搬家(?:其实|实际上)?是(?:在)?${pastDate}(?:的)?[。！!]?$`
 );
@@ -462,22 +463,38 @@ function instead(wrong: string, right: string): Correction[] {
   return value ? [{ kind: 'value', wrong: cityNamed(wrong, true) ?? wrong, value }] : [];
 }
 
-// Partial dates use the year of the original message. A future day never rolls back to the preceding year.
-export function cityDate(input: string, today: string) {
+const yearsAgo = { 大前年: 3, 前年: 2, 去年: 1, 今年: 0, 明年: -1 } as const;
+// A day without a year is one of the year of the original message. `over`: what is said about it has happened, so one that
+// is still to come there is that day of the year before. A plan never rolls back: it would become a move that was made.
+export function cityDate(input: string, today: string, over = false) {
   const full = input
     .normalize('NFKC')
     .replace(/\s+/g, '')
-    .match(/(?:(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})[日号]?|(\d{1,2})月(\d{1,2})[日号])/);
+    .replace(/[一二三四五六七八九十]{1,3}(?=[月日号])/g, number => `${spokenNumber(number) ?? number}`)
+    .match(
+      /(?:(\d{4})(?:年|-)(\d{1,2})(?:月|-)(\d{1,2})[日号]?|(?:(大?前年|[去今明]年)[^,，\d]{0,6})?(\d{1,2})月(\d{1,2})[日号])/
+    );
   if (full) {
-    const year = full[1] ?? today.slice(0, 4);
-    const month = (full[2] ?? full[4])!.padStart(2, '0');
-    const date = (full[3] ?? full[5])!.padStart(2, '0');
-    return `${year}-${month}-${date}`;
+    const named = full[4] as keyof typeof yearsAgo | undefined;
+    const date = `${(full[2] ?? full[5])!.padStart(2, '0')}-${(full[3] ?? full[6])!.padStart(2, '0')}`;
+    const ago = named ? yearsAgo[named] : over && date > today.slice(5) ? 1 : 0;
+    return `${full[1] ?? Number(today.slice(0, 4)) - ago}-${date}`;
   }
   const relative = input.match(/昨天|昨日|前天|明天|后天/)?.[0];
   if (!relative) return;
   const offset = relative === '前天' ? -2 : relative === '明天' ? 1 : relative === '后天' ? 2 : -1;
   return new Date(Date.parse(today) + offset * day).toISOString().slice(0, 10);
+}
+// The day somebody lived somewhere or moved: the last such day, so 12月25日 is a week ago when it is said on 3 January. One
+// that comes up within a month may be meant as well, and then it stays the coming one, as it does in a plan.
+const toCome = /(?<!那)会|要|将|打算|计划|准备/;
+const then = /当时|那[时会天阵]|来着|曾/;
+export function pastDay(input: string, today: string) {
+  const date = cityDate(input, today);
+  if (!date || date <= today || !valid(date) || toCome.test(input)) return date;
+  const ahead = (Date.parse(date) - Date.parse(today)) / day;
+  const unclear = ahead <= 31 || (input.includes('就') && ahead < 183);
+  return unclear && !then.test(input) ? date : cityDate(input, today, true);
 }
 
 export function corrections(input: string, at: Date, timezone?: string | null): Correction[] {
@@ -492,7 +509,7 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
   const numbered = text.match(numberedMove);
   if (numbered) {
     const today = localDate(at, timezone);
-    const date = cityDate(numbered[2]!, today);
+    const date = pastDay(numbered[2]!, today);
     const move = Number(numbered[1]) || '一二三四五六七八九十'.indexOf(numbered[1]!) + 1;
     return date && valid(date) && date <= today ? [{ kind: 'ordinal', move, date }] : [];
   }
@@ -505,9 +522,11 @@ export function corrections(input: string, at: Date, timezone?: string | null): 
     const [expression, place] = i === 0 ? [m[1]!, m[2]!] : [m[2]!, m[1]!];
     const value = cityNamed(place);
     const today = localDate(at, timezone);
-    const date = cityDate(expression, today);
+    // “我5月1日搬到杭州” does not say that it happened, and without a year it can be the next one.
+    if (/^\d{1,2}月/.test(expression) && !/[了啦]|的[。！!]?$|其实|实际|刚|才/.test(moved)) return [];
+    const date = pastDay(moved, today);
     if (!date || !valid(date) || date > today || !value) return [];
-    const declaration = i === 0 && /^我?在?(?:昨天|前天|\d)/.test(text);
+    const declaration = i === 0 && /^我?在?(?:昨天|前天|大?前年|[去今]年|\d)/.test(text);
     return [{ kind: 'dated', value, date, ...(declaration ? { declaration: true } : {}) }];
   }
   return [];

@@ -17,6 +17,7 @@ import {
   denies,
   misstatement,
   multiple,
+  pastDay,
   preferenceQuestions,
   proposals,
   spokeOfColor,
@@ -351,7 +352,7 @@ function datedHistory(
   timezone?: string | null
 ) {
   const today = localDate(at, timezone ?? 'UTC');
-  const target = cityDate(input, today);
+  const target = pastDay(input, today);
   if (target) {
     if (!timezone) return '我还不能确定你指的是哪一天。你发消息时用的是哪个时区？';
     if (!valid(target)) return '这个日期无效，能再确认一下吗？';
@@ -378,12 +379,24 @@ function datedHistory(
   }
 }
 
+// A time gone by that names no day: 去年国庆, 三年前, 去年十月. What a finished move says about its time is not the question:
+// “我去年搬到杭州了，你还记得我住哪吗”.
+const sometime =
+  /前年|去年|舊年|[半一二两三四五六七八九十几多\d](?:个?(?:年|月|周|星期|礼拜)|天)(?:多|半)?前|上个?(?:周|星期|礼拜|月)|[一二三四五六七八九十\d]月|\d{4}年|那[时会天年阵]|当时/;
+const moveMade = (part: string) =>
+  part.includes('搬') && /[了的]/.test(part.slice(part.indexOf('搬'))) && !/哪|什么/.test(part);
+const earlierTime = (input: string) => input.split(/[，,]/).some(part => sometime.test(part) && !moveMade(part));
+
 function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: string | null) {
   const dated = datedHistory(input, 'city', cities, at, timezone);
   if (dated) return dated;
   const first = /最早|最初|一开始/.test(input);
   const previous = /以前|之前|原来|过去|曾经|上一次|上次|搬家前/.test(input);
-  if (!first && !previous) return;
+  // Where they live now is no answer to where they lived last year.
+  if (!first && !previous) {
+    if (/小时候|童年/.test(input)) return '我没有可以确认的你小时候的居住地记录。';
+    return earlierTime(input) ? '我还不能确定你指的是哪一天。告诉我几月几号，我再查那天的记录。' : undefined;
+  }
   const current = cities.find(f => f.active)?.value;
   const past = first ? cities.at(-1) : cities.find(f => !f.latest && f.value !== current);
   const label = first ? '最早有记录的居住地' : '上一次居住地';
@@ -672,7 +685,10 @@ export async function buildContext(
       continue;
     }
     if (enabled && key === 'city' && !current) {
-      const answer = cityHistory(question, candidates, received, timezone);
+      // “5月20号那天我家还在老房子吧？我那会儿住哪” gives the day in the sentence before.
+      const day =
+        /那[时会天阵]|当时/.test(question) && !cityDate(question, localDate(received, 'UTC')) ? subject : question;
+      const answer = cityHistory(day, candidates, received, timezone);
       if (answer || candidates.length > 1) excludeFromHistory.add(key);
       if (answer) {
         inQuestion.add(key);

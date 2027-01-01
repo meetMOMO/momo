@@ -11,6 +11,7 @@ import {
   classify,
   cleanTitle,
   companionFavoriteColorQuestion,
+  corrections,
   dayAhead,
   directExtraction,
   directParentColor,
@@ -27,6 +28,7 @@ import {
   namesAnEntry,
   noteProblem,
   noteRequest,
+  pastDay,
   preferenceQuestions,
   proposals,
   questionText,
@@ -120,6 +122,14 @@ test('问安排 · 日期、称呼和问法重复到很长', () => {
       inTime(() => {
         askedPlans(long('我', part, end, 20_000), now, 'Asia/Shanghai');
         dayAhead(long('', part, end, 20_000), now, 'Asia/Shanghai');
+      });
+});
+test('问去年住在哪 · 年份、月份和搬家重复到很长', () => {
+  for (const part of ['去年', '大前年', '去年的我', '十', '十二月', '12月', '5月1', '搬到', '去年5月1日搬到'])
+    for (const end of ['', '5月1日', '我住在哪', '搬到杭州了', 'x'])
+      inTime(() => {
+        pastDay(long('我', part, end, 20_000), '2028-06-10');
+        corrections(long('我', part, end, 20_000), now, 'Asia/Shanghai');
       });
 });
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {

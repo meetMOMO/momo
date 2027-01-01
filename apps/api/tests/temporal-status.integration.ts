@@ -109,3 +109,38 @@ for (const scope of ['conversation', 'extra'])
     assert.doesNotMatch(prompt(), /三亚|海口|琼海/);
     assert.match(await send('我喜欢什么？', await a.create()), /摄影/);
   });
+
+test('105.9 · 说去年就查去年，一月里说的十二月是上个月，没说哪一天时不拿现在的住址回答', async t => {
+  const { a, clock, send, prompt } = await setup(t);
+  await send('我住在北京');
+  clock.setTime(Date.parse('2027-02-10T12:00:00+08:00'));
+  await send('我搬到杭州了');
+  clock.setTime(Date.parse('2027-06-10T12:00:00+08:00'));
+  const id = await a.create();
+  const ask = (text: string) => send(text, id);
+  assert.match(await ask('去年5月1日我住在哪？'), /2026-05-01.*北京/);
+  assert.match(await ask('前年5月1日我住在哪？'), /2025-05-01 没有可以确认/);
+  assert.match(await ask('5月1日我住在哪？'), /2027-05-01.*杭州/);
+  assert.match(await ask('12月25日我住在哪？'), /2026-12-25.*北京/);
+  for (const text of ['去年国庆我住在哪？', '我去年这时候住在哪？', '去年这时候，我住哪儿来着', '半年前我住在哪？']) {
+    await ask(text);
+    assert.match(prompt(), /不能确定你指的是哪一天/, text);
+    assert.doesNotMatch(prompt(), /现居地是/, text);
+  }
+  for (const [text, line] of [
+    ['去年5月1日那天我还没搬家吧？我那会儿住哪？', /2026-05-01 你住在北京/],
+    ['小时候我住在哪？', /没有可以确认的你小时候的居住地记录/],
+    ['我去年搬的家，你还记得我住哪吗？', /现居地是杭州/]
+  ] as const) {
+    await ask(text);
+    assert.match(prompt(), line, text);
+  }
+
+  clock.setTime(Date.parse('2028-01-03T12:00:00+08:00'));
+  await send('我5月1日搬到苏州');
+  assert.match(await ask('我现在住在哪？'), /现居地是杭州/);
+  await send('我12月28日搬到南京了');
+  assert.match(await ask('12月27日我住在哪？'), /2027-12-27.*杭州/);
+  assert.match(await ask('12月28日我住在哪？'), /2027-12-28.*南京/);
+  assert.match(await ask('我现在住在哪？'), /现居地是南京/);
+});
