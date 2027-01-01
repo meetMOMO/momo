@@ -77,6 +77,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table accounts disable trigger record_minor`);
     await tx.execute(sql`alter table accounts disable trigger record_suspended`);
     await tx.execute(sql`alter table local_credentials disable trigger record_credential`);
+    await tx.execute(sql`alter table registrations disable trigger record_contact`);
     await tx.execute(sql`alter table memory_items disable trigger record_corrected`);
     await tx.execute(sql`alter table memory_items disable trigger record_dropped`);
     for (const entry of changes) {
@@ -90,6 +91,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           'access',
           'agent-color',
           'credential',
+          'contact',
           'disabled',
           'suspended',
           'minor',
@@ -135,6 +137,12 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           verifier=repeat(md5(gen_random_uuid()::text||gen_random_uuid()::text),4) where user_id=${user} and version<${d.version}`);
         await tx.execute(sql`update local_credentials set recovery_version=${d.recovery_version},recovery_salt=null,recovery_verifier=null
           where user_id=${user} and recovery_version<${d.recovery_version}`);
+      } else if (op === 'contact') {
+        // The one in the backup was replaced later, and by whom is not in the register, so the person is asked to look
+        // at it (MOMO-US-404).
+        await tx.execute(
+          sql`update registrations set contact_check=true where user_id=${user} and contact_name is not null`
+        );
       } else if (op === 'revoke') {
         await tx.execute(
           sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user} and id=${d.id}`
@@ -255,6 +263,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table accounts enable trigger record_minor`);
     await tx.execute(sql`alter table accounts enable trigger record_suspended`);
     await tx.execute(sql`alter table local_credentials enable trigger record_credential`);
+    await tx.execute(sql`alter table registrations enable trigger record_contact`);
     // What this finds left over belongs to the changes above, so the register ends where they do.
     await tx.execute(sql`select maintain_retention()`);
     await tx.execute(sql`alter table memory_items enable trigger record_corrected`);

@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm';
+import type { EmergencyContact } from '@meetmomo/momo-contract/api';
 import type { Database, Transaction } from './index.js';
+import { iso } from './time.js';
 
 // What an account was opened with on a server (MOMO-US-404).
 export type Registration = {
@@ -41,6 +43,25 @@ export async function agreeToNotice(tx: Transaction, user: string, notice: strin
     on conflict (user_id) do update set notice_version=excluded.notice_version,agreed_at=clock_timestamp()`);
 }
 
+// Whom staff may call in a crisis, as the person gave it. An account without one was never asked for it.
+export async function emergencyContact(tx: Transaction, user: string): Promise<EmergencyContact | undefined> {
+  const [row] = (
+    await tx.execute<{ name: string; phone: string; changed_at: string | null; check: boolean }>(
+      sql`select contact_name as name,contact_phone as phone,contact_changed_at as changed_at,contact_check as check
+        from registrations where user_id=${user} and contact_name is not null`
+    )
+  ).rows;
+  return row && { ...row, changed_at: iso(row.changed_at) };
+}
+// The same words again say that they still hold. The one before is not kept anywhere.
+export async function replaceContact(tx: Transaction, user: string, { name, phone }: Registration['contact']) {
+  const { rowCount } =
+    await tx.execute(sql`update registrations set contact_name=${name},contact_phone=${phone},contact_check=false,
+    contact_changed_at=case when (contact_name,contact_phone) is distinct from (${name}::text,${phone}::text) then clock_timestamp() else contact_changed_at end
+    where user_id=${user} and contact_name is not null`);
+  return !!rowCount;
+}
+
 export async function exportRegistration(tx: Transaction) {
   const [row] = (
     await tx.execute<{
@@ -49,10 +70,11 @@ export async function exportRegistration(tx: Transaction) {
       birth_year: number | null;
       contact_name: string | null;
       contact_phone: string | null;
+      contact_changed_at: string | null;
       notice_version: string;
       agreed_at: string;
     }>(
-      sql`select origin,invitation_id,birth_year,contact_name,contact_phone,notice_version,agreed_at from registrations limit 1`
+      sql`select origin,invitation_id,birth_year,contact_name,contact_phone,contact_changed_at,notice_version,agreed_at from registrations limit 1`
     )
   ).rows;
   if (!row) return null;
@@ -60,7 +82,10 @@ export async function exportRegistration(tx: Transaction) {
     origin: row.origin,
     invitation: row.invitation_id,
     birth_year: row.birth_year,
-    emergency_contact: row.contact_name === null ? null : { name: row.contact_name, phone: row.contact_phone },
+    emergency_contact:
+      row.contact_name === null
+        ? null
+        : { name: row.contact_name, phone: row.contact_phone, changed_at: iso(row.contact_changed_at) },
     notice_version: row.notice_version,
     agreed_at: new Date(row.agreed_at).toISOString()
   };

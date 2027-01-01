@@ -315,9 +315,17 @@ test('504 · 危机时用户照常拿到求助信息，值班群收到不含内�
   assert.equal((await other(`/cases/${item.id}/contact`, { method: 'POST' })).status, 403);
   const contact = (await holder(`/cases/${item.id}/contact`, { method: 'POST' })).body;
   assert.equal(contact.account, someone.name);
-  assert.deepEqual(contact.contact, { name: '小林', phone: '13800000000' });
+  assert.deepEqual(contact.contact, { name: '小林', phone: '13800000000', changed_at: null, check: false });
   assert.ok(!JSON.stringify(contact).includes(crisis));
   assert.ok((await audit('contact_view')).some(row => row.target === item.id && row.operator_name === holder.who.name));
+  // The person names somebody else, and whoever looks again sees that one and when it was. Each look is a record (404.7).
+  const looks = (await audit('contact_view')).filter(row => row.target === item.id).length;
+  const named = { contact: { name: '小周', phone: '13900000000' }, agreed: true };
+  assert.equal((await someone.page('/contact', { method: 'PUT', body: named })).status, 204);
+  const replaced = (await holder(`/cases/${item.id}/contact`, { method: 'POST' })).body.contact;
+  assert.deepEqual([replaced.name, replaced.phone, replaced.check], ['小周', '13900000000', false]);
+  assert.ok(Date.now() - Date.parse(replaced.changed_at) < 60_000);
+  assert.equal((await audit('contact_view')).filter(row => row.target === item.id).length, looks + 1);
   // Nobody is asked again once somebody has it.
   await rows(sql`update safety_cases set created_at=created_at-interval '1 hour' where turn_id=${item.id}`);
   await rows(sql`update escalation_attempts set started_at=started_at-interval '1 hour' where turn_id=${item.id}`);

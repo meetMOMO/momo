@@ -11,7 +11,7 @@ import {
   type ComplaintRecord,
   type StopReason
 } from '@meetmomo/momo-contract';
-import { day } from '@meetmomo/momo-wording';
+import { contactCopy, day } from '@meetmomo/momo-wording';
 import { api, limit, localChat, post, RequestError, unanswered } from './chat-api';
 import { Modal } from './overlays';
 import { fill } from './protection-notice';
@@ -37,6 +37,7 @@ export function ProtectionPanel({
   keep,
   expire,
   close,
+  contact,
   logout,
   deleteData
 }: {
@@ -48,6 +49,8 @@ export function ProtectionPanel({
   keep: (draft?: ComplaintDraft) => void;
   expire: () => void;
   close: () => void;
+  // Opens the emergency contact, for whoever gave one at signup (MOMO-US-404).
+  contact?: () => void;
   logout: () => void;
   deleteData: () => void;
 }) {
@@ -215,6 +218,16 @@ export function ProtectionPanel({
               filed && <p>{text.historyEmpty}</p>
             )}
           </section>
+          {contact && (
+            <section aria-label={contactCopy[language].title} className="protection-exit">
+              <h3>{contactCopy[language].title}</h3>
+              <div>
+                <button type="button" className="btn secondary" onClick={contact}>
+                  {contactCopy[language].open}
+                </button>
+              </div>
+            </section>
+          )}
           <section aria-label={text.exit} className="protection-exit">
             <h3>{text.exit}</h3>
             <div>

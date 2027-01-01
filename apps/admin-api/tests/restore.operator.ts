@@ -34,6 +34,8 @@ test('404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧备份�
   // The same for an operator's stop (MOMO-US-510).
   const [freed, halted] = [await before.user(), await before.user()];
   await rows(sql`update accounts set suspended_at=now() where user_id=${freed.id}`);
+  // One of them names somebody else after the backup.
+  const [moved, same] = [await before.user({ contact: true }), await before.user({ contact: true })];
   await before.close();
 
   const copy = `momo_restore_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
@@ -74,10 +76,15 @@ test('404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧备份�
     const plan = await preview(tx, account, 'all');
     assert.ok(plan && (await erase(tx, account, 'all', plan.revision)));
   });
+  const moving = after.page();
+  await moving('/login', { body: { user: moved.name, password: moved.password } });
+  const named = { contact: { name: '小周', phone: '13900000000' }, agreed: true };
+  assert.equal((await moving('/contact', { method: 'PUT', body: named })).status, 204);
   await live.execute(sql`select admin.set_switch('debug',false)`);
   const head = (await live.execute<any>(sql`select seq::int,digest from recovery.head`)).rows[0];
   const journal = (await live.execute<Entry>(sql`select seq::int,digest,record from recovery.journal order by seq`))
     .rows;
+  assert.doesNotMatch(journal.map(({ record }) => record).join(), /小周|13900000000|小林|13800000000/);
   await after.close();
 
   const restored = connect(on(process.env.TEST_OPERATOR_URL, copy), 1);
@@ -131,6 +138,19 @@ test('404.7、501.8、502.7、505.4、508.4、509.4、510.4 · 恢复旧备份�
   );
   assert.equal((await login(other.name, temporary)).status, 401);
   assert.equal((await login(shut.name, shut.password)).status, 401);
+  // The backup knows only the contact from before, so its owner is asked to look at it, until they say which one holds.
+  const returning = now.page();
+  const unmoved = now.page();
+  await returning('/login', { body: { user: moved.name, password: moved.password } });
+  await unmoved('/login', { body: { user: same.name, password: same.password } });
+  const asked = async (page: typeof returning) => (await page('/conversations')).body.contact;
+  assert.deepEqual([await asked(returning), await asked(unmoved)], ['check', 'given']);
+  const earlier = (await returning('/contact')).body;
+  assert.deepEqual([earlier.name, earlier.check], ['小林', true]);
+  assert.equal((await returning('/contact', { method: 'PUT', body: named })).status, 204);
+  assert.equal(await asked(returning), 'given');
+  const latest = (await returning('/contact')).body;
+  assert.deepEqual([latest.name, latest.check], ['小周', false]);
   assert.equal((await login(gone.name, gone.password)).status, 401);
   // A code nobody has used is still good, and the way back in for somebody whose temporary password is gone.
   const back = await now.page()('/recover', { body: { user: other.name, code: kept, next: 'one-more-password' } });

@@ -39,6 +39,8 @@ import {
   signupOpen,
   agreedNotice,
   agreeToNotice,
+  emergencyContact,
+  replaceContact,
   appleAccount,
   appleSubject,
   signInWays,
@@ -107,7 +109,7 @@ import {
   type TurnAccepted,
   type Voices
 } from '@meetmomo/momo-contract';
-import { historyQuery } from '@meetmomo/momo-contract/api';
+import { contactRequest, historyQuery, type EmergencyContact } from '@meetmomo/momo-contract/api';
 import { engineOf } from './places.js';
 import { chosenReader, followVoice, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
 import { voiceRoom } from './voices.js';
@@ -876,6 +878,19 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     await authorized(db, c.get('session'), (tx, a) => agreeToNotice(tx, a.user_id, version));
     return c.body(null, 204);
   });
+  // Whom staff may call in a crisis (MOMO-US-404). It can be replaced and not taken away, as it was needed to sign up.
+  app.get('/contact', async c => {
+    const s = c.get('session');
+    const contact = await authorized(db, s, tx => emergencyContact(tx, s.user), 'share');
+    if (!contact) throw new Denied(404);
+    return c.json(contact satisfies EmergencyContact);
+  });
+  app.put('/contact', async c => {
+    const s = c.get('session');
+    const { contact } = contactRequest.parse(await c.req.json());
+    if (!(await authorized(db, s, tx => replaceContact(tx, s.user, contact)))) throw new Denied(404);
+    return c.body(null, 204);
+  });
   app.get('/exports/:id', async c => {
     const id = uuid.parse(c.req.param('id'));
     const file = await authorized(
@@ -986,6 +1001,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
         stopped: a.minor_at ? ('minor' as const) : await haltedBy(tx, a),
         ...(server ? { agreed: (await agreedNotice(tx, s.user)) === signupNoticeVersion } : {}),
         ...(config.local ? { signIn: await signInWays(tx, s.user) } : {}),
+        contact: await emergencyContact(tx, s.user).then(found => found && (found.check ? 'check' : 'given')),
         ...(editableAgent ? { agent: await readAgent(tx, s.user) } : {}),
         onboarding: onboardingState(a),
         ...(engine.music ? { music: true as const } : {}),

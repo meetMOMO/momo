@@ -47,8 +47,9 @@ import {
   type LoggedIn
 } from './access';
 import { accountCopy } from './account-copy';
-import { accessCopy, openingCopy, signupCopy, type CodeMissed } from '@meetmomo/momo-wording';
+import { accessCopy, contactCopy, openingCopy, signupCopy, type CodeMissed } from '@meetmomo/momo-wording';
 import { Modal, notify, Overlays, StandingNotice, useAsk } from './overlays';
+import { ContactPanel } from './contact-panel';
 import { PasswordPanel } from './password-panel';
 import { DevicesPanel } from './devices-panel';
 import { devicesCopy } from './devices-copy';
@@ -1275,6 +1276,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [renewingCode, setRenewingCode] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
+  const [contactLater, setContactLater] = useState(false);
   const [codeMissed, setCodeMissed] = useState<CodeMissed>();
   const [restricted, setRestricted] = useState(false);
   const { notice, filing } = useNotice(language);
@@ -1369,6 +1372,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     setEditing(false);
     setChangingPassword(false);
     setRenewingCode(false);
+    setContactOpen(false);
+    setContactLater(false);
     setCodeMissed(undefined);
     setRestricted(false);
     setProtectionOpen(false);
@@ -1953,6 +1958,13 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 }}
                 expire={() => refresh(401)}
                 close={() => setProtectionOpen(false)}
+                contact={
+                  account.contact &&
+                  (() => {
+                    setProtectionOpen(false);
+                    setContactOpen(true);
+                  })
+                }
                 logout={() => {
                   setProtectionOpen(false);
                   void logout();
@@ -1979,6 +1991,18 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                 language={language}
                 expire={() => refresh(401)}
                 close={() => setChangingPassword(false)}
+              />
+            )}
+            {contactOpen && (
+              <ContactPanel
+                key={account.user}
+                language={language}
+                expire={() => refresh(401)}
+                saved={() => {
+                  setAccount(previous => previous && { ...previous, contact: 'given' });
+                  announceChange('agent');
+                }}
+                close={() => setContactOpen(false)}
               />
             )}
             {renewingCode && (
@@ -2099,6 +2123,14 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                   id="rest"
                   text={fill(protectionCopy[language].rest.text, { hours: rest.hours })}
                   close={{ label: protectionCopy[language].rest.dismiss, run: rest.dismiss }}
+                />
+              )}
+              {account.contact === 'check' && !contactOpen && !contactLater && (
+                <StandingNotice
+                  id="contact-check"
+                  text={contactCopy[language].reminder.text}
+                  action={{ label: contactCopy[language].reminder.open, run: () => setContactOpen(true) }}
+                  close={{ label: contactCopy[language].reminder.later, run: () => setContactLater(true) }}
                 />
               )}
               {codeMissed && (

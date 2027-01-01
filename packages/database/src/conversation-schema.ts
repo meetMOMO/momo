@@ -129,6 +129,10 @@ export const registrations = pgTable(
     birthYear: integer('birth_year'),
     contactName: text('contact_name'),
     contactPhone: text('contact_phone'),
+    // When the person last named somebody else or another number. Who it was before is not kept.
+    contactChangedAt: instant('contact_changed_at'),
+    // A backup came back and the contact had been changed since, so the one in it may be out of date.
+    contactCheck: boolean('contact_check').notNull().default(false),
     // One of the people who tried it out up to 2026-12-27 (D-41). The migration set it, nothing sets it since.
     tester: boolean().notNull().default(false),
     notice: text('notice_version').notNull(),

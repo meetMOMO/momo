@@ -28,7 +28,9 @@ export type Contact = {
   account: string;
   // The person has deleted everything, and the contact went with it.
   deleted: boolean;
-  contact: { name: string; phone: string } | null;
+  // `changed_at`: when the person last replaced it. `check`: an older backup came back since, and nobody has said whether
+  // this is still the one. An older server says neither.
+  contact: { name: string; phone: string; changed_at?: string | null; check?: boolean } | null;
   notices: { receiver: string; plan: string; shift: string; outcome: string; at: string }[];
 };
 export type Complaint = {
