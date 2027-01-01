@@ -768,3 +768,52 @@ test('103.1 · 关着长期记忆导出，存着的和开着时一样多，写�
   await s.send('我住在哪里？', await a.create());
   assert.doesNotMatch(JSON.stringify(s.prompts.at(-1)), /苏州|海棠面试|林悦|茉莉/);
 });
+
+test('103.1 · 停下的和还没回的消息、还没决定的更正都在导出里；忘了别的以后，撤回和停用的安排也还在', async t => {
+  const s = await setup(t);
+  const { a, plan, send, act, candidates, forget, work } = s;
+  const made = async () => {
+    const { id } = await (await a.request('/exports', 'POST')).json();
+    const [job] = await a.query(sql`select id from outbox where operation='export' and reference=${id}`);
+    assert.equal(await work(job.id), true);
+    return await (await a.request(`/exports/${id}`)).json();
+  };
+  for (const text of ['下周六要参加面试', '下周日要去看牙', '下周六要看演唱会']) await plan(text);
+  const about = async (word: string) => (await candidates()).find(c => c.proposal?.title?.includes(word));
+  assert.equal((await act(await about('面试'), 'withdraw')).status, 200);
+  assert.equal((await act(await about('看牙'), 'end')).status, 200);
+  const decided = async () =>
+    (await made()).candidates
+      .filter(c => c.kind === 'event')
+      .map(c => [c.proposal.title, c.state])
+      .sort();
+  const before = await decided();
+  assert.deepEqual(before.map(([, state]) => state).sort(), ['confirmed', 'ended', 'withdrawn']);
+
+  // Something else is forgotten, and none of these rest on it.
+  const other = await a.create();
+  await send('帮我记住我养了两盆茉莉', other);
+  const [note] = await s.notes();
+  await forget({ key: 'notes', item: note.id });
+  assert.deepEqual(await decided(), before);
+
+  // A correction that waits for an answer has the old words and the new ones.
+  await send('说错了，是下周四', a.id);
+  const [correction] = await s.asked();
+  // One message is stopped before its answer, and one still waits.
+  const [stopped, waits] = [randomUUID(), randomUUID()];
+  assert.equal((await a.send('我昨天梦见了外婆', stopped, a.id)).status, 202);
+  assert.ok((await a.request(`/conversations/${a.id}/turns/${stopped}`, 'DELETE')).ok);
+  assert.equal((await a.send('她在院子里晒被子', waits, a.id)).status, 202);
+  const file = await made();
+  const [asked] = file.candidates.filter(c => c.kind === 'correction');
+  assert.deepEqual([asked.state, asked.proposal], ['proposed', correction.proposal]);
+  assert.deepEqual(
+    file.turns.slice(-2).map(({ received_at, ...turn }) => [Date.parse(received_at) > 0, turn]),
+    [
+      [true, { input: '我昨天梦见了外婆', state: 'cancelled' }],
+      [true, { input: '她在院子里晒被子', state: 'waiting' }]
+    ]
+  );
+  assert.ok(file.turns.slice(0, -2).every(turn => turn.reply_ai_generated && !('state' in turn)));
+});

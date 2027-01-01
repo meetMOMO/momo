@@ -437,18 +437,24 @@ export async function exportFile(tx: Transaction, a: Account, now: Date) {
   return { id, expires };
 }
 export async function buildExport(tx: Transaction, id: string, at: Date) {
-  const turns =
-    await tx.execute(sql`select t.input,t.reply,t.reply_id,t.committed_at,t.context_sources,t.intent from turns t join conversations c on t.conversation_id=c.id
-    where t.state='committed' and t.removed_at is null and c.revoked_at is null
-    and not ('companion-color:retired'=any(t.used_keys)) order by t.source_no`);
+  // Also what got no reply, because it was stopped or still waits for one: that is stored as well. Only what was said about
+  // Momo's own colour before it changed is left out (MOMO-US-010).
+  const turns = await tx.execute<{ state: string; received_at: string; input: string } & Record<string, unknown>>(
+    sql`select t.state,t.received_at,t.input,t.reply,t.reply_id,t.committed_at,t.context_sources,t.intent from turns t join conversations c on t.conversation_id=c.id
+    where t.state<>'removed' and t.removed_at is null and c.revoked_at is null
+    and not ('companion-color:retired'=any(t.used_keys)) order by t.source_no`
+  );
   // Whatever is stored is theirs, also while long-term memory is off and nothing uses it (MOMO-US-103). `switches` says so.
   const facts = await memoryList(tx, at, true);
-  // The user's own decisions and pending event and habit proposals. A rejected or revoked proposal keeps no
-  // content. People and traits are exported as the user sees them in “About me”: confirmed items only, never a
-  // pending proposal or evidence still being collected (MOMO-US-111 AC5).
+  // The user's own decisions, and what waits for one: plans, habits, what a device heard and corrections. A rejected
+  // proposal keeps no content, and a deletion drops what waits. What was decided stays until its own deletion, also when it
+  // was withdrawn or ended, as on the memory page. People and traits are exported as the user sees them in “About me”:
+  // confirmed items only, never a pending proposal or evidence still being collected (MOMO-US-111 AC5).
   const candidates = (
-    await tx.execute(sql`select m.kind,case when m.kind='told' then 'proposed' else m.state end as state,m.proposal,m.source_no,m.created_at,m.decided_at from memory_items m
-      join accounts a on a.user_id=m.user_id where m.kind in ('event','habit','told') and m.state not in ('rejected','blocked') and m.data_version=a.data_version
+    await tx.execute(sql`select m.kind,case when m.state='collecting' then 'proposed' else m.state end as state,m.proposal-'revision' as proposal,
+      m.source_no,m.created_at,m.decided_at from memory_items m join accounts a on a.user_id=m.user_id
+      where (m.kind in ('event','habit','told') and m.state not in ('rejected','blocked') or m.kind='correction' and m.state='collecting')
+        and (m.state not in ('proposed','collecting') or m.data_version=a.data_version)
       order by m.source_no`)
   ).rows;
   const about = await aboutMe(tx, at, true);
@@ -473,13 +479,14 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
       minor_at: string | null;
       suspended_at: string | null;
       memory: boolean;
-      switches: Record<string, boolean>;
+      switches: Parameters<typeof exportUnused>[0];
     }>(
       sql`select minor_at,suspended_at,memory,jsonb_build_object('memory',memory,'reflection',reflection,'events',events,'people',people,'traits',traits) as switches
         from accounts limit 1`
     )
   ).rows;
-  const switches = { ...account?.switches, ...(account?.memory ? {} : { notice: exportUnused }) };
+  const notice = account && exportUnused(account.switches);
+  const switches = { ...account?.switches, ...(notice ? { notice } : {}) };
   // What Momo asked first (MOMO-US-308), as long as the plan is still there.
   const openings = await exportOpenings(tx, !!account?.memory);
   const since = (reason: string, at: string) => ({ reason, since: new Date(at).toISOString() });
@@ -491,7 +498,11 @@ export async function buildExport(tx: Transaction, id: string, at: Date) {
   const agent = await exportAgent(tx);
   const logins = await exportLogins(tx, at);
   // Every reply says on its own that an AI wrote it, so a reply copied out of the file keeps the mark (013 AC2).
-  const marked = turns.rows.map(turn => ({ ...turn, reply_ai_generated: true }));
+  const marked = turns.rows.map(({ state, received_at, ...turn }) =>
+    state === 'committed'
+      ? { ...turn, reply_ai_generated: true }
+      : { input: turn.input, received_at, state: state === 'cancelled' ? 'cancelled' : 'waiting' }
+  );
   await tx.execute(
     sql`update exports set body=${JSON.stringify({ ai_generated: exportNotice, switches, turns: marked, openings, facts, notes, candidates, about, agent, logins, complaints, feedback, registration, apple, stopped })}::jsonb where id=${id} and revoked_at is null and expires_at>${at}`
   );
