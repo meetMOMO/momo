@@ -77,7 +77,10 @@ export function openLine(
   // The latest one, also when it is done, and all that was told about it. The server repeats that after a lost connection.
   let latest: string | undefined;
   const told = new Set<string>();
-  let answered = false;
+  // The sentences of which the app was told what came of them.
+  const settled = new Set<string>();
+  // Which sentence the last text that was read out belongs to. A song has a number of its own.
+  let read: string | undefined;
   // Back again, and nothing has come yet that explains what became of the last words.
   let unexplained = false;
   // The problem on the screen does not tell which sentence it was about. Kept over another loss, it would hide that the
@@ -144,7 +147,7 @@ export function openLine(
   }
   // Its answer went to a connection that was already dead. The conversation has it, and tells the oldest first.
   async function look(asked: string, conversation: string) {
-    const wanted = () => latest === asked && !answered && view.phase !== 'ended';
+    const wanted = () => latest === asked && !settled.has(asked) && view.phase !== 'ended';
     for (let after = 0, more = true; more && wanted();) {
       const page = await client.call<History>('GET', `/conversations/${conversation}/turns?after=${after}`);
       const turn = page.replies.find(({ client_message_id }) => client_message_id === asked);
@@ -177,7 +180,7 @@ export function openLine(
     show({ ...change, sayAgain: undefined });
   }
   function answer(message: string) {
-    if (message === latest) answered = true;
+    settled.add(message);
     if (message === current) current = undefined;
   }
   // What came before the connection was lost is on the screen already. How things stand comes after the repetition.
@@ -185,7 +188,11 @@ export function openLine(
     if (!('message' in message) || !message.message) return false;
     if (message.type === 'state') return message.state === 'thinking' && message.message === latest;
     if (message.type !== 'heard' && message.type !== 'reply' && message.type !== 'problem') return false;
-    return told.size === told.add(data).size;
+    const known = told.size === told.add(data).size;
+    // A notice that was read before the answer took its place on the screen.
+    if (known && message.type === 'reply' && read === message.message && view.said !== message.text)
+      show({ said: message.text });
+    return known;
   }
   function receive(message: VoiceReceive) {
     switch (message.type) {
@@ -208,7 +215,6 @@ export function openLine(
         if (state === 'thinking' && number) {
           current = latest = number;
           told.clear();
-          answered = false;
           return explain({ phase, heard: undefined, said: undefined, problem: undefined });
         }
         if (state !== 'listening') return show({ phase });
@@ -223,13 +229,14 @@ export function openLine(
         answer(message.message);
         return explain({ said: message.text });
       case 'speaking':
+        read = message.message;
         return show({ said: message.text });
       case 'quiet':
         if (message.why !== 'done') sound.flush();
         return;
       case 'checked':
-        // It was told meanwhile what came of it.
-        if (message.message === latest && answered) return;
+        // It was told meanwhile what came of it. The screen may show a later sentence by now.
+        if (settled.has(message.message)) return;
         if (message.state === 'missing') {
           passing = true;
           explain({ problem: 'lost' });

@@ -131,6 +131,41 @@ test('612.8 · 求助提示接回后一直看得到，重新念的时候也在',
   expect(line.get()).toMatchObject({ phase: 'listening', said: '请打电话', sayAgain: true });
 });
 
+test('612.8 · 念提醒时断线：接回后看得到被提醒盖住的回答；放歌时断线，歌名不闪', async () => {
+  const { seen, line, tell, back } = await connected();
+  const speaking = (message: string, text: string) => [
+    { type: 'speaking', message, text },
+    { type: 'state', state: 'speaking', message }
+  ];
+  tell(...sentence('one'), ...speaking('one', '休息一下吧。'));
+  expect(line.get().said).toBe('休息一下吧。');
+  await back(...sentence('one'), listening);
+  // 回答是断线以前收到的，说明不了断开时有没有漏掉什么。
+  expect(line.get()).toMatchObject({ phase: 'listening', heard: '说 one', said: '答 one', sayAgain: true });
+  tell(...sentence('two'), ...speaking('two', '答 two'), listening, ...speaking('song', '《小星星》'));
+  const from = await back(...sentence('two'), listening, ...speaking('song', '《小星星》'));
+  expect(new Set(seen.slice(from).map(({ said }) => said))).toEqual(new Set(['《小星星》']));
+});
+
+test('612.8 · 问过的一句没成，后来的一句已经答了：不在它下面说没发出去', async () => {
+  const { line, sent, tell, back } = await connected();
+  const checks = () => sent.filter(message => (message as { type?: string }).type === 'check').length;
+  tell(thinking('one'));
+  await back(thinking('one'), working, { type: 'checked', message: 'one', state: 'working' });
+  await vi.waitFor(() => expect(checks()).toBe(2));
+  tell(problem('no_speech', 'one'), ...sentence('two'), listening);
+  tell({ type: 'checked', message: 'one', state: 'missing' });
+  expect(line.get()).toMatchObject({ phase: 'listening', said: '答 two', problem: undefined });
+  // 也不再接着问。
+  tell({ type: 'checked', message: 'one', state: 'working' });
+  await new Promise(resolve => setTimeout(resolve));
+  expect(checks()).toBe(2);
+  // 没人说过结果的，后来又说了一句也要告诉用户。
+  tell(thinking('three'));
+  await back(...sentence('four'), listening, { type: 'checked', message: 'three', state: 'missing' });
+  expect(line.get()).toMatchObject({ said: '答 four', problem: 'lost' });
+});
+
 test('612.8, 605.5 · 还在处理的一句，接回后知道编号，再断一次也问得到；已经知道结果的不用问', async () => {
   const { line, sent, tell, back } = await connected();
   const checks = () => sent.filter(message => (message as { type?: string }).type === 'check');
