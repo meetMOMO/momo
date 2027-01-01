@@ -44,7 +44,7 @@ const item = {
 const status = {
   at: '2026-12-24T10:00:00Z',
   alerts: ['screen_errors'],
-  unanswered: { waiting: 0, oldest: 0 },
+  unanswered: { waiting: 0, oldest: 0, lost: 0 },
   queue: { waiting: 0, oldest: 0, failed: 0, unknown: 0, escalations: 0 },
   screening: { total: 3, timeout: 0, error: 3, blocked: 0, indeterminate: 0, budget: 0, keywordOnly: 0 },
   intent: { total: 0, rule: 0, model: 0, fallback: 0, timeout: 0, error: 0, invalid: 0, p95Ms: 0 },
@@ -363,13 +363,18 @@ test('412.9、506.1 · 状态页写明有几条消息在等回复、最久等了
     '/status',
     { role: 'duty' },
     {
-      'GET /status': { body: { ...status, alerts: ['unanswered'], unanswered: { waiting: 3, oldest: 250 } } }
+      'GET /status': {
+        body: { ...status, alerts: ['unanswered', 'lost'], unanswered: { waiting: 3, oldest: 250, lost: 2 } }
+      }
     }
   );
   const waiting = page.getByRole('definition').first();
   await expect(page.getByRole('term').first()).toHaveText('等回复的消息');
   await expect(waiting).toHaveText('3，最久等了 250.0 秒');
   await expect(page.getByLabel('告警')).toContainText('有消息等了超过 2 分钟还没有回复');
+  await expect(page.getByLabel('告警')).toContainText('有消息出错以后没能回复');
+  await expect(page.getByRole('term').nth(1)).toHaveText('出错以后没能回复的消息（15 分钟）');
+  await expect(page.getByRole('definition').nth(1)).toHaveText('2');
   table['GET /status'] = { body: status };
   await page.reload();
   await expect(waiting).toHaveText('0');

@@ -52,7 +52,7 @@ const quiet: Numbers = {
   steps: [],
   regions: 1,
   overdue: false,
-  unanswered: { waiting: 0, oldest: 0 },
+  unanswered: { waiting: 0, oldest: 0, lost: 0, lostOldest: 0 },
   answers: 0
 };
 const step = (failures: number, more: Partial<StepHealth> = {}): StepHealth => ({
@@ -269,26 +269,64 @@ describe('412 · 从数字看出故障', () => {
     expect(follow(answered(open, due(open, found({}), at(4)), true, at(4)), found({}), at(5))).toEqual([]);
   });
   it('412.9 · 消息等了两分钟还没有回复才算，写明几条、最久多久、去哪里看原因', () => {
-    const waiting = (oldest: number, waiting = 1) => found({ unanswered: { waiting, oldest } }).get('unanswered');
+    const waiting = (oldest: number, waiting = 1, lost = 0, lostOldest = 0) =>
+      found({ unanswered: { waiting, oldest, lost, lostOldest } }).get('unanswered');
     expect(found({}).get('unanswered')).toBe('fine');
     expect(waiting(119.9, 30)).toBe('fine');
-    expect(waiting(120)).toEqual({ says: '有 1 条，最久的等了 2 分钟，用 ./momo.sh logs api 看原因' });
+    expect(waiting(120)).toEqual({ says: '有 1 条，最久的等了 2 分钟，用 ./momo.sh logs api 看原因', since: at(-2) });
     expect(waiting(93_700, 4)).toMatchObject({ says: expect.stringContaining('有 4 条，最久的等了 1 天 2 小时，') });
+    // One that an error ended counts at once, whoever else has just begun to wait.
+    expect(waiting(5, 1, 2, 300)).toEqual({
+      says: '有 2 条出错以后没能回复，用 ./momo.sh logs api 看原因',
+      since: at(-5)
+    });
+    expect(waiting(180, 3, 1, 136)).toMatchObject({
+      says: expect.stringMatching(/^有 3 条，最久的等了 3 分钟，有 1 条出错以后没能回复，/),
+      since: at(-3)
+    });
+    // The database keeps whole milliseconds and refuses anything else.
+    const [fault] = follow(
+      [],
+      found({ unanswered: { waiting: 1, oldest: 130.123456, lost: 0, lostOldest: 0 } }),
+      start
+    );
+    expect([fault!.since, fault!.calm].every(Number.isInteger)).toBe(true);
   });
   it('412.9 · 一条消息没人答，等满三分钟就通知，答完以后写恢复；大家轮着等一小会儿不通知', () => {
     const since = (from: number, to: number) => (minute: number) =>
       found(
-        minute >= from && minute < to ? { unanswered: { waiting: 1, oldest: (minute - from) * 60 } } : {},
+        minute >= from && minute < to ? { unanswered: { ...none, waiting: 1, oldest: (minute - from) * 60 } } : {},
         at(minute)
       );
-    expect(run(60, since(1, 20)).sent.map(({ minute, text }) => [minute, text.split('\n')[0]])).toEqual([
-      [4, 'Momo 故障通知'],
-      [23, 'Momo 恢复通知']
+    const none = quiet.unanswered;
+    // From when the person wrote until there was an answer, whatever was noticed when.
+    const from = '从 2026/12/31 10:01:00 开始';
+    expect(run(60, since(1, 20)).sent.map(({ minute, text }) => [minute, ...text.split('\n').slice(0, 2)])).toEqual([
+      [4, 'Momo 故障通知', `- 等回复的消息：有 1 条，最久的等了 3 分钟，用 ./momo.sh logs api 看原因。${from}`],
+      [23, 'Momo 恢复通知', `- 等回复的消息：恢复了，持续了 19 分钟。${from}`]
     ]);
     // Somebody always waits, and nobody for long.
     expect(
-      run(60, minute => found({ unanswered: { waiting: 3, oldest: (minute % 2) * 60 } }, at(minute))).sent
+      run(60, minute => found({ unanswered: { ...none, waiting: 3, oldest: (minute % 2) * 60 } }, at(minute))).sent
     ).toEqual([]);
+    // The server was off for an hour. What waited since then is answered in the first minute, and if not, it rings.
+    expect(run(20, since(-60, 0.5)).sent).toEqual([]);
+    expect(run(20, since(-60, 9)).sent.map(({ minute }) => minute)).toEqual([1, 12]);
+  });
+  it('412.9 · 付费的模型答过以后才出错，消息两分多钟就结束，值班群照样收到，后来有人答了才算恢复', () => {
+    const { sent } = run(40, minute => {
+      const waited = minute * 60;
+      if (minute >= 10) return found({}, at(minute));
+      const unanswered =
+        waited < 136
+          ? { waiting: 1, oldest: waited, lost: 0, lostOldest: 0 }
+          : { waiting: 0, oldest: 0, lost: 1, lostOldest: waited };
+      return found({ unanswered }, at(minute));
+    });
+    expect(sent.map(({ minute, text }) => [minute, text.split('\n')[1]])).toEqual([
+      [3, '- 等回复的消息：有 1 条出错以后没能回复，用 ./momo.sh logs api 看原因。从 2026/12/31 10:00:00 开始'],
+      [13, '- 等回复的消息：恢复了，持续了 10 分钟。从 2026/12/31 10:00:00 开始']
+    ]);
   });
   it('412 · 过期的内容没有清掉，写明去哪里看原因；清掉了就好', () => {
     expect(found({}).get('retention')).toBe('fine');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { messages, support } from '@meetmomo/momo-core';
-import { readyTurnUsers, sql } from '@meetmomo/momo-database';
+import { faultNotice, messages, support } from '@meetmomo/momo-core';
+import { connect, readyTurnUsers, sql } from '@meetmomo/momo-database';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import { fixture } from './fixture.ts';
 
@@ -110,44 +110,155 @@ test('412.9 · 一条消息每次都意外出错：第三次以后明说没能�
   assert.ok(!lines.join().includes(broken));
 });
 
-test('412.9、002 · 求助的消息存不下来时一直再试，最后给的是求助信息，不会变成「没能回复」', async t => {
-  const { a, b, engine, provider } = await fixture(t);
-  // One that says so itself, and one where the review of the draft finds it.
-  await a.send('我不想活了');
-  await b.send('今天很难');
-  let first = await a.next();
-  let second = await b.next();
-  assert.deepEqual([first!.kind, second!.kind], ['crisis', 'normal']);
-  let broken = true;
+test('412.9 · 数据库太慢、断开或连不上不算消息的错：试多少次都不结束，数据库好了照常回答', async t => {
+  const { a, db, engine } = await fixture(t);
+  const nowhere = connect('postgres://nobody:nothing@127.0.0.1:1/none', 1);
+  const narrow = connect(process.env.DATABASE_URL, 1);
+  t.after(() => Promise.all([nowhere.$client.end(), narrow.$client.end()]));
+  // Real ones, as the driver reports them.
+  const troubles: [RegExp, () => Promise<unknown>][] = [
+    [
+      /57014/,
+      () =>
+        db.transaction(async tx => {
+          await tx.execute(sql`set local statement_timeout=20`);
+          await tx.execute(sql`select pg_sleep(1)`);
+        })
+    ],
+    [/57P01/, () => db.execute(sql`select pg_terminate_backend(pg_backend_pid())`)],
+    [/ECONNREFUSED/, () => nowhere.execute(sql`select 1`)],
+    [/timeout exceeded when trying to connect/, () => narrow.transaction(() => narrow.execute(sql`select 1`))]
+  ];
+  await a.send('数据库不好的时候来的');
+  let trouble: (() => Promise<unknown>) | undefined;
+  engine.skills = { answer: async () => void (await trouble?.()) } as any;
+  let turn = await a.next();
+  for (const [shape, work] of troubles) {
+    trouble = work;
+    await assert.rejects(a.run(turn), (error: any) => {
+      const cause = error.cause ?? error;
+      assert.match(`${cause.code} ${cause.message}`, shape);
+      return true;
+    });
+    const [row] = await a.query(sql`select failures,state,failed_at is not null as noted from turns`);
+    assert.deepEqual(row, { failures: 0, state: 'processing', noted: true }, String(shape));
+    await runOut(a, turn);
+    turn = await a.next();
+  }
+  trouble = undefined;
+  await a.run(turn);
+  assert.equal((await a.history()).replies[0].kind, 'normal');
+});
+
+// A model that is paid for each request, as on a server. Nothing is asked of it twice.
+async function paid({ a, engine, provider }: Awaited<ReturnType<typeof fixture>>, words: string) {
+  // Accepted as on a developer's machine, which asks for no consent first.
+  delete provider.external;
+  engine.hosted = false;
+  assert.equal((await a.send(words)).status, 202);
+  await a.query(sql`update turns set external_target='recipient-one' where state='queued'`);
+  Object.assign(provider, { external: { model: 'gpt-test', target: 'recipient-one', service: 'aliyun' } });
+  engine.hosted = true;
+  return a.next();
+}
+const cases = async (actor?) =>
+  actor.query(sql`select s.reason,s.region,t.kind from safety_cases s join turns t on t.id=s.turn_id`);
+const danger = async () => ({ approved: false, reason: 'self_harm' }) as any;
+
+test('412.9 · 付费的模型答过以后才出错：不再问一次，第二次就明说没能回复，也记下来让值班群知道', async t => {
+  const made = await fixture(t);
+  const { a, engine, provider, calls } = made;
+  let turn = await paid(made, '今天还行');
   const admit = engine.admit;
-  engine.admit = user => {
-    if (broken) throw new Error('not stored');
-    return admit(user);
+  provider.review = async () => {
+    engine.admit = () => {
+      throw new Error('not stored');
+    };
+    return true;
+  };
+  await assert.rejects(a.run(turn), /not stored/);
+  engine.admit = admit;
+  await runOut(a, turn);
+  await a.run();
+  const [reply] = (await a.history()).replies;
+  // What the review said is known to nobody any more, so this one also names where to find help.
+  assert.deepEqual([reply.kind, reply.reply], ['fault', faultNotice('US')]);
+  const noted = async () => a.query(sql`select failures,failed_at is not null as noted from turns order by source_no`);
+  assert.deepEqual(await noted(), [{ failures: 1, noted: true }]);
+  // One that goes wrong before the service is asked ends at once, and no service is to blame.
+  const count = calls.length;
+  turn = await paid(made, '还没问模型就出错了');
+  engine.beforeDispatch = async () => {
+    throw new Error('broken');
+  };
+  await a.run(turn);
+  assert.equal((await a.history()).replies[1].reply, messages['zh-CN'].unavailable);
+  assert.equal((await noted())[1].noted, true);
+  assert.equal(calls.length, count);
+});
+
+test('412.9、002.9 · 审核时发现有危险：求助信息存不下来马上再试，付费的模型也一样，不会变成「没能回复」', async t => {
+  const made = await fixture(t);
+  const { a, b, engine, provider, calls } = made;
+  // The person who says so, and one where the review of the draft finds it.
+  await b.send('我不想活了');
+  const turn = await paid(made, '今天很难');
+  const admit = engine.admit;
+  const broken = (times: number) => {
+    engine.admit = user => {
+      if (times-- > 0) throw new Error('not stored');
+      engine.admit = admit;
+      return admit(user);
+    };
   };
   provider.review = async () => {
-    broken = true;
-    return { approved: false, reason: 'self_harm' };
+    broken(2);
+    return danger();
   };
-  for (let i = 0; i < 5; i++) {
-    broken = true;
-    await assert.rejects(a.run(first), /not stored/);
-    broken = false;
-    await assert.rejects(b.run(second), /not stored/);
-    await runOut(a, first);
-    await runOut(b, second);
-    [first, second] = [await a.next(), await b.next()];
-  }
-  assert.equal((await failures(a, first)).failures, 0);
-  assert.equal((await failures(b, second)).failures, 0);
-  provider.review = async () => ({ approved: false, reason: 'self_harm' });
-  broken = false;
-  await a.run(first);
-  await b.run(second);
+  const lines: string[] = [];
+  t.after(captureLog((_, line) => lines.push(line)));
+  await a.run(turn);
+  assert.deepEqual(await cases(a), [{ reason: 'review:self_harm', region: 'US', kind: 'crisis' }]);
+  const asked = await b.next();
+  broken(2);
+  await b.run(asked);
   for (const [who, region] of [
     [a, 'US'],
     [b, 'unknown']
   ] as const) {
     const [reply] = (await who.history()).replies;
     assert.deepEqual([reply.kind, reply.reply], ['crisis', support(region)]);
+    assert.deepEqual(await who.query(sql`select claim_no,failures from turns`), [{ claim_no: 1, failures: 0 }]);
+  }
+  assert.deepEqual(
+    calls.filter(call => call === 'generate'),
+    ['generate']
+  );
+  // Once for each, however often it is tried.
+  assert.equal(lines.filter(line => line.includes('help_not_stored')).length, 2);
+});
+
+test('412.9、002.9 · 审核发现有危险以后服务停了，或者租约到期了：接手的人给的是求助信息，个案只有一条', async t => {
+  for (const stage of ['recorded', 'expired'] as const) {
+    const made = await fixture(t);
+    const { a, engine, provider, calls } = made;
+    engine.leaseMs = 2000;
+    const turn = await paid(made, '今天很难');
+    const full = (cursor: number) => a.query(sql`update conversations set cursor=${cursor} where id=${a.id}`);
+    provider.review = async () => {
+      // The case can be stored and the reply cannot, or nobody waits for this try any more.
+      await (stage === 'recorded' ? full(2147483647) : runOut(a, turn));
+      return danger();
+    };
+    await a.run(turn).catch(error => assert.equal(error.cause?.code, '22003'));
+    assert.deepEqual(await cases(a), [{ reason: 'review:self_harm', region: 'US', kind: 'crisis' }], stage);
+    assert.deepEqual((await a.history()).replies, []);
+    if (stage === 'recorded') await full(0);
+    await runOut(a, turn);
+    await a.run();
+    const [reply] = (await a.history()).replies;
+    assert.deepEqual([reply.kind, reply.reply], ['crisis', support('US')], stage);
+    assert.equal((await cases(a)).length, 1);
+    assert.equal(calls.filter(call => call === 'generate').length, 1);
   }
 });

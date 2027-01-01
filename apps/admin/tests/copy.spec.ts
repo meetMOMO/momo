@@ -65,6 +65,7 @@ test('503.1, 504.5, 506.1, 412.4 · 数据库里会出现的每种代码都有�
   expect(steps.length).toBeGreaterThan(3);
   for (const code of [
     'unanswered',
+    'lost',
     'failed',
     'external',
     'online',

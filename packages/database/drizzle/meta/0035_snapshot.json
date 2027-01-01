@@ -3467,6 +3467,12 @@
           "notNull": true,
           "default": 0
         },
+        "failed_at": {
+          "name": "failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "data_version": {
           "name": "data_version",
           "type": "integer",

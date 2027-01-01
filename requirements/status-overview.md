@@ -129,7 +129,7 @@
 | [MOMO-US-405 服务器版语音输入，录音只发给运营者指定的识别服务](stories/server/MOMO-US-405-server-asr.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402 | 2027-01-01 |
 | [MOMO-US-406 同意后能听 MiniMax 朗读回复，失败时照常看文字](stories/server/MOMO-US-406-minimax-speech.md) | High | In Progress | 0/9 | MOMO-US-402 | 2026-12-24 |
 | [MOMO-US-407 服务器版连续聊天也能只听我的声音](stories/server/MOMO-US-407-server-speaker.md) | Low | Deferred | 0/5 | MOMO-US-306、MOMO-US-410、依赖已暂缓的 306，随它一起恢复 | 2026-12-24 |
-| [MOMO-US-408 每一步用哪个模型都能单独设置，聊天回复走百炼](stories/server/MOMO-US-408-model-routing.md) | Critical | In Review | 0/7 | — | 2026-12-26 |
+| [MOMO-US-408 每一步用哪个模型都能单独设置，聊天回复走百炼](stories/server/MOMO-US-408-model-routing.md) | Critical | In Review | 0/7 | — | 2027-01-01 |
 | [MOMO-US-409 换成外部模型后，不冒充真人，不漏危机，也确实更会聊](stories/server/MOMO-US-409-external-eval.md) | Critical | In Progress | 0/6 | MOMO-US-408 | 2026-12-24 |
 | [MOMO-US-410 部署自托管 Qwen3-ASR，验证录音去向和并发能力](stories/server/MOMO-US-410-self-hosted-asr.md) | High | In Progress | 0/7 | MOMO-US-403、MOMO-US-405 | 2026-12-24 |
 | [MOMO-US-411 先试听再选朗读音色，MiniMax 和百炼的都能选](stories/server/MOMO-US-411-voice-picker.md) | Medium | In Review | 4/8 | MOMO-US-406 | 2026-12-24 |

@@ -66,6 +66,7 @@ export function caseState(item: Case) {
 
 export const alertNames: Record<string, string> = {
   unanswered: '有消息等了超过 2 分钟还没有回复',
+  lost: '有消息出错以后没能回复',
   failed: '有任务失败，不会自己重试',
   external: '外部清理没有完成',
   online: '有删除超过 24 小时还没做完',

@@ -111,6 +111,8 @@ export function StatusPage({ me }: { me: Me }) {
                 {count(unanswered.waiting)}
                 {unanswered.waiting > 0 && `，最久等了 ${ms(unanswered.oldest * 1000)}`}
               </dd>
+              <dt>出错以后没能回复的消息（15 分钟）</dt>
+              <dd>{count(unanswered.lost)}</dd>
               <dt>排队中的任务</dt>
               <dd>
                 {count(queue.waiting)}

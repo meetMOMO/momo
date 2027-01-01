@@ -780,7 +780,7 @@ test('412.9、506.1 · 消息一直没有回复：两个后台一共通知一次
   const { name, page } = await user();
   const duty = await signIn('duty');
   const status = async () => (await duty('/status')).body;
-  assert.deepEqual((await status()).unanswered, { waiting: 0, oldest: 0 });
+  assert.deepEqual((await status()).unanswered, { waiting: 0, oldest: 0, lost: 0, lostOldest: 0 });
   const { words, conversation, age, fix } = await stuck(made, page, '100 seconds');
   await say(page, '后面的这一句也在等', conversation);
   await until(5, 0);
@@ -808,6 +808,53 @@ test('412.9、506.1 · 消息一直没有回复：两个后台一共通知一次
   assert.equal(texts().length, 2);
   assert.match(texts()[1]!, /^Momo 恢复通知\n- 等回复的消息：恢复了/);
   clean(name, words);
+});
+
+test('412.9、506.1 · 出错以后没能回复的也通知，状态页也有；本人又收到回复，或者过了 15 分钟，就恢复', async t => {
+  const { user, signIn, texts, until } = await lab(t);
+  const { id, page } = await user();
+  const duty = await signIn('duty');
+  const { conversation } = await say(page, '这一句没能回复');
+  const done = () => rows(sql`select 1 from turns where user_id=${id} and state<>'committed'`);
+  await wait(async () => !(await done()).length, 'a reply');
+  const lost = async () => (await duty('/status')).body.unanswered.lost as number;
+  const end = (change: any) => rows(sql`update turns set ${change} where user_id=${id}`);
+  // A notice that came the ordinary way is no news.
+  await end(sql`kind='safe',received_at=now()-interval '136 seconds'`);
+  assert.equal(await lost(), 0);
+  await end(sql`failed_at=now(),committed_at=now()-interval '16 minutes'`);
+  assert.equal(await lost(), 0);
+  await end(sql`committed_at=now()`);
+  assert.equal(await lost(), 1);
+  assert.ok((await duty('/status')).body.alerts.includes('lost'));
+  await until(5, 0);
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /- 等回复的消息：有 1 条出错以后没能回复，用 \.\/momo\.sh logs api 看原因。从 /);
+  await say(page, '再发一次', conversation);
+  await wait(async () => !(await lost()), 'another reply');
+  await until(10, 5.5);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 等回复的消息：恢复了/);
+});
+
+test('412.9 · 一个会话里积了几千条没有回复的，数一次也很快，不会拖垮别的通知', async t => {
+  const { user } = await lab(t);
+  const { id, page } = await user();
+  const { conversation } = await say(page, '这个人一直在发');
+  await wait(async () => !(await rows(sql`select 1 from turns where user_id=${id} and state<>'committed'`)).length);
+  await operator
+    .transaction(async tx => {
+      await tx.execute(sql`insert into turns(user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version)
+        select user_id,conversation_id,gen_random_uuid(),source_no+n,'还在等','normal',data_version,memory_version
+        from turns,generate_series(1,4000) n where conversation_id=${conversation}`);
+      await tx.execute(sql`analyze turns`);
+      // As long as the console waits for an answer.
+      await tx.execute(sql`set local statement_timeout='2s'`);
+      const { rows } = await tx.execute<{ found: { waiting: number } }>(sql`select admin.unanswered() as found`);
+      assert.equal(rows[0]!.found.waiting, 4000);
+      throw new Error('undo');
+    })
+    .catch(error => assert.equal(error.message, 'undo', String(error.cause ?? error)));
 });
 
 test('412.9 · 等用户决定的、停用或删除了的账号、删掉的会话，和有意停用的时候，都不算没有回复', async t => {
