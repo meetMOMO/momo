@@ -28,7 +28,8 @@ BEGIN
    LEFT JOIN public.registrations r ON r.user_id=s.user_id WHERE s.turn_id=item);
 END $$;
 --> statement-breakpoint
--- As in 0025, and that the contact was replaced. Never by whom: the register may outlive the deletion of everything.
+-- As in 0025, and that the contact was replaced. Never by whom: the register outlives the deletion of everything. For the
+-- same reason a colour the user wrote is no longer in it, only that it changed (MOMO-US-103).
 CREATE OR REPLACE FUNCTION recovery.capture() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE entry text; n bigint; hash text; item record;
 BEGIN
@@ -43,11 +44,7 @@ BEGIN
   entry := jsonb_build_object('op','revoke','data',jsonb_build_object('user_id',NEW.user_id,'id',NEW.id))::text;
  ELSIF TG_TABLE_NAME='relations' THEN
   entry := jsonb_build_object('op','agent-color','data',jsonb_build_object(
-   'user_id',NEW.user_id,'agent_version',NEW.agent_version,
-   'profile',jsonb_strip_nulls(jsonb_build_object(
-    'favoriteColor',NEW.agent_profile->'favoriteColor',
-    'companionFavoriteColor',NEW.agent_profile->'companionFavoriteColor',
-    'companionFavoriteColorSource',NEW.agent_profile->'companionFavoriteColorSource'))))::text;
+   'user_id',NEW.user_id,'agent_version',NEW.agent_version))::text;
  ELSIF TG_TABLE_NAME='registrations' THEN
   entry := jsonb_build_object('op','contact','data',jsonb_build_object('user_id',NEW.user_id))::text;
  ELSIF TG_TABLE_NAME='local_credentials' THEN
@@ -74,3 +71,10 @@ END $$;
 --> statement-breakpoint
 CREATE TRIGGER record_contact AFTER UPDATE OF contact_name,contact_phone ON registrations FOR EACH ROW
  WHEN ((OLD.contact_name,OLD.contact_phone) IS DISTINCT FROM (NEW.contact_name,NEW.contact_phone)) EXECUTE FUNCTION recovery.capture();
+--> statement-breakpoint
+
+-- ── No colour in the register of deletions, MOMO-US-103 ──
+-- The entries from before lose the words. Their digest stays as it was: the entries after them stand on it, and so do the
+-- backups and the copy away from this server. `cleaned` says why it no longer fits, see checkRegister in recovery.ts.
+UPDATE recovery.journal SET record=jsonb_build_object('op','agent-color','cleaned',true,'data',(record::jsonb->'data')-'profile')::text
+ WHERE record::jsonb->>'op'='agent-color' AND record::jsonb->'data' ? 'profile';

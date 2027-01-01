@@ -142,9 +142,10 @@ copy_register() {
     }
   fi
   # The note alone is not enough: the file may be damaged, closed with a key that was changed since, or older than the note
-  # when the connection went after the note was written and before the new file took its place.
+  # when the connection went after the note was written and before the new file took its place. And one from before the
+  # colours were taken out of the register still holds them, although nothing else in it changed (MOMO-US-103).
   if [ "${note#* }" != "$head" ] || ! { copy=$(away 'cat register.momo' </dev/null | seal "$version" open); } 2>/dev/null ||
-    [[ $copy != "{\"head\":{\"seq\":${head% *},\"digest\":\"${head#* }\"},"* ]]; then
+    [[ $copy != "{\"head\":{\"seq\":${head% *},\"digest\":\"${head#* }\"},"* || $copy == *'\"profile\": {'* ]]; then
     if ! read_register "$version" | seal "$version" seal >state/register.momo; then
       rm -f state/register.momo
       # The register is read with the password in .env, which the database learns only from a deployment.

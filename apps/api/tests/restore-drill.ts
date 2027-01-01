@@ -130,11 +130,7 @@ if (action === 'close') {
     const missing = journal.findLastIndex(e => JSON.parse(e.record).data.user_id === 'disabled');
     const missingColorClear = journal.findLastIndex(e => {
       const record = JSON.parse(e.record);
-      return (
-        record.op === 'agent-color' &&
-        record.data.user_id === 'cleared' &&
-        Object.keys(record.data.profile).length === 0
-      );
+      return record.op === 'agent-color' && record.data.user_id === 'cleared';
     });
     assert.ok(missingColorClear >= 0);
     assert.ok(missing >= 0);
@@ -176,9 +172,9 @@ if (action === 'close') {
       );
     assert.deepEqual(await city('mistaken'), [{ value: null, valid: false }]);
     assert.deepEqual(await city('control'), [{ value: '苏州', valid: true }]);
-    // Which things were changed is in the register, and nothing they say.
+    // Which things were changed is in the register, and nothing they say, nor a colour (MOMO-US-103).
     for (const { record } of journal)
-      if (JSON.parse(record).op === 'corrected') assert.doesNotMatch(record, /[^\x20-\x7e]/);
+      if (['corrected', 'agent-color'].includes(JSON.parse(record).op)) assert.doesNotMatch(record, /[^\x20-\x7e]/);
     assert.deepEqual(await rows(sql`select item_id from memory_sources where user_id='city'`), []);
     assert.deepEqual(await rows(sql`select key as fact_key from memory_items where kind='fact' and user_id='color'`), [
       { fact_key: 'city' }

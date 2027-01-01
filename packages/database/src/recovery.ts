@@ -5,6 +5,16 @@ import { dropDependents, dropSources, dropUndecided, leaveHistory, removeConvers
 
 export type Anchor = { seq: number; digest: string };
 export type Entry = Anchor & { record: string };
+// An entry from before 0040 held the colours the user wrote. They were taken out and the digest was left, which the next
+// entry, the backups and the copies elsewhere stand on. All such an entry can do is clear the colours of its account.
+function cleaned(record: string) {
+  try {
+    const { op, data, cleaned } = JSON.parse(record);
+    return op === 'agent-color' && cleaned === true && !('profile' in data);
+  } catch {
+    return false;
+  }
+}
 // `trusted` is supplied by the independent head store, never derived from the archive being verified.
 export function checkRegister(base: Anchor, trusted: Anchor, entries: Entry[]) {
   if (!base || !trusted || !Array.isArray(entries) || !Number.isSafeInteger(trusted.seq) || trusted.seq < base.seq)
@@ -13,8 +23,9 @@ export function checkRegister(base: Anchor, trusted: Anchor, entries: Entry[]) {
     digest = 'genesis';
   for (const entry of entries) {
     if (entry.seq !== ++seq) throw Error('register gap');
-    digest = createHash('sha256').update(`${digest}:${seq}:${entry.record}`).digest('hex');
-    if (digest !== entry.digest) throw Error('corrupt register');
+    const own = createHash('sha256').update(`${digest}:${seq}:${entry.record}`).digest('hex');
+    if (own !== entry.digest && !cleaned(entry.record)) throw Error('corrupt register');
+    digest = entry.digest;
     if (base.seq === seq && base.digest !== digest) throw Error('wrong snapshot');
   }
   if ((base.seq === 0 && base.digest !== 'genesis') || trusted.seq !== seq || trusted.digest !== digest)
@@ -99,7 +110,12 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         ].includes(op)
       )
         throw Error('unsupported change');
-      await tx.execute(sql`insert into recovery.journal values(${entry.seq},${entry.record},${entry.digest})`);
+      // A copy from before 0040 still says the colours, and they stay behind here.
+      const record =
+        op === 'agent-color' && d.profile
+          ? JSON.stringify({ op, cleaned: true, data: { user_id: user, agent_version: d.agent_version } })
+          : entry.record;
+      await tx.execute(sql`insert into recovery.journal values(${entry.seq},${record},${entry.digest})`);
       // When it was opened is not in the register, so that stays unknown.
       await tx.execute(sql`insert into accounts(user_id,created_at) values(${user},null) on conflict do nothing`);
       await tx.execute(sql`update exports set revoked_at=now(),body=null where user_id=${user}`);
@@ -152,23 +168,12 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           sql`update turns set state='removed',input=null,reply=null,removed_at=now() where user_id=${user} and conversation_id=${d.id}`
         );
       } else if (op === 'agent-color') {
-        const profile = d.profile;
-        const validProfile =
-          profile &&
-          typeof profile === 'object' &&
-          !Array.isArray(profile) &&
-          Object.keys(profile).every(key =>
-            ['favoriteColor', 'companionFavoriteColor', 'companionFavoriteColorSource'].includes(key)
-          ) &&
-          (profile.favoriteColor === undefined || typeof profile.favoriteColor === 'string') &&
-          (profile.companionFavoriteColor === undefined || typeof profile.companionFavoriteColor === 'string') &&
-          (profile.companionFavoriteColorSource === undefined ||
-            (Number.isSafeInteger(profile.companionFavoriteColorSource) && profile.companionFavoriteColorSource > 0)) &&
-          Number.isSafeInteger(d.agent_version) &&
-          d.agent_version >= 0;
-        if (!validProfile) throw Error('unsupported color recovery record');
+        // The colours changed after this backup, and to what is not in the register. So the old ones go instead of coming
+        // back, also when an older entry still says them (MOMO-US-103).
+        if (!Number.isSafeInteger(d.agent_version) || d.agent_version < 0)
+          throw Error('unsupported color recovery record');
         await tx.execute(sql`update relations set
-          agent_profile=(coalesce(agent_profile,'{}'::jsonb)-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource')||${JSON.stringify(profile)}::jsonb,
+          agent_profile=agent_profile-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource',
           agent_version=greatest(agent_version,${d.agent_version}) where user_id=${user}`);
         await tx.execute(sql`update turns set used_keys=array_append(used_keys,'companion-color:retired')
           where user_id=${user} and state='committed' and not ('companion-color:retired'=any(used_keys))

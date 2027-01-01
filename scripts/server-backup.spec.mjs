@@ -274,6 +274,25 @@ test('402.7 · 核对记录先写好、登记还没换上就断了线，下一�
   assert.match(opened(key, register), /^\{"head":\{"seq":3,/);
 });
 
+// The register away from here is replaced when its head changed, and taking words out of old entries does not change it.
+test('103.1 · 登记里去掉颜色以后，服务器外那一份下一次核对就换掉，不留着那个词', t => {
+  const { place, run, key } = server(t);
+  const register = join(place, 'far/register.momo');
+  assert.equal(run('backup', 'register').status, 0);
+  const record = '{"op": "agent-color", "data": {"profile": {"favoriteColor": "孔雀绿"}, "user_id": "local:a"}}';
+  const head = { seq: 3, digest };
+  writeFileSync(register, sealed(key, JSON.stringify({ head, journal: [{ seq: 1, record, digest }], sent: [] })));
+  rmSync(join(place, 'state/register'));
+  const { status, output } = run('backup', 'register');
+  assert.equal(status, 0, output);
+  assert.doesNotMatch(opened(key, register), /孔雀绿/);
+  // And then it is left alone again.
+  const placed = readFileSync(register);
+  rmSync(join(place, 'state/register'));
+  assert.equal(run('backup', 'register').status, 0);
+  assert.ok(readFileSync(register).equals(placed));
+});
+
 test('402.7 · 服务器外只有登记、没有核对记录：是自己写的就补上，别的数据库写的不动，并说明怎么办', t => {
   const { place, run, put, list, answer, key } = server(t);
   const [register, note] = ['register.momo', 'register.checked'].map(name => join(place, 'far', name));
