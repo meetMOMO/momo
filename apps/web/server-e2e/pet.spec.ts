@@ -618,6 +618,8 @@ test('001.11, 608 · 桌面窗口打开时连不上：收起时也看得到，�
   await page.goto('/pet');
   const sign = page.locator('.pet-sign');
   await expect(sign).toHaveText('暂时连不上 Momo，正在重试…');
+  // A press beside the cat is none, and before it is drawn there is no cat.
+  await drawn(page);
   // Opened, the card says it.
   await sign.click();
   await expect(sign).toHaveCount(0);
