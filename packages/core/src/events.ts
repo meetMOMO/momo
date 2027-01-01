@@ -249,7 +249,7 @@ const soon = 180;
 const n = '(?:\\d{1,2}|[一二两三四五六七八九十]{1,3})';
 const spokenDate = new RegExp(
   `^(?:${[
-    '大后天|[今明后][天日]|明[早晚]|今晚',
+    '大后天|[今明后](?:[天日]|儿个?)|听日|明[早晚]|今晚',
     '(?:这|本|下下|下)?个?(?:周|星期|礼拜)[一二三四五六日天]',
     `${n}天(?:以|之)?后`,
     '\\d{4}-\\d{1,2}-\\d{1,2}',
@@ -260,7 +260,9 @@ const spokenDate = new RegExp(
 // A day of the month that is over means the next month only for a plan said outright: “5号要交房租”. “5号搬家” may be past.
 function spokenDay(expression: string, at: Date, zone: string, outright: boolean): string | undefined {
   const today = localDate(at, zone);
-  const near = { 今日: 0, 今晚: 0, 明日: 1, 明早: 1, 明晚: 1, 后日: 2 }[expression];
+  const near = { 今日: 0, 今晚: 0, 今儿: 0, 明日: 1, 明早: 1, 明晚: 1, 明儿: 1, 听日: 1, 后日: 2, 后儿: 2 }[
+    expression.replace(/个$/, '')
+  ];
   if (near !== undefined) return shift(today, near);
   const later = expression.match(/^(.{1,3})天(?:以|之)?后$/)?.[1];
   if (later) {
@@ -299,9 +301,10 @@ const words = {
   // “要求” and “会议” are words of their own.
   modal:
     /^(?:准备(?!好)|打算|计划|决定|需要|必须|得(?!到|了|意|分|奖)|要(?![求不是么好紧强点])|将(?![军近])要?|该(?!死)|会(?![议计员场面长客]))/,
-  other: /^(?:的时候|正好|刚好|全家|一起|[就也又在]|还(?=[要得有去会在准打]))/,
+  other:
+    /^(?:的时候|那天(?=(?:我们?|咱们?)?(?:准备|打算|计划|要|得))|正好|刚好|全家|一起|[就也又在]|还(?=[要得有去会在准打]))/,
   time: new RegExp(
-    `^(?:凌晨|大?清早|清晨|一大?早|早[上晨]|早(?![起点睡会饭餐班教市])|上午|中午(?!饭)|下午(?!茶)|午后|傍晚|晚上(?!班)|晚(?![会宴饭餐点睡自班起])|夜里|白天|${clock}(?:[到至-]${clock})?(?:左右|整)?)`
+    `^(?:凌晨|大?清早|清晨|一大?早|早[上晨]|早(?![起点睡会饭餐班教市])|上午|中午(?!饭)|下午(?!茶)|午后|傍晚|晚上(?!班)|晚(?![会宴饭餐点睡自班起])|夜里|白天|(?:下[班课]|放学)(?:以?后|之后|了)?(?=我|要|得|去|准备|打算)|${clock}(?:[到至-]${clock})?(?:左右|整)?)`
   )
 };
 const occasion =
@@ -325,11 +328,12 @@ const plannedVerb = new RegExp(
 );
 // Nobody plans the weather, a mood or what Momo should do, and “去哪” is a question.
 const noPlan =
-  /^(?:[下刮降升放变][雨雪风温晴冷热]|下[大小中暴阵].?雨|[更很好冷热晴阴没不被想死累再]|是(?!.{0,8}生日$)|有[雨雪风雾]|迟到|觉得|知道|忘|看(?:情况|天气|看)|努力|加油|坚持|注意|小心|早点|[他她它])|你|(?:提醒|叫|喊|帮|告诉)我|什么|怎么|哪|谁|几点|多少|是不是|要不要|[好行]不[好行]|吧$|一样$|^.的/;
-// Health never becomes a plan, and neither does what the safety rules stop before it comes this far.
+  /^(?:[下刮降升放变][雨雪风温晴冷热]|下[大小中暴阵].?雨|[更很好冷热晴阴没不被想死累再]|是(?!.{0,8}生日$)|有[雨雪风雾]|迟到|觉得|知道|忘|看(?:情况|天气|看)|努力|加油|坚持|注意|小心|早点|[他她它])|你|(?:提醒|叫|喊|帮|告诉)我|什么|怎么|哪|谁|几点|多少|是不是|要不要|[好行]不[好行]|吧$|一样$|^.的|的$|^(?:一[点个些])?(?:安慰|抱抱|拥抱|陪伴|鼓励|夸夸|吐槽)|^(?:疯|吐(?!鲁)|崩溃|完蛋)|[笑饿忙累困气急烦]死|说(?:一?[个件]|点)?事/;
+// Health never becomes a plan, and neither does a matter of the law or what the safety rules stop before it comes this far.
 const grave =
-  /疫苗|[化放]疗|透析|产检|[胃肠]镜|核磁|抽血|验血|住院|打针|[看就]诊|挂号|门诊|心理咨询|发烧|感冒|跳[楼江河海桥下]|上吊|割腕|[去寻]死|轻生|\b(?:check-?up|vaccin|clinic|surge|mri|ultrasound|kill|die|overdose|suicide|end it|myself)/i;
-const calledOff = /取消|[去来办]不(?:了|成)|不[去办来考]了|泡汤|\b(?:cancel|called off|can['’]t make)/i;
+  /中医|[BＢ]超|彩超|CT(?![A-Za-z])|X光|化验|人流|引产|[打堕]胎|(?:精神|心理|神经|皮肤|[妇男骨儿眼内外])科|肛肠|律师|验孕|试管|核酸|拆线|拍片|开庭|法庭|仲裁|起诉|派出所|戒毒|结束(?:这|一切|自己|生命)|解脱|了断|离开(?:这个|人)世|疫苗|[化放]疗|透析|产检|[胃肠]镜|核磁|抽血|验血|住院|打针|[看就]诊|挂号|门诊|心理咨询|发烧|感冒|跳[楼江河海桥下]|上吊|割腕|[去寻]死|轻生|\b(?:check-?up|vaccin|clinic|surge|mri|ultrasound|biops|chemo|radiation|abortion|psychiatrist|psychologist|therapist|colonoscop|x-?ray|(?:ct|mri|pet) scan|hiv|std|blood test|prenatal|rehab|parole|probation|(?:in|to|a|my) court|lawyer|kill|die|overdose|suicide|end (?:it|things)|myself)/i;
+const calledOff =
+  /取消|[去来办]不(?:了|成)|不[去办来考]了|泡汤|没[去办来]成|(?<!还)没[去来]$|[,。 ](?:后来|又|被|给){0,2}[推黄]了|来着|\b(?:cancel|called off|can['’]t make)/i;
 const mood = /(?:有点|[好很真太超又]|非常|特别)(?:紧张|激动|开心|高兴|期待|兴奋|害怕|忐忑|担心|烦|累|怕|慌)[^]*$/;
 // “会”, “该” and “决定” alone may also be a guess, advice or a resolution.
 const outright = (modals: string[]) => modals.some(modal => !/^(?:[会该]|决定)$/.test(modal));
@@ -414,7 +418,7 @@ const doing =
   '(?:flying|moving|meeting|visiting|leaving|travell?ing|starting|taking|giving|seeing|running|presenting|driving|graduating|interviewing|performing|playing|returning|heading|hosting|getting married)';
 const notOwn = '(?!(?:no|not|her|his|their|your|our|the|an?|another|every|each|this|that|any|some) )';
 const englishPlans = [
-  /^(?:i|we)(?: am| are|['’]m|['’]re)? (?:going to|gonna|planning to|plan to|will|have to|need to|must|holding|having|attending) (.{2,40})$/i,
+  /^(?:i|we)(?: am| are|['’]m|['’]re)?(?: (?:finally|also|just|actually|definitely|still))? (?:going to|gonna|planning to|plan to|will|have to|need to|must|holding|having|attending) (.{2,40})$/i,
   /^(?:i|we)['’]ll (.{2,40})$/i,
   new RegExp(`^(?:i|we)(?: am| are|['’]m|['’]re) (${doing}(?: .{2,40})?)$`, 'i'),
   new RegExp(`^(?:i|we)(?: have|['’]ve got) ((?:an?|my|our|the|two) (?:[a-z-]+ ){0,3}${englishOccasion}s?)$`, 'i'),

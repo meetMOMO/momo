@@ -147,7 +147,22 @@ test('现居地 · 搬家、离开和时间的说法重复到很长', () => {
         inTime(() => proposals(long(start, part, end, 20_000), now, undefined, undefined, '杭州'));
 });
 test('安排 · 日期、「要」和停顿重复到很长', () => {
-  for (const part of ['明天', '明天要', '我', '三点', '还', '一', '我，', '有点紧张', ' ', '\t', 'a ', 'tomorrow '])
+  for (const part of [
+    '明天',
+    '明天要',
+    '我',
+    '三点',
+    '还',
+    '一',
+    '我，',
+    '有点紧张',
+    ' ',
+    '\t',
+    'a ',
+    'tomorrow ',
+    '下班',
+    '后来'
+  ])
     for (const start of ['', '周六，', 'i have '])
       for (const end of ['', ' tomorrow'])
         inTime(() => eventProposals(long(start, part, end, 8000), now, 'Asia/Shanghai'));

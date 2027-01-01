@@ -644,3 +644,43 @@ test.each([
   '我后天还书',
   '明天会要下雨'
 ])('106.4 · 告别、天气、心情、别人的事、过去的事和请它做的事不成为候选：%s', input => expect(plans(input)).toEqual([]));
+
+test.each([
+  // Health and the law.
+  ...[
+    '明天我要去看中医',
+    '明天我要去做B超',
+    '明天我要去做CT',
+    '我周五要去做人流',
+    '我明天要去验孕',
+    '我明天要去看精神科',
+    '我明天要去看妇科'
+  ],
+  ...['我明天要去拆线', '明天我要去派出所', '明天我要去法庭', '明天我要见律师', "I'm having a biopsy on Monday"],
+  ...['I need to get an HIV test tomorrow', "I'm having chemo on Friday", 'I have to see my psychiatrist on Monday'],
+  // It is off, or it never was.
+  ...['我周五要去面试，推了', '我周五要去面试，后来黄了', '我周三要去上海的，没去成', '我周三要去上海来着'],
+  // A feeling, and words that may mean the worst.
+  ...[
+    '我今天需要安慰',
+    '我今天需要抱抱',
+    '今天要崩溃了',
+    '今天要忙死了',
+    '今天我要做个了断',
+    "tonight I'm going to end things"
+  ]
+])('106.4 · 看病、官司、取消了的事和心情不成为候选：%s', input => expect(plans(input)).toEqual([]));
+test.each([
+  ['明儿一早我得去赶集，买点年货', '2027-01-02', '赶集'],
+  ['聽日我要返公司開會', '2027-01-02', '返公司開會'],
+  ['情人节那天我准备跟她求婚', '2027-02-14', '跟她求婚'],
+  ['明天下班后我去打球', '2027-01-02', '打球'],
+  ["tomorrow I'm finally gonna clean out the garage", '2027-01-02', 'clean out the garage'],
+  // Close to what is left out above.
+  ['我周五要去面试，不推了', '2027-01-01', '面试'],
+  ['我周五要去上海，还没去', '2027-01-01', '上海'],
+  ['明天要去吐鲁番', '2027-01-02', '吐鲁番'],
+  ['我明天要去做CTO面试', '2027-01-02', '做CTO面试']
+])('106.1 · 换个说法讲安排，也成为候选：%s', (input, date, title) =>
+  expect(plans(input)).toMatchObject([{ date, title }])
+);
