@@ -58,7 +58,7 @@ struct Home: View {
   private func load() {
     work.run {
       try await session.reload()
-      guard !opened, let account = session.account, account.onboarding != "pending" else { return }
+      guard !opened, let account = session.account, account.ready else { return }
       opened = true
       if path.isEmpty, let newest = account.conversations.first { path = [newest.id] }
     }

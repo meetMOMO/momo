@@ -1,5 +1,5 @@
 import { Stack, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import type { Channels } from '@meetmomo/momo-contract';
 import { client, hasPassword, knowAccount, signOut, useApp, usesApple, version } from '../../src/app.ts';
@@ -15,13 +15,18 @@ export default function Settings() {
   const name = app.account?.user.replace(/^local:/, '') ?? '';
   const { data, error, reload } = useLoaded<Channels>('/channels');
   const work = useWork();
+  const leaving = useWork();
   const watch = useWatch();
   // Without an answer the page shows what holds for every account.
   const know = useCallback(() => void knowAccount().catch(() => {}), []);
   const [permission, setPermission] = useState<Awaited<ReturnType<typeof microphone.state>>>();
   // Looked at again on the way back from the system's own settings.
+  const seen = useRef(false);
   useInFront(
     useCallback(() => {
+      // Another voice may send the text of replies somewhere else (MOMO-US-411).
+      if (seen.current) void reload();
+      seen.current = true;
       const look = () => {
         void microphone.state().then(setPermission);
         know();
@@ -29,13 +34,16 @@ export default function Settings() {
       look();
       const listener = AppState.addEventListener('change', state => state === 'active' && look());
       return () => listener.remove();
-    }, [know])
+    }, [know, reload])
   );
   const available = data?.available;
   return (
     <Page>
       <Stack.Screen options={{ title: own.settings }} />
       <Card>
+        {app.account?.agent && (
+          <Button kind="plain" label={ui('agentSettings')} onPress={() => router.push('/settings/momo')} />
+        )}
         <Button kind="plain" label={memory.title} onPress={() => router.push('/settings/memory')} />
         <Button kind="plain" label={devices.title} onPress={() => router.push('/settings/devices')} />
         {watch?.paired && (
@@ -94,7 +102,13 @@ export default function Settings() {
       </Card>
       {available && <Receivers {...available} />}
       {usesApple(app) && <Words kind="note">{own.apple.account(name)}</Words>}
-      <Button kind="danger" label={ui('logout', { user: name })} onPress={() => void signOut()} />
+      <Problem error={leaving.error} />
+      <Button
+        kind="danger"
+        label={ui('logout', { user: name })}
+        busy={leaving.busy}
+        onPress={() => void leaving.run(signOut)}
+      />
       <Words kind="note">{own.version(version)}</Words>
     </Page>
   );

@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-010
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 tags: [mobile, ios, account, apple]
 dependsOn: [MOMO-US-404, MOMO-US-611, MOMO-US-613]
 signoff: [1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -47,6 +47,8 @@ signoff: [1, 2, 3, 4, 5, 6, 7, 8, 9]
 - 通过 Apple 来的账号名由服务器取，形如 `apple-` 加十个字符，只在联系工作人员时用得上。
 - 存 Apple 给的原始编号，不存摘要。以后 App 换到别的开发者团队时，要用它向 Apple 换新编号。
 - Apple 的凭证十分钟内有效，只能用一次。App 只放在内存里，退出注册页就丢掉。
+- 退出时按钮是忙的。一直没有答复时等 20 秒，正好要换令牌时多等一次。服务器没有确认时手机照样退出，登录页写明那次登录可能还在、到哪里停用，换谁登录以后都不再说。以前等的时候什么都不显示，服务器没收到也不说。等的时候服务器要是说这次登录已经停了，马上回到登录页，不说「没有确认」。这时有人登录，就留着后来的人，以前会把他一起退掉。前一个人问的事也不会用后一个人的登录再问一遍。见 2027-01-01 的[页面测试](../../../apps/mobile/tests/pages.spec.ts)、[App 测试](../../../apps/mobile/tests/app.spec.ts)和[联调](../../../apps/mobile/tests/accounts.integration.ts)，还没在手机上看过。
+- 改 Momo 的名字、语气和声音以前只有网页能做，用 Apple 注册的人进不了网页。现在手机上也能改，见 [611](MOMO-US-611-mobile-chat.md) 第 8 项。
 
 ## 依据
 

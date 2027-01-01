@@ -29,6 +29,8 @@ actor Server {
   var dataVersion = 1
   var refusal: (status: Int, body: String)?
   var user = "local:xiaoyu"
+  /// Whether the account has agreed to the notice as it is now.
+  var agreed = true
   /// The codes phones were given, by whose they are.
   var codes: [String: String] = [:]
   /// Which login the last tokens belong to, and the access tokens that logged out.
@@ -41,11 +43,14 @@ actor Server {
 
   func set(_ network: Network) { self.network = network }
   func refuse(_ status: Int, _ body: String) { refusal = (status, body) }
+  func agree(_ agreed: Bool) { self.agreed = agreed }
   func expire() { valid = "gone" }
   func endLogin() { (valid, refreshable) = ("gone", "gone") }
   func answer() { for i in turns.indices { turns[i].answered = true } }
   /// A conversation that has been going on for long. It is told in pages of 100.
   func fill(_ count: Int) { turns += (0..<count).map { ("old-\(dataVersion)-\($0)", "旧的", true) } }
+  /// A message that arrived although its sender was told otherwise.
+  func take(_ id: String, _ input: String) { turns.append((id, input, false)) }
   func erase() { (turns, dataVersion) = ([], dataVersion + 1) }
   func give(_ code: String, _ user: String) { codes[code] = user }
   func delay(_ path: String) { slow = path }
@@ -126,7 +131,7 @@ actor Server {
     }
     if path == "/conversations" {
       let own: [String: Any] = ["id": "of-\(user)", "created_at": "2026-12-31T08:00:00.000Z"]
-      return (200, json(["user": user, "onboarding": "done", "conversations": [own]]))
+      return (200, json(["user": user, "agreed": agreed, "onboarding": "done", "conversations": [own]]))
     }
     if path == "/channels" {
       return (200, json(["speech": false, "available": ["speech": false, "replyService": "for \(user)"]] as [String: Any]))

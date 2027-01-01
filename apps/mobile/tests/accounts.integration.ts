@@ -1,7 +1,14 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { signupNoticeVersion, type AppTokens, type Conversations, type SignupState } from '@meetmomo/momo-contract';
+import {
+  signupNoticeVersion,
+  type AgentProfile,
+  type AppTokens,
+  type Conversations,
+  type LoginRecord,
+  type SignupState
+} from '@meetmomo/momo-contract';
 import { connect, sql } from '../../../packages/database/dist/index.js';
 import { appleAccounts } from '../../api/dist/chat/apple.js';
 import { fakeApple, nonceOf } from '../../api/tests/apple-fixture.ts';
@@ -29,13 +36,13 @@ async function install(t: TestContext, hosted = true) {
       }
     })
   });
-  const phone = () => {
+  const phone = (go = fetch as unknown as Fetch) => {
     let tokens: AppTokens | undefined;
     const ended: string[] = [];
     const client = apiClient({
       server: lab.origin,
       app: 'ios/1.0.0',
-      fetch: fetch as unknown as Fetch,
+      fetch: go,
       vault: { read: async () => tokens, write: async next => void (tokens = next) },
       ended: why => ended.push(why)
     });
@@ -55,6 +62,58 @@ test('615.1 · 新手机注册后直接能聊天，另一台手机用同样的�
   assert.ok((await client.call<{ code: string }>('POST', '/recovery-code', {})).code);
   assert.ok((await client.call<{ id: string }>('POST', '/conversations')).id);
   assert.equal(await phone().client.enter('/login', form), `local:${form.user}`);
+});
+
+test('615 · 退出时服务器确认了，那边也就停了。没有网时手机照样退出，那次登录能在另一台手机上停掉', async t => {
+  const { phone } = await install(t);
+  let down = false;
+  const go: Fetch = async (url, init) => {
+    if (down) throw new TypeError('Network request failed');
+    return fetch(url, init);
+  };
+  const [left, other] = [phone(go), phone()];
+  const form = { user: `u${randomUUID().slice(0, 12)}`, password: 'sample-password' };
+  await left.client.enter('/register', { ...form, ...agreement });
+  await other.client.enter('/login', form);
+  const logins = () => other.client.call<LoginRecord[]>('GET', '/sessions');
+  assert.equal(await left.client.logout(), true);
+  assert.equal((await logins()).length, 1);
+  await left.client.enter('/login', form);
+  down = true;
+  assert.equal(await left.client.logout(), false);
+  assert.equal(left.tokens(), undefined);
+  const still = (await logins()).filter(({ current }) => !current);
+  assert.equal(still.length, 1);
+  await other.client.call('DELETE', `/sessions/${still[0]!.id}`);
+  assert.equal((await logins()).length, 1);
+  // The page takes this answer for done (MOMO-US-613).
+  await assert.rejects(other.client.call('DELETE', `/sessions/${still[0]!.id}`), { code: 'not_found' });
+});
+
+test('615 · 服务器停掉了前一个人的登录，答复却丢了，这时换人登录：后来的人不会被退掉，还能接着用', async t => {
+  const { phone } = await install(t);
+  const lost = Promise.withResolvers<never>();
+  let arrived = false;
+  const go: Fetch = async (url, init) => {
+    const answer = await fetch(url, init);
+    if (!url.endsWith('/logout')) return answer;
+    arrived = true;
+    return lost.promise;
+  };
+  const { client, tokens, ended } = phone(go);
+  const [before, after] = [0, 1].map(() => ({ user: `u${randomUUID().slice(0, 12)}`, password: 'sample-password' }));
+  await client.enter('/register', { ...before, ...agreement });
+  const leaving = client.logout();
+  while (!arrived) await new Promise(resolve => setTimeout(resolve, 20));
+  // Another page asks meanwhile, and hears that the login is over.
+  await assert.rejects(client.call('GET', '/conversations'), { code: 'signed_out' });
+  assert.deepEqual([tokens(), ended], [undefined, ['signed_out']]);
+  await client.enter('/register', { ...after, ...agreement });
+  lost.reject(new TypeError('Network request failed'));
+  await leaving;
+  assert.equal(tokens()?.user, `local:${after!.user}`);
+  assert.equal((await client.call<Conversations>('GET', '/conversations')).user, `local:${after!.user}`);
+  assert.equal((await client.call<LoginRecord[]>('GET', '/sessions')).length, 1);
 });
 
 // What the app and the page count on when an answer got lost: how the server refuses the second try, and what helps then.
@@ -101,6 +160,25 @@ test('615.3、615.7 · 用 Apple 注册、换一台登录、全部删除，一�
   await assert.rejects(other.client.call('GET', '/conversations'), { code: 'signed_out' });
   assert.deepEqual(other.ended, ['signed_out']);
   await assert.rejects(client.enter('/login/apple', await vouched()), { code: 'signup_needed' });
+});
+
+test('611.8 · 用 Apple 注册、没有口令的人，在手机上也能改 Momo 的名字和语气；别处先改过就不会盖掉', async t => {
+  const { apple, phone } = await install(t);
+  const subject = randomUUID();
+  const vouched = () => apple.statement(subject, nonceOf());
+  const [mine, other] = [phone().client, phone().client];
+  await mine.enter('/register/apple', { ...(await vouched()), ...agreement });
+  await other.enter('/login/apple', await vouched());
+  const agent = async ({ call }: typeof mine) => (await call<Conversations>('GET', '/conversations')).agent!;
+  const { version } = await agent(mine);
+  const written = { name: '小满', description: '养了一盆薄荷', style: '短一点' };
+  const saved = await mine.call<AgentProfile>('PUT', '/agent', { ...written, version });
+  assert.deepEqual(await agent(other), saved);
+  assert.deepEqual([saved.name, saved.style], [written.name, written.style]);
+  await assert.rejects(other.call('PUT', '/agent', { ...written, name: '团子', version }), { code: 'changed' });
+  const wrong = { ...written, name: '#', version: saved.version };
+  await assert.rejects(other.call('PUT', '/agent', wrong), { code: 'invalid_request' });
+  assert.equal((await agent(mine)).name, '小满');
 });
 
 test('615.4 · 不开放注册的服务器答得清楚，App 不会当成登录失效', async t => {

@@ -2,6 +2,7 @@ import { getLocales } from 'expo-localization';
 import {
   accessCopy,
   accountWording,
+  agentCopy,
   devicesCopy,
   displayCopy,
   memoryCopy,
@@ -30,6 +31,7 @@ export const protection = onServer(protectionWording)[language];
 export const access = accessCopy[language];
 export const signup = signupCopy[language];
 export const agreement = signup.notice;
+export const agent = agentCopy[language];
 // The line that is always there follows who can read along (MOMO-US-503).
 export const noticeFor = (staff?: boolean) => (staff === undefined ? protection.notice : watchNotice(language, staff));
 export const onboarding = onboardingText(onServer(onboardingWording)[language], true);

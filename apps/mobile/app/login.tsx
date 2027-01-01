@@ -40,7 +40,7 @@ function AppleButton({ busy, onPress }: { busy: boolean; onPress: () => void }) 
 export default function Login() {
   const router = useRouter();
   const app = useApp();
-  const { expired, staff } = app;
+  const { expired, untold, staff } = app;
   const offered = signupOffered(app);
   const [user, setUser] = useState('');
   const [password, setPassword] = useState('');
@@ -68,6 +68,7 @@ export default function Login() {
       <Words kind="title">{ui('loginTitle')}</Words>
       <Words kind="note">{noticeFor(staff)}</Words>
       {expired && <Words kind="danger">{account.expired}</Words>}
+      {untold && <Words kind="danger">{own.untold}</Words>}
       <Words>{own.loginIntro}</Words>
       <Card>
         <Field

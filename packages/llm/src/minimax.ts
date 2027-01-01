@@ -42,7 +42,7 @@ function decode(value: unknown) {
 }
 
 // The list says nothing about languages, but most ids start with one.
-const languages: Record<string, string> = {
+export const minimaxLanguages: Record<string, string> = {
   arabic: 'ar',
   cantonese: 'yue',
   czech: 'cs',
@@ -68,7 +68,7 @@ const languages: Record<string, string> = {
   vietnamese: 'vi'
 };
 const languageOf = (id: string, name: string) =>
-  languages[id.split('_')[0]!.toLowerCase()] ?? (/\p{Script=Han}/u.test(name) ? 'zh' : 'en');
+  minimaxLanguages[id.split('_')[0]!.toLowerCase()] ?? (/\p{Script=Han}/u.test(name) ? 'zh' : 'en');
 // Who it sounds like is in the name or the description, in Chinese or English.
 const speakers = [
   ['child', /男童|女童/],

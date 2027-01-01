@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import type { Receipt } from '../src/app.ts';
 import { appCopy } from '../src/copy.ts';
 
 // MOMO-US-611 AC 5, 7 and 604 AC 5: whose things stay on the phone. The phone's own storage and network are stand-ins.
@@ -58,6 +59,7 @@ const server = (path: string, body?: any) => {
   if (['/login', '/register', '/login/apple', '/register/apple'].includes(path))
     return Response.json({
       user: body.user ?? 'local:apple-abcdefghjk',
+      login: crypto.randomUUID(),
       access: 'access',
       accessExpires: later(15),
       refresh: 'refresh',
@@ -110,6 +112,62 @@ test('611.7 · 手机的安全存储拒绝保存：不算登录成功，说得�
   phone.refuses = false;
   await app.signIn('xiaoyu', 'secret-one', '手机');
   expect(app.current().stage).toBe('signed_in');
+});
+
+test('611.8 · 改了名字，各页马上用新的；答复来晚、已经换人登录时，不写进后一个人的账号', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  const agent = { name: '小满', description: '', style: '', version: 1 };
+  phone.answer = (path, body) => (path === '/agent' ? Response.json({ ...body, version: 2 }) : server(path, body));
+  await app.saveAgent(agent);
+  expect(app.current().account).toBeUndefined();
+  await app.reloadAccount();
+  await app.saveAgent({ ...agent, version: 2 });
+  expect(app.current().account).toMatchObject({ user: 'xiaoyu', agent: { name: '小满' } });
+  const onItsWay = Promise.withResolvers<Response>();
+  phone.answer = (path, body) =>
+    path === '/agent'
+      ? (onItsWay.promise as unknown as Response)
+      : path === '/conversations'
+        ? Response.json({ user: 'laowang', conversations: [] })
+        : server(path, body);
+  const late = app.saveAgent({ ...agent, name: '团子', version: 2 });
+  await app.signIn('laowang', 'secret-two', '手机');
+  await app.reloadAccount();
+  onItsWay.resolve(Response.json({ ...agent, name: '团子', version: 3 }));
+  await late;
+  expect(app.current().account).toEqual({ user: 'laowang', conversations: [] });
+});
+
+test('611.8 · 写了一半的名字和介绍：登录失效时留着，只给同一个人，不存到手机上；自己返回或退出就没有', async () => {
+  const app = await start();
+  const now = { name: '小满', description: '养了一盆薄荷', style: '' };
+  const draft = { known: [{ ...now, name: 'Momo' }], now };
+  const enter = async (user = 'xiaoyu') => {
+    await app.signIn(user, 'secret-one', '手机');
+    if (user === 'xiaoyu') await app.reloadAccount();
+  };
+  const expire = async () => {
+    phone.answer = ended;
+    await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+    phone.answer = server;
+    app.profileDraft.leave(draft);
+  };
+  await enter();
+  app.profileDraft.leave(draft);
+  expect(app.profileDraft.read()).toBeUndefined();
+  await expire();
+  expect([...phone.kept.keys()]).toEqual([]);
+  await enter();
+  expect(app.profileDraft.read()).toEqual(draft);
+  await app.signOut();
+  await enter();
+  expect(app.profileDraft.read()).toBeUndefined();
+  await expire();
+  await enter('laowang');
+  expect(app.profileDraft.read()).toBeUndefined();
+  await enter();
+  expect(app.profileDraft.read()).toBeUndefined();
 });
 
 test('614.5 · 一页画不出来也记下来，下次打开时报告一次，不带出错的文字', async () => {
@@ -193,6 +251,123 @@ test('611.3 · 退出后手机上什么都不剩；重装后从头开始，换�
   await app.drafts.write('conversation', draft);
   await app.signOut();
   expect([...phone.kept.keys()]).toEqual([]);
+});
+
+test('615 · 退出时服务器没有确认：手机照样清空，登录页说一次，换谁登录以后都不再说', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.signOut();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', untold: false });
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  phone.answer = (path, body) =>
+    path === '/logout' ? Response.json({ error: 'busy', retry: true }, { status: 503 }) : server(path, body);
+  await app.signOut();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', untold: true });
+  expect([...phone.kept.keys()]).toEqual([]);
+  phone.answer = server;
+  await app.signIn('laowang', 'secret-two', '手机');
+  expect(app.current().untold).toBeUndefined();
+  await app.signOut();
+  expect(app.current().untold).toBe(false);
+});
+test('611.3 · 退出时一直没有答复，App 被关掉：下次打开已经退出，没发出去的字也不留', async () => {
+  let app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.drafts.write('conversation', draft);
+  let asked = false;
+  phone.answer = path => {
+    asked ||= path === '/logout';
+    return new Promise(() => {}) as unknown as Response;
+  };
+  void app.signOut();
+  await vi.waitFor(() => expect(asked).toBe(true));
+  expect([...phone.kept.keys()]).toEqual([]);
+  phone.answer = server;
+  vi.resetModules();
+  app = await start();
+  expect(app.current().stage).toBe('signed_out');
+});
+
+test('611.3 · 退出时还在等答复，这时碰屏幕、打字、同意录音，都不会再写到手机上', async () => {
+  let app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  let asked = false;
+  phone.answer = (path, body) => {
+    if (path !== '/logout') return server(path, body);
+    asked = true;
+    return new Promise(() => {}) as unknown as Response;
+  };
+  // Typed just before the tap, and still on its way to the storage.
+  void app.drafts.write('conversation', draft);
+  void app.signOut();
+  await vi.waitFor(() => expect(asked).toBe(true));
+  expect([...phone.kept.keys()]).toEqual([]);
+  await app.active();
+  await app.drafts.write('conversation', { text: '写了一半的话' });
+  await app.agreed.write('momo');
+  expect([...phone.kept.keys()]).toEqual([]);
+  phone.answer = server;
+  vi.resetModules();
+  app = await start();
+  expect([app.current().stage, ...phone.kept.keys()]).toEqual(['signed_out']);
+});
+test('611.3 · 全部删除以后还在等服务器，App 被关掉：手机上只剩查进度的凭证', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  await app.active();
+  await app.drafts.write('conversation', draft);
+  let asked = false;
+  phone.answer = path => {
+    asked ||= path === '/logout';
+    return new Promise(() => {}) as unknown as Response;
+  };
+  const receipt = { id: 'receipt', proof: 'proof', user: 'xiaoyu' } as unknown as Receipt;
+  void app.eraseAll(async () => receipt);
+  await vi.waitFor(() => expect(asked).toBe(true));
+  expect([...phone.kept.keys()]).toEqual(['receipt']);
+});
+test('615 · 退出还在等答复时别人登录了：后来的人留着，登录页不说前一个人的退出，他写的字也照样保存', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  app.visited('conversation');
+  const answer = Promise.withResolvers<Response>();
+  let over = false;
+  phone.answer = (path, body) => {
+    if (path === '/logout') over = true;
+    return path === '/logout' ? (answer.promise as unknown as Response) : over ? ended() : server(path, body);
+  };
+  const leaving = app.signOut();
+  await vi.waitFor(() => expect(over).toBe(true));
+  // The chat page is still there and asks again. The server says that the login is over.
+  await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', expired: false, untold: false, last: undefined });
+  phone.answer = server;
+  await app.signIn('laowang', 'secret-two', '手机');
+  answer.reject(new TypeError('Network request failed'));
+  await leaving;
+  expect(app.current()).toMatchObject({ stage: 'signed_in', untold: undefined });
+  expect(await app.client.user()).toBe('laowang');
+  await app.drafts.write('conversation', draft);
+  expect([...phone.kept.keys()].sort()).toEqual(['drafts', 'tokens']);
+});
+test('615 · 退出没等到答复，但服务器已经说登录停了：不说「没有确认」', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  const answer = Promise.withResolvers<Response>();
+  let over = false;
+  phone.answer = path => {
+    if (path === '/logout') over = true;
+    return path === '/logout' ? (answer.promise as unknown as Response) : ended();
+  };
+  const leaving = app.signOut();
+  await vi.waitFor(() => expect(over).toBe(true));
+  await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+  answer.reject(new TypeError('Network request failed'));
+  await leaving;
+  expect(app.current()).toMatchObject({ stage: 'signed_out', untold: false });
 });
 
 test('604.5, 612.1 · 换一个人登录，不会沿用前一个人对录音的同意', async () => {

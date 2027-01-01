@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { accessCopy } from '@meetmomo/momo-wording';
-import { Failure } from '../src/client.ts';
-import type { CallView, Line } from '../src/line.ts';
+import { Failure, type Client } from '../src/client.ts';
+import { openLine, type CallView, type Dial, type Line, type Sound } from '../src/line.ts';
 import { show } from './page.ts';
 
 // What single pages do by themselves (MOMO-US-509, 611, 612). The phone and the server are stand-ins.
@@ -9,13 +9,20 @@ const phone = vi.hoisted(() => ({
   spoken: [] as string[],
   pushed: [] as string[],
   app: {} as object,
+  // Whoever wants to know that the app came to the front or left it.
+  front: new Set<(state: string) => void>(),
   back: [] as (() => boolean)[],
   language: 'zh',
   state: {} as object,
+  // What was typed about Momo when the login ended.
+  unsaved: undefined as object | undefined,
   call: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
   signIn: (async () => {}) as () => Promise<unknown>,
+  signOut: (async () => {}) as () => Promise<unknown>,
+  reload: (async () => {}) as () => Promise<unknown>,
+  save: (async () => {}) as (edit: object) => Promise<unknown>,
   opened: [] as string[],
   asked: [] as [string, string, { text: string; onPress?: () => void }[]][]
 }));
@@ -30,7 +37,13 @@ vi.mock('react-native', () => {
     ),
     Alert: { alert: (...asked: (typeof phone.asked)[number]) => void phone.asked.push(asked) },
     AccessibilityInfo: { announceForAccessibility: (text: string) => void phone.spoken.push(text) },
-    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    AppState: {
+      currentState: 'active',
+      addEventListener: (_: string, listener: (state: string) => void) => {
+        phone.front.add(listener);
+        return { remove: () => void phone.front.delete(listener) };
+      }
+    },
     BackHandler: {
       addEventListener: (_: string, listener: () => boolean) => {
         phone.back.push(listener);
@@ -62,7 +75,16 @@ vi.mock('../src/app.ts', () => ({
   recover: async () => ((await phone.open()) as { code?: string }).code,
   hasPassword: ({ account }: { account?: object }) => !!account,
   codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
+  signOut: () => phone.signOut(),
   useApp: () => ({ ...phone.app, ...phone.state }),
+  current: () => ({ ...phone.app, ...phone.state }),
+  usesApple: () => false,
+  knowAccount: async () => {},
+  saveAgent: (edit: object) => phone.save(edit),
+  profileDraft: {
+    read: () => phone.unsaved,
+    leave: (draft?: object) => void (phone.unsaved = 'expired' in phone.state ? draft : undefined)
+  },
   forgetVouched() {},
   active: async () => {},
   dial() {},
@@ -76,9 +98,10 @@ vi.mock('../src/app.ts', () => ({
   signupOffered: () => 'closed',
   askSignup: async () => {},
   visited() {},
-  reloadAccount: async () => {}
+  reloadAccount: () => phone.reload()
 }));
-vi.mock('../src/sound.ts', () => ({ microphone: {}, phoneSound() {} }));
+vi.mock('../src/watch.ts', () => ({ useWatch: () => undefined }));
+vi.mock('../src/sound.ts', () => ({ microphone: { state: async () => 'granted' }, phoneSound() {} }));
 vi.mock('../src/apple.ts', () => ({}));
 vi.mock('expo-apple-authentication', () => ({}));
 const { Stack } = await import('expo-router');
@@ -88,14 +111,23 @@ const { default: Recover } = await import('../app/recover.tsx');
 const { default: Help } = await import('../app/settings/help.tsx');
 const { default: Password } = await import('../app/settings/password.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
+const { default: Settings } = await import('../app/settings/index.tsx');
+const { default: LoginPage } = await import('../app/login.tsx');
+const { default: Momo } = await import('../app/settings/momo.tsx');
+const { default: DevicesPage, Link, Login } = await import('../app/settings/devices.tsx');
+const { default: VoicePage } = await import('../app/settings/voice.tsx');
+const { Choices } = await import('../src/choices.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
-const { Button, Field, Problem, Words } = await import('../src/ui.tsx');
-const { failed } = await import('../src/text.ts');
+const { Button, Field, Problem, Toggle, Words } = await import('../src/ui.tsx');
+const { agent: agentText, devices: devicesText, failed, protection, ui } = await import('../src/text.ts');
+const { FlatList, Pressable } = await import('react-native');
 const { appCopy } = await import('../src/copy.ts');
 
 let page: ReturnType<typeof show>;
 beforeEach(() => {
   Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
+  phone.reload = phone.save = async () => {};
+  phone.unsaved = undefined;
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -106,7 +138,18 @@ const options = () => Object.assign({}, ...page.all(Stack.Screen).map(({ props }
 
 // A server that is there or not, and whose news arrive as they do in the app.
 function server() {
-  const mine = { on: true, calls: 'works' as 'works' | 'fails', asked: 0, replies: [] as object[], news: () => {} };
+  const mine = {
+    on: true,
+    calls: 'works' as 'works' | 'fails',
+    asked: 0,
+    replies: [] as object[],
+    news: () => {},
+    // What another phone or page did to the account.
+    account: (() => {}) as (marks: object) => void,
+    // What GET /memory says, and how often it was asked.
+    memory: (): object => ({ enabled: false, candidates: [] }),
+    looked: 0
+  };
   const reach = () => {
     if (!mine.on) throw new Failure('offline', true);
   };
@@ -114,7 +157,10 @@ function server() {
     reach();
     const body = new ReadableStream({
       start(controller) {
-        mine.news = () => controller.enqueue(new TextEncoder().encode('event: change\ndata: {"revision":1}\n\n'));
+        const tell = (event: string, data: object) =>
+          controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        mine.news = () => tell('change', { revision: 1 });
+        mine.account = marks => tell('account', marks);
         mine.news();
       }
     });
@@ -122,7 +168,9 @@ function server() {
   };
   phone.call = async (_, path) => {
     if (path === '/channels') mine.asked++;
+    if (path === '/memory') mine.looked++;
     reach();
+    if (path === '/memory') return mine.memory();
     if (path !== '/channels') {
       const replies = mine.replies.slice(Number(path.split('after=')[1]));
       return { replies, pending: [], cursor: mine.replies.length, more: false, dataVersion: 1 };
@@ -174,29 +222,123 @@ test('611.6 · 打开会话时不念以前的回复，之后来的念一遍', as
   expect(phone.spoken).toEqual(['新的', '又一条']);
 });
 
-test('612.8 · 断线接回后请用户再说一次的那行字，显示时读屏只念一遍，再断一次才再念', () => {
-  let view: CallView = { phase: 'listening', said: '在。' };
+test('113.6 · 长期记忆关着、没有等确认的、或者问不到时，聊天页上什么都没有', async () => {
+  const { mine, reply } = server();
+  const proposed = [{ id: 'a', kind: 'event', state: 'proposed' }];
+  const lines = () => page.all(Words).filter(({ props }) => String(props.children).includes('等你确认'));
+  mine.memory = () => ({ enabled: true, candidates: proposed });
+  page = show(Chat);
+  await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  const answers: (() => object)[] = [
+    () => ({ enabled: false, candidates: proposed }),
+    () => ({ enabled: true, candidates: [] }),
+    () => {
+      throw new Failure('busy', true);
+    }
+  ];
+  for (const answer of answers) {
+    mine.memory = answer;
+    reply('嗯。');
+    await vi.waitFor(() => expect(lines()).toEqual([]));
+    mine.memory = () => ({ enabled: true, candidates: proposed });
+    reply('在。');
+    await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  }
+});
+
+test('113.6 · 在网页上关掉长期记忆或者删了东西，手机聊天页上的那行字马上重新问，别的变化不问', async () => {
+  const { mine } = server();
+  const lines = () => page.all(Words).filter(({ props }) => String(props.children).includes('等你确认'));
+  mine.memory = () => ({ enabled: true, candidates: [{ id: 'a', kind: 'event', state: 'proposed' }] });
+  page = show(Chat);
+  await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  const marks = { settings: 'on', conversations: 'one', data: 1 };
+  mine.account(marks);
+  mine.account({ ...marks, conversations: 'two' });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(mine.looked).toBe(1);
+  mine.memory = () => ({ enabled: false, candidates: [] });
+  mine.account({ ...marks, settings: 'off' });
+  await vi.waitFor(() => expect(lines()).toEqual([]));
+  mine.account({ ...marks, settings: 'off', data: 2 });
+  await vi.waitFor(() => expect(mine.looked).toBe(3));
+});
+
+// A call that does what the test says.
+function calling(view: CallView) {
   let drawn = () => {};
   const line = { get: () => view, subscribe: (draw: () => void) => ((drawn = draw), () => {}) } as unknown as Line;
   const change = (next: Partial<CallView>) => {
     view = { ...view, ...next };
     drawn();
   };
+  return { line, change };
+}
+test('013.2 · Momo 在说时通话页写着「AI 合成声音」，不说时没有；读屏每次通话只念一次', () => {
+  const label = ui('syntheticVoice');
+  expect(label).toBe('AI 合成声音');
+  const marks = () => page.all(Words).filter(({ props }) => props.children === label);
+  let now = calling({ phase: 'listening' });
+  page = show(() => Running({ line: now.line, speech: true, again() {} }));
+  expect([marks(), phone.spoken]).toEqual([[], []]);
+  for (const said of ['在。', '你说。', '我听着。']) {
+    now.change({ phase: 'speaking', said });
+    expect(marks().map(({ props }) => props.kind)).toEqual(['note']);
+    now.change({ phase: 'listening' });
+    expect(marks()).toEqual([]);
+  }
+  expect(phone.spoken).toEqual([label]);
+  // Called again on the same page.
+  const { change } = now;
+  now = calling({ phase: 'speaking' });
+  change({ phase: 'ended' });
+  expect(phone.spoken).toEqual([label, label]);
+});
+
+test('013.2 · 通话里放歌时不标「AI 合成声音」，歌后面 Momo 开口才标、才念', async () => {
+  const label = ui('syntheticVoice');
+  const socket = { readyState: 1, send() {}, close() {} } as unknown as ReturnType<Dial>;
+  const sound = { start: async () => {}, wait: () => new Promise(() => {}) } as unknown as Sound;
+  const client = { server: 'https://momo.test', headers: async () => ({}) } as unknown as Client;
+  const line = openLine(client, () => socket, sound, {});
+  await line.start();
+  const tell = (...messages: object[]) => {
+    for (const message of messages) socket.onmessage!({ data: JSON.stringify(message) });
+  };
+  page = show(() => Running({ line, speech: true, again() {} }));
+  // As the server sends a song (apps/api/src/voice/call.ts): with a number that no message has.
+  const song = [
+    { type: 'speaking', message: 'song', text: '《星空》' },
+    { type: 'state', state: 'speaking' }
+  ];
+  tell({ type: 'ready', call: 'call', resumed: false }, ...song);
+  expect(texts()).toContain('《星空》');
+  expect([texts().includes(label), phone.spoken]).toEqual([false, []]);
+  tell({ type: 'quiet', message: 'song', why: 'done' }, { type: 'state', state: 'listening' });
+  tell({ type: 'speaking', message: 'one', text: '在。' }, { type: 'state', state: 'speaking', message: 'one' });
+  expect([texts().includes(label), phone.spoken]).toEqual([true, [label]]);
+  tell(...song);
+  expect(texts()).not.toContain(label);
+});
+
+test('612.8 · 断线接回后请用户再说一次的那行字，显示时读屏只念一遍，再断一次才再念', () => {
+  const { line, change } = calling({ phase: 'listening', said: '在。' });
   const { sayAgain } = appCopy['zh-CN'].call;
   const lines = () => page.all(Words).filter(({ props }) => props.children === sayAgain);
   page = show(() => Running({ line, speech: true, again() {} }));
-  expect([lines(), phone.spoken]).toEqual([[], []]);
+  const spoken = () => phone.spoken.filter(said => said === sayAgain);
+  expect([lines(), spoken()]).toEqual([[], []]);
   change({ sayAgain: true });
   change({ phase: 'speaking' });
   change({ phase: 'listening' });
   expect(lines()).toHaveLength(1);
   // Not a live region too, or Android would read it a second time.
   expect(lines()[0]!.props.accessibilityLiveRegion).toBeUndefined();
-  expect(phone.spoken).toEqual([sayAgain]);
+  expect(spoken()).toEqual([sayAgain]);
   change({ phase: 'reconnecting', sayAgain: undefined });
   expect(lines()).toEqual([]);
   change({ phase: 'listening', sayAgain: true });
-  expect(phone.spoken).toEqual([sayAgain, sayAgain]);
+  expect(spoken()).toEqual([sayAgain, sayAgain]);
 });
 
 // Everything that leads away from the page by itself. The router keeps an option until the page says another.
@@ -356,6 +498,478 @@ test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关�
   expect(phone.back).toEqual([]);
 });
 
+test('615 · 退出要等服务器时按钮是忙的，不能再点；服务器没有确认时登录页写明去哪里停用', async () => {
+  phone.call = async (_, path) => (path === '/channels' ? { available: {} } : []);
+  phone.state = { account: { user: 'local:xiaoyu' } };
+  for (const [where, label] of [
+    [Settings, ui('logout', { user: 'xiaoyu' })],
+    [Help, protection.panel.logout]
+  ] as const) {
+    const answered = Promise.withResolvers<void>();
+    phone.signOut = () => answered.promise;
+    page = show(where);
+    await settled();
+    expect(buttonOf(label)!.busy).toBe(false);
+    buttonOf(label)!.onPress();
+    expect(buttonOf(label)!.busy).toBe(true);
+    answered.resolve();
+    await settled();
+    expect(buttonOf(label)!.busy).toBe(false);
+    page.close();
+  }
+  phone.state = { untold: true };
+  page = show(LoginPage);
+  await settled();
+  expect(texts()).toContain(own.untold);
+  expect(own.untold).toContain(devicesText.title);
+  page.close();
+  phone.state = { untold: false };
+  page = show(LoginPage);
+  expect(texts()).not.toContain(own.untold);
+});
+
+// The name, the introduction, the style and the voice. `phone.state` is what the server has, once it is read again.
+const own = appCopy['zh-CN'];
+const agentIs = (agent: object) =>
+  void (phone.state = {
+    account: { user: 'local:xiaoyu', agent: { name: 'Momo', description: '', style: '', version: 3, ...agent } }
+  });
+const buttonOf = (label: string) => page.all(Button).find(({ props }) => props.label === label)?.props;
+const texts = () => page.all(Words).map(({ props }) => [props.children].flat().join(''));
+const written = () => page.all(Field).map(({ props }) => props.value);
+const settled = () => vi.advanceTimersByTimeAsync(0);
+// Why something did not work, in the places where a page says so.
+const reasons = () => page.all(Problem).flatMap(({ props }) => (props.error ? failed(props.error) : []));
+test('611.8 · 设置里能改名字、介绍和语气，没存成时写的都还在，说明原因；服务器不能改时没有这一项', async () => {
+  phone.call = async () => ({ available: { speech: false } });
+  phone.state = { account: { user: 'local:xiaoyu' } };
+  page = show(Settings);
+  await settled();
+  expect(buttonOf(ui('agentSettings'))).toBeUndefined();
+  page.close();
+  agentIs({});
+  page = show(Settings);
+  buttonOf(ui('agentSettings'))!.onPress();
+  expect(phone.pushed).toEqual(['/settings/momo']);
+  page.close();
+
+  page = show(Momo);
+  await settled();
+  expect(page.all(Field).map(({ props }) => [props.label, props.maxLength])).toEqual([
+    [agentText.name, 24],
+    [agentText.role, 300],
+    [agentText.style, 120]
+  ]);
+  expect([page.all(Choices), buttonOf(agentText.changeVoice)]).toEqual([[], undefined]);
+  expect(buttonOf(agentText.save)!.disabled).toBe(true);
+  ['小满', '养了一盆薄荷', '短一点'].forEach((text, i) => page.all(Field)[i]!.props.onChangeText(text));
+  const sent: object[] = [];
+  for (const [failure, said] of [
+    [new Failure('offline', true), own.failures.offline],
+    [new Failure('invalid_request', false), agentText.invalidName]
+  ] as const) {
+    phone.save = async edit => {
+      sent.push(edit);
+      throw failure;
+    };
+    buttonOf(agentText.save)!.onPress();
+    await settled();
+    expect(written()).toEqual(['小满', '养了一盆薄荷', '短一点']);
+    expect([...texts(), ...page.all(Problem).map(({ props }) => props.error && failed(props.error))]).toContain(said);
+  }
+  phone.save = async edit => agentIs({ ...edit, version: 4 });
+  buttonOf(agentText.save)!.onPress();
+  await settled();
+  expect(sent[0]).toEqual({ name: '小满', description: '养了一盆薄荷', style: '短一点', voice: undefined, version: 3 });
+  expect(texts()).toContain(agentText.saved);
+  expect(buttonOf(agentText.save)!.disabled).toBe(true);
+});
+test('611.8 · 别处刚改过时不盖掉别处的，写的还在；只是声音换了不算；上次其实存好了就说存好了', async () => {
+  phone.call = async () => ({ available: { speech: false } });
+  const changed = (agent: object) => {
+    phone.save = async () => {
+      agentIs(agent);
+      throw new Failure('changed', false);
+    };
+    buttonOf(agentText.save)!.onPress();
+    return settled();
+  };
+  agentIs({});
+  page = show(Momo);
+  await settled();
+  page.all(Field)[0]!.props.onChangeText('小满');
+  await changed({ name: '团子', version: 4 });
+  expect(texts()).toContain(own.agent.changed);
+  expect([written()[0], buttonOf(agentText.save)!.disabled]).toEqual(['小满', true]);
+  buttonOf(own.agent.restart)!.onPress();
+  await settled();
+  expect([written()[0], texts().includes(own.agent.changed)]).toEqual(['团子', false]);
+  // The reason why it was not saved is gone with what was not saved.
+  expect(reasons()).toEqual([]);
+
+  // Only the voice was changed elsewhere, which is in nobody's way.
+  page.all(Field)[0]!.props.onChangeText('小满');
+  const sent: object[] = [];
+  phone.save = async edit => {
+    sent.push(edit);
+    if (sent.length > 1) return agentIs({ ...edit, version: 6 });
+    agentIs({ name: '团子', voice: 'minimax/b', version: 5 });
+    throw new Failure('changed', false);
+  };
+  buttonOf(agentText.save)!.onPress();
+  await settled();
+  expect(sent.at(-1)).toEqual({ name: '小满', description: '', style: '', voice: 'minimax/b', version: 5 });
+  expect([reasons(), texts().includes(agentText.saved)]).toEqual([[], true]);
+
+  page.all(Field)[2]!.props.onChangeText('短一点 ');
+  await changed({ name: '小满', style: '短一点', voice: 'minimax/b', version: 7 });
+  expect(texts()).toContain(agentText.saved);
+});
+// What the server has, and whether its answers arrive.
+function profile() {
+  const mine = { agent: { name: 'Momo', description: '', style: '', version: 3 }, answers: true };
+  phone.call = async () => ({ available: { speech: false } });
+  phone.reload = async () => agentIs(mine.agent);
+  phone.save = async edit => {
+    const { version } = edit as typeof mine.agent;
+    if (version !== mine.agent.version) throw new Failure('changed', false);
+    mine.agent = { ...mine.agent, ...edit, version: version + 1 };
+    if (!mine.answers) throw new Failure('offline', true);
+    agentIs(mine.agent);
+  };
+  agentIs(mine.agent);
+  return mine;
+}
+const press = (label: string) => {
+  buttonOf(label)!.onPress();
+  return settled();
+};
+test.each([['没有重新读过'], ['回到 App 时重新读过']])(
+  '611.8 · 存好了但答复丢了，再写一点再存：那是自己存的，不说别处改过，两次写的都存好（%s）',
+  async how => {
+    const server = profile();
+    page = show(Momo);
+    await settled();
+    server.answers = false;
+    page.all(Field)[0]!.props.onChangeText('小满');
+    await press(agentText.save);
+    page.all(Field)[2]!.props.onChangeText('短一点');
+    await press(agentText.save);
+    expect(reasons()).toEqual([own.failures.offline]);
+    if (how !== '没有重新读过') for (const listener of phone.front) listener('active');
+    await settled();
+    page.all(Field)[1]!.props.onChangeText('养了一盆薄荷');
+    expect([texts().includes(own.agent.changed), buttonOf(agentText.save)!.disabled]).toEqual([false, false]);
+    server.answers = true;
+    await press(agentText.save);
+    expect(server.agent).toMatchObject({ name: '小满', description: '养了一盆薄荷', style: '短一点' });
+    expect([reasons(), texts().includes(agentText.saved)]).toEqual([[], true]);
+    // Somebody else's is still not written over, also when the page heard of it only while it was being saved.
+    page.all(Field)[0]!.props.onChangeText('小满满');
+    server.agent = { ...server.agent, name: '团子', version: 9 };
+    await press(agentText.save);
+    expect([server.agent.name, texts().includes(own.agent.changed)]).toEqual(['团子', true]);
+  }
+);
+test('611.8 · 保存时登录失效了：同一个人重新登录，再打开这一页，写的都还在，接着能存', async () => {
+  const server = profile();
+  const { save } = phone;
+  page = show(Momo);
+  await settled();
+  page.all(Field)[1]!.props.onChangeText('养了一盆薄荷');
+  phone.save = async () => {
+    throw new Failure('signed_out', false);
+  };
+  await press(agentText.save);
+  phone.state = { ...phone.state, expired: true };
+  page.close();
+  agentIs(server.agent);
+  phone.save = save;
+  page = show(Momo);
+  await settled();
+  expect(written()).toEqual(['Momo', '养了一盆薄荷', '']);
+  await press(agentText.save);
+  expect(server.agent.description).toBe('养了一盆薄荷');
+  // Going back gives up what is not saved, as on every other page.
+  page.all(Field)[0]!.props.onChangeText('小满');
+  page.close();
+  page = show(Momo);
+  await settled();
+  expect(written()[0]).toBe('Momo');
+});
+test('611.8 · Momo 自己的两个声音和名字一起保存；外面的声音另有一页；没开朗读就都没有', async () => {
+  const available: { speech: boolean; speechReceiver?: string; speechService?: string } = { speech: true };
+  phone.call = async () => ({ available });
+  agentIs({});
+  page = show(Momo);
+  await settled();
+  const [choice] = page.all(Choices);
+  expect([choice!.props.label, choice!.props.value]).toEqual([agentText.voice, 'Serena']);
+  choice!.props.onChange('Vivian');
+  let sent: object | undefined;
+  phone.save = async edit => void (sent = edit);
+  buttonOf(agentText.save)!.onPress();
+  await settled();
+  expect(sent).toMatchObject({ name: 'Momo', voice: 'Vivian' });
+  page.close();
+  Object.assign(available, { speechReceiver: 'https://api.minimax.test/v1', speechService: 'minimax' });
+  page = show(Momo);
+  await settled();
+  expect(page.all(Choices)).toEqual([]);
+  expect(texts()).toContain('MiniMax');
+  buttonOf(agentText.changeVoice)!.onPress();
+  expect(phone.pushed).toEqual(['/settings/voice']);
+});
+
+// Two services, one of which reads now.
+const voicesOf = (ids: string[], language = 'zh', speaker?: string) =>
+  ids.map(id => ({ id, name: id.split('/')[1], language, ...(speaker && { speaker }) }));
+const offered = {
+  selected: 'minimax/a',
+  groups: [
+    {
+      service: 'minimax',
+      receiver: 'https://api.minimax.test/v1/t2a',
+      voices: [...voicesOf(['minimax/a', 'minimax/b'], 'zh', 'woman'), ...voicesOf(['minimax/c'], 'pt')]
+    },
+    { service: 'aliyun', receiver: 'https://dashscope.test/api', voices: voicesOf(['aliyun/d'], 'zh', 'man') }
+  ]
+};
+const voicePage = async (speech: boolean) => {
+  // Like the server (MOMO-US-411): a voice of another service reads on only with the address that gets the text from then
+  // on, and otherwise reading aloud goes off.
+  const mine = { speech, voice: 'minimax/a', name: '小满', version: 3, groups: offered.groups };
+  const receiver = () => mine.groups.find(({ service }) => mine.voice.startsWith(service))!.receiver;
+  const tell = () => agentIs({ name: mine.name, voice: mine.voice, version: mine.version });
+  phone.reload = async () => tell();
+  phone.call = async (_, path) =>
+    path === '/voices'
+      ? { selected: mine.voice, groups: mine.groups }
+      : { speech: mine.speech, available: { speechReceiver: receiver() } };
+  const sent: object[] = [];
+  phone.save = async edit => {
+    const { voice, version, speechReceiver } = edit as { voice: string; version: number; speechReceiver?: string };
+    sent.push(edit);
+    if (version !== mine.version) throw new Failure('changed', false);
+    if (!mine.groups.some(({ voices }) => voices.some(({ id }) => id === voice)))
+      throw new Failure('invalid_request', false);
+    const before = receiver();
+    Object.assign(mine, { voice, version: version + 1 });
+    if (receiver() !== before && speechReceiver !== receiver()) mine.speech = false;
+    tell();
+  };
+  tell();
+  page = show(VoicePage);
+  await settled();
+  return { mine, sent };
+};
+// Picks a voice and gives what is asked then.
+const picked = (id: string) => {
+  rows()
+    .find(row => row.id === id)!
+    .onPress();
+  return asked();
+};
+const asked = () => {
+  const [title, message, [no, yes]] = phone.asked.at(-1)!;
+  return { title, message, no: no!.text, yes: yes!.text, agree: () => (yes!.onPress!(), settled()) };
+};
+const rows = () => {
+  const { data, renderItem } = page.all(FlatList)[0]!.props;
+  return (data as { id: string }[]).map(item => {
+    const row = show(() => renderItem({ item }));
+    return { id: item.id, ...row.all(Pressable)[0]!.props };
+  });
+};
+const choices = (label: string) => page.all(Choices).find(({ props }) => props.label === label)?.props;
+test('611.8 · 换声音的一页：正在用的有标记，能换供应商、按语言和男女筛选，搜索查全部语言', async () => {
+  await voicePage(false);
+  const { voices: text } = agentText;
+  expect(rows().map(({ id, accessibilityState }) => [id, accessibilityState.checked])).toEqual([
+    ['minimax/a', true],
+    ['minimax/b', false]
+  ]);
+  expect(rows()[0].accessibilityLabel).toBe('a · 使用中');
+  expect(texts()).toContain(own.agent.sample);
+  choices(text.language).onChange('other');
+  expect(rows().map(({ accessibilityLabel }) => accessibilityLabel)).toEqual(['c · 葡萄牙语']);
+  page.all(Field)[0]!.props.onChangeText('葡萄牙');
+  expect(rows().map(({ id }) => id)).toEqual(['minimax/c']);
+  page.all(Field)[0]!.props.onChangeText('MINIMAX/');
+  expect(rows()).toHaveLength(3);
+  choices(text.speaker).onChange('man');
+  expect([rows(), texts().includes(text.empty)]).toEqual([[], true]);
+  page.all(Field)[0]!.props.onChangeText('');
+  choices(text.services).onChange('aliyun');
+  expect(rows().map(({ id }) => id)).toEqual(['aliyun/d']);
+});
+test('411.5 · 手机上换声音：换之前写明文字发给谁、哪个地址，朗读开着要点同意，只把看过的地址带上', async () => {
+  const { voices: text } = agentText;
+  const { sent, mine } = await voicePage(true);
+  // The same service gets the same text as before, so there is nothing to agree to.
+  const near = picked('minimax/b');
+  expect([near.title, near.message, near.yes]).toEqual(['已选 b · MiniMax', undefined, text.use]);
+  choices(text.services).onChange('aliyun');
+  const far = picked('aliyun/d');
+  expect(far.message).toMatch(/^自动朗读开着。.*改发给阿里云百炼（dashscope\.test）/);
+  expect([far.no, far.yes]).toEqual([text.cancel, text.agree]);
+  expect(sent).toEqual([]);
+  await far.agree();
+  const saved = { name: '小满', description: '', style: '', version: 3 };
+  expect(sent).toEqual([{ ...saved, voice: 'aliyun/d', speechReceiver: 'https://dashscope.test/api' }]);
+  expect([mine.speech, rows()[0].accessibilityState.checked, texts().includes(own.agent.silent)]).toEqual([
+    true,
+    true,
+    false
+  ]);
+  page.close();
+
+  // Reading aloud is off: nothing is agreed to here, so no address goes along.
+  const off = await voicePage(false);
+  choices(text.services).onChange('aliyun');
+  const ask = picked('aliyun/d');
+  expect([ask.message, ask.yes]).toEqual([text.receiver('阿里云百炼', 'dashscope.test'), text.use]);
+  await ask.agree();
+  expect(off.sent).toEqual([{ ...saved, voice: 'aliyun/d' }]);
+});
+test('411.5 · 手机上看着音色时，在别处打开了朗读：回到 App 重新读，没来得及就再问一次，不会悄悄关掉朗读', async () => {
+  const { voices: text } = agentText;
+  const { mine, sent } = await voicePage(false);
+  choices(text.services).onChange('aliyun');
+  const old = picked('aliyun/d');
+  mine.speech = true;
+  await old.agree();
+  expect(sent).toEqual([]);
+  expect(asked().message).toMatch(/^自动朗读开着。/);
+  await asked().agree();
+  expect([sent.length, mine.speech, mine.voice]).toEqual([1, true, 'aliyun/d']);
+  page.close();
+
+  const back = await voicePage(false);
+  back.mine.speech = true;
+  for (const listener of phone.front) listener('active');
+  await settled();
+  choices(text.services).onChange('aliyun');
+  expect(picked('aliyun/d').message).toMatch(/^自动朗读开着。/);
+});
+test('411.5 · 换音色时那家的地址已经变了，朗读因此关掉：页面说出来', async () => {
+  const { mine } = await voicePage(true);
+  choices(agentText.voices.services).onChange('aliyun');
+  const ask = picked('aliyun/d');
+  mine.groups = mine.groups.map(group => ({ ...group, receiver: `${group.receiver}/v2` }));
+  await ask.agree();
+  expect([mine.voice, mine.speech, texts().includes(own.agent.silent)]).toEqual(['aliyun/d', false, true]);
+  expect(own.agent.silent).toContain(own.speech.label);
+  expect(appCopy.en.agent.silent).toContain(appCopy.en.speech.label);
+});
+test('611.8 · 声音没换成：说明原因，原来的还是原来的。等的时候写着正在更换，各行变淡', async () => {
+  const { mine } = await voicePage(false);
+  const { save } = phone;
+  const { saving } = agentText.voices;
+  const look = () => rows().map(({ style, disabled }) => [style.flat().some(s => s?.opacity), disabled]);
+  const answer = Promise.withResolvers<void>();
+  phone.save = () => answer.promise;
+  const ask = picked('minimax/b');
+  expect([texts().includes(saving), look()]).toEqual([
+    false,
+    [
+      [false, true],
+      [false, false]
+    ]
+  ]);
+  await ask.agree();
+  expect([texts().includes(saving), look()]).toEqual([
+    true,
+    [
+      [true, true],
+      [true, true]
+    ]
+  ]);
+  expect(phone.spoken).toEqual([saving]);
+  answer.reject(new Failure('offline', true));
+  await settled();
+  expect([texts().includes(saving), texts().includes(own.failures.offline)]).toEqual([false, true]);
+  expect(rows().map(({ accessibilityState }) => accessibilityState.checked)).toEqual([true, false]);
+
+  // It was saved, and only the answer got lost. Another one can be picked at once.
+  phone.save = async edit => {
+    await save(edit);
+    agentIs({ name: '小满', voice: 'minimax/a' });
+    throw new Failure('offline', true);
+  };
+  await picked('minimax/b').agree();
+  phone.save = save;
+  await picked('minimax/b').agree();
+  expect([mine.voice, texts().includes(own.failures.changed), rows()[1].accessibilityState.checked]).toEqual([
+    'minimax/b',
+    false,
+    true
+  ]);
+});
+test('611.8 · 选的音色已经没有了，或者那家暂时读不到：说现在用不了，不让人更新 App，列表重新读', async () => {
+  const { mine } = await voicePage(false);
+  const ask = picked('minimax/b');
+  const [minimax, aliyun] = offered.groups;
+  mine.groups = [{ ...minimax!, voices: minimax!.voices.filter(({ id }) => id !== 'minimax/b') }, aliyun!];
+  await ask.agree();
+  expect(texts()).toContain(own.agent.gone);
+  expect(texts()).not.toContain(own.failures.refused);
+  expect(rows().map(({ id }) => id)).toEqual(['minimax/a']);
+});
+
+test('613.6 · 设备与登录：每一种没做成都说自己的原因，已经停掉的再停算做成，列表都重新读', async () => {
+  const { errors } = devicesText;
+  const login = { id: 'login-1', client: 'device', name: '客厅', current: false, last_used: new Date().toISOString() };
+  const device = { id: 'login-1', recall: false, remember: false, outdated: true };
+  const state = { devices: [device], memory: true, address: 'wss://momo.test/xiaozhi', receiver: 'https://asr.test' };
+  let refusal = '';
+  let reads = 0;
+  phone.call = async (method, path) => {
+    if (method === 'GET') return ((reads += 1), path === '/sessions' ? [login] : state);
+    throw new Failure(refusal, false);
+  };
+  page = show(DevicesPage);
+  await settled();
+  const row = () => show(() => Login(page.all(Login)[0]!.props));
+  const press = (shown: typeof page, label: string) =>
+    shown
+      .all(Button)
+      .find(({ props }) => props.label === label)!
+      .props.onPress();
+  const refused = async (code: string, ask: () => void) => {
+    const before = reads;
+    refusal = code;
+    ask();
+    await settled();
+    expect(reads).toBe(before + 2);
+    return texts().filter(said => Object.values(errors).includes(said));
+  };
+  const recall = () => row().all(Toggle)[0]!.props.onChange(true);
+  expect(await refused('changed', recall)).toEqual([errors.memory]);
+  expect(await refused('not_found', recall)).toEqual([errors.unavailable]);
+  expect(await refused('changed', () => press(row(), devicesText.agree))).toEqual([errors.receiver]);
+  const rename = () => {
+    const open = row();
+    press(open, devicesText.rename);
+    press(open, devicesText.save);
+  };
+  expect(await refused('not_found', rename)).toEqual([errors.unavailable]);
+  const stop = () => {
+    const open = row();
+    press(open, devicesText.unlink);
+    press(open, devicesText.confirmUnlink);
+  };
+  expect(await refused('not_found', stop)).toEqual([]);
+  expect(await refused('offline', stop)).toEqual([errors.unavailable]);
+  const link = () =>
+    show(() => Link(page.all(Link)[0]!.props))
+      .all(Button)[0]!
+      .props.onPress();
+  expect(await refused('not_found', link)).toEqual([errors.code]);
+  expect(await refused('changed', link)).toEqual([errors.receiver]);
+  expect(await refused('too_many', link)).toEqual([errors.limited]);
+});
+
 test('503 · App 里的说明旧了，同意不了时说明要更新 App，不让人来回转', async () => {
   phone.state = { account: { agreed: false, conversations: [] } };
   phone.call = async () => {
@@ -479,5 +1093,45 @@ test.each([
     expect(phone.opened).toEqual([]);
     buttons(label)[0]!.props.onPress();
     expect(phone.opened).toEqual(['https://momo.test']);
+  }
+);
+
+test.each([
+  ['zh', '有 2 项记忆等你确认'],
+  ['en', '2 memories wait for your confirmation']
+])(
+  '113.6 · 聊天页写明有几项记忆等确认，点了去「记忆与数据」。到前台和来了回复才问，不按时间问（%s）',
+  async (language, line) => {
+    phone.language = language;
+    vi.resetModules();
+    const { default: Chat } = await import('../app/chat/[id].tsx');
+    const { Pressable } = await import('react-native');
+    const { Words } = await import('../src/ui.tsx');
+    const { mine, reply } = server();
+    const candidates = [
+      { id: 'a', kind: 'event', state: 'proposed', proposal: { title: '体检' } },
+      // A kind this app does not know yet waits all the same.
+      { id: 'b', kind: 'later', state: 'proposed' },
+      { id: 'c', kind: 'habit', state: 'confirmed' }
+    ];
+    mine.memory = () => ({ enabled: true, candidates });
+    page = show(Chat);
+    const said = () => page.all(Words).map(({ props }) => String(props.children));
+    await vi.waitFor(() => expect(said()).toContain(line));
+    expect(said().join()).not.toContain('体检');
+    const button = page.all(Pressable).find(({ props }) => props.children.props?.children === line)!;
+    expect(button.props.accessibilityRole).toBe('button');
+    button.props.onPress();
+    expect(phone.pushed).toEqual(['/settings/memory']);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(mine.looked).toBe(1);
+    // Nothing waits any more: known as soon as the app is back in front.
+    mine.memory = () => ({ enabled: true, candidates: candidates.slice(2) });
+    for (const listener of phone.front) listener('active');
+    await vi.waitFor(() => expect(said()).not.toContain(line));
+    mine.memory = () => ({ enabled: true, candidates });
+    reply('在。');
+    await vi.waitFor(() => expect(said()).toContain(line));
+    expect(mine.looked).toBe(3);
   }
 );

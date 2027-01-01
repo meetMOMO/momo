@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { captureLog } from '@meetmomo/momo-probe/log';
 import { outsideVoice } from '@meetmomo/momo-contract';
+import { languageName } from '../../wording/src/languages.ts';
 import { bailianSpeech } from '../dist/index.js';
 
 // MOMO-US-411: Bailian reads one reply. One request makes it, a second one fetches the recording.
@@ -187,10 +188,13 @@ test('411.2 · 编号不重复、都能保存，同名的靠型号分得开', as
     { id: 'longanyang', name: '龙安洋', description: '男 · 阳光大男孩 · CosyVoice 3', language: 'zh', speaker: 'man' }
   ]);
   expect(voices.find(({ name }) => name === '顽屁小孩')?.speaker).toBe('child');
-  // The page writes out each language.
-  for (const page of ['zh-CN', 'en']) {
+  // The page writes out each language, and so does the phone, which has a list of its own.
+  for (const page of ['zh-CN', 'en'] as const) {
     const names = new Intl.DisplayNames([page], { type: 'language' });
-    for (const { language } of voices) expect(names.of(language)).not.toBe(language);
+    for (const { language } of voices) {
+      expect(names.of(language)).not.toBe(language);
+      expect(languageName(page, language)).not.toBe(language.toUpperCase());
+    }
   }
   // Only the robot sounds like nobody.
   expect(new Set(voices.filter(({ speaker }) => !speaker).map(({ name }) => name))).toEqual(new Set(['龙机器']));

@@ -1,5 +1,5 @@
 import type { VoiceEnd, VoiceProblem } from '@meetmomo/momo-contract/voice';
-import { phoneNames, type UiLanguage } from '@meetmomo/momo-wording';
+import { devicesCopy, phoneNames, uiWording, type UiLanguage } from '@meetmomo/momo-wording';
 
 // What only the app says (MOMO-US-611, 612). Everything the page says too lives in packages/wording.
 export type AppCopy = {
@@ -34,6 +34,8 @@ export type AppCopy = {
     more: string;
   };
   loginIntro: string;
+  // Logged out on the phone, while the server gave no answer or not the one that counts.
+  untold: string;
   // Where a temporary password is taken.
   openPage: string;
   // What reads differently from the page's signup (MOMO-US-615).
@@ -84,7 +86,11 @@ export type AppCopy = {
   clientName: Record<'ios' | 'android', string>;
   systemSettings: string;
   microphone: { label: string; on: string; off: string; ask: string };
+  // The same switch as on the page and the watch. Of the phone it only reaches the calls.
   speech: { label: string; hint: (receiver?: string) => string };
+  // The page for the name, the introduction, the style and the voice. `changed`: saved somewhere else meanwhile. `gone`:
+  // the service does not offer the voice, or does not answer. `silent`: the voice was changed, and reading aloud went off.
+  agent: { changed: string; restart: string; voices: string; sample: string; gone: string; silent: string };
   // Bluetooth on this phone, for the round display (MOMO-US-627). `oldAndroid`: why the system asks for the location.
   // `failed`: the system did not search, which Android does after a few searches in a row.
   display: { unsupported: string; failed: string; oldAndroid: string; location: string };
@@ -154,6 +160,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       more: '外部服务会按自己的规则保留收到的内容，Momo 删不掉那一份。'
     },
     loginIntro: '账号、对话和记忆都存在 Momo 的服务器上，这台手机不保存聊天内容。',
+    untold: `这台手机已经退出，但服务器没有确认，那边的这次登录可能还在。可以在别的设备上，或者重新登录以后，到「${devicesCopy['zh-CN'].title}」里停用它。`,
     openPage: '用浏览器打开 Momo 的网页',
     signup: {
       outdated: '要注册新账号，请先更新 App。',
@@ -211,8 +218,9 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         watch_offline: '手表连不上服务器。请检查手表的网络，再试一次。',
         watch_other_server: '手表和手机上的 Momo 连的不是同一台服务器，不能一起用。请把两边都更新到同一个版本。',
         watch_app_outdated: '手表上的 Momo 太旧了。请等手表更新完，再试一次。',
-        watch_too_many: '试的次数太多了。请过 15 分钟再试，或者在手表上输账号和口令。',
-        watch_server_outdated: '这台服务器还不能让手机帮手表登录。请在手表上输账号和口令。',
+        watch_too_many: '试的次数太多了。请过 15 分钟再试。有口令的账号，也可以直接在手表上登录。',
+        watch_server_outdated:
+          '这台服务器还不能让手机帮手表登录。有口令的账号可以直接在手表上登录，通过 Apple 注册的要等服务器更新。',
         watch_failed: '手表没有登录成功。请关掉手表上的 Momo 重新打开，再试一次。'
       }
     },
@@ -233,7 +241,15 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     speech: {
       label: '把回复念出来',
       hint: receiver =>
-        receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。关掉后只显示文字。` : '关掉后只显示文字。'
+        `在手机上只管通话，打字聊天不会念。网页、手表和小智设备也用这个开关。${receiver ? `打开后，回复的文字会发给 ${receiver} 变成声音。` : ''}关掉后只显示文字。`
+    },
+    agent: {
+      changed: '别处刚改过这些，现在不能直接保存。你写的还在，想留下就先复制。',
+      restart: '换成现在保存的',
+      voices: '都是 AI 合成的声音。',
+      sample: `想先听一听，可以在网页的「${uiWording.table['zh-CN'].agentSettings}」里试听。`,
+      gone: '这个音色现在用不了，还是用原来的。可以选别的，或者过一会儿再试。',
+      silent: '音色换好了，但朗读现在关着。想听，就到「设置」里重新打开「把回复念出来」。'
     },
     display: {
       unsupported: '这台手机不能用蓝牙设置圆屏。',
@@ -358,6 +374,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       more: 'Outside services keep what they receive under their own rules, and Momo cannot delete that copy.'
     },
     loginIntro: 'Your account, conversations and memory are on Momo’s server. This phone keeps none of the chat.',
+    untold: `This phone is logged out, but the server did not confirm it, so this login may still be active there. You can stop it under “${devicesCopy.en.title}” on another device, or after you log in again.`,
     openPage: 'Open Momo in the browser',
     signup: {
       outdated: 'To create a new account, please update the app first.',
@@ -421,9 +438,10 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         watch_other_server:
           'Momo on the watch and Momo on the phone use different servers, so they cannot work together. Update both to the same version.',
         watch_app_outdated: 'Momo on the watch is too old. Wait for the watch to update and try again.',
-        watch_too_many: 'Too many tries. Wait 15 minutes, or type your account and password on the watch.',
+        watch_too_many:
+          'Too many tries. Wait 15 minutes. An account that has a password can also log in on the watch itself.',
         watch_server_outdated:
-          'This server cannot log in the watch from the phone yet. Type your account and password on the watch.',
+          'This server cannot log in the watch from the phone yet. An account with a password can log in on the watch itself. One made with Apple has to wait until the server is updated.',
         watch_failed: 'The watch could not log in. Close Momo on the watch, open it again and try once more.'
       }
     },
@@ -444,9 +462,17 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
     speech: {
       label: 'Read replies aloud',
       hint: receiver =>
-        receiver
-          ? `When on, the text of replies is sent to ${receiver} to be turned into sound. When off, replies are only shown.`
-          : 'When off, replies are only shown.'
+        `On the phone this is for voice calls. Replies in a typed chat are not read. The web page, the watch and Xiaozhi devices use the same switch.${receiver ? ` When on, the text of replies is sent to ${receiver} to be turned into sound.` : ''} When off, replies are only shown.`
+    },
+    agent: {
+      changed:
+        'This was just changed somewhere else, so it cannot be saved as it is. Your text is still here. Copy it if you want to keep it.',
+      restart: 'Show what is saved now',
+      voices: 'All voices are AI-generated.',
+      sample: `To listen to them first, open “${uiWording.table.en.agentSettings}” on the web page.`,
+      gone: 'This voice cannot be used right now, so the one from before stays. Pick another one, or try again later.',
+      silent:
+        'The voice was changed, but reading aloud is now off. To hear replies, turn on “Read replies aloud” again in “Settings”.'
     },
     display: {
       unsupported: 'This phone cannot set up a round display over Bluetooth.',

@@ -57,6 +57,7 @@ public final class Session {
     // Somebody else may have signed in while an answer was on its way (MOMO-US-609).
     guard account.user == holder?.user else { return }
     self.account = account
+    if account.agreed == true { open?.agreed() }
     let channels: Channels = try await client.call("GET", "/channels")
     if account.user == holder?.user { self.channels = channels }
   }

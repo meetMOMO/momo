@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import {
   signupNoticeVersion,
+  type AgentProfile,
   type AppTokens,
   type Conversations,
   type DeletionReceipt,
@@ -55,6 +56,8 @@ type State = {
   stage: Stage;
   // The login ended by itself, so the login page says why and the user comes back to where they were.
   expired: boolean;
+  // Logged out on this phone, and the server did not confirm it. The login page says so until somebody logs in.
+  untold?: boolean;
   account?: Conversations;
   // Whether staff can read along at the moment (MOMO-US-503). Unknown until the server has said so.
   staff?: boolean;
@@ -92,9 +95,13 @@ export const client = apiClient({
   vault: { read: () => load<AppTokens>('tokens'), write: tokens => save('tokens', tokens) },
   ended(why) {
     if (why === 'app_outdated') set({ stage: 'outdated' });
+    // It was ended by logging out, so there is nothing to explain.
+    else if (leaving) signedOut(false);
     else if (!erasing) set({ stage: 'signed_out', expired: true });
   }
 });
+// Somebody is logging out, which can take long. From then on nothing of theirs is written to this phone any more.
+let leaving: object | undefined;
 
 // What was typed and not sent, the latest few. The user name says whose they are.
 type Drafts = { user: string; drafts: [id: string, draft: Draft][] };
@@ -109,6 +116,7 @@ export const drafts: DraftBox = {
     writing = writing
       .catch(() => {})
       .then(async () => {
+        if (leaving) return;
         const { user, drafts } = await kept();
         const others = drafts.filter(([key]) => key !== id).slice(0, 4);
         // The login may have ended while it was being sent. It is still the same person's.
@@ -118,6 +126,20 @@ export const drafts: DraftBox = {
         });
       });
     return writing;
+  }
+};
+
+// What is being typed on the page about Momo. `known` is what was saved when that began, and what went out since then
+// without a clear answer: one of them is what the server has, unless somebody else changed it. `voice`: once one is picked.
+type Written = Pick<AgentProfile, 'name' | 'description' | 'style'>;
+export type ProfileDraft = { known: Written[]; now: Written & Pick<AgentProfile, 'voice'> };
+let unsaved: { user: string; draft: ProfileDraft } | undefined;
+export const profileDraft = {
+  read: () => (unsaved && unsaved.user === state.account?.user ? unsaved.draft : undefined),
+  // When the page goes away. Whoever goes back gives it up. Whose login has ended finds it again, unless the app was closed.
+  leave(draft?: ProfileDraft) {
+    const { expired, account } = state;
+    unsaved = draft && expired && account ? { user: account.user, draft } : undefined;
   }
 };
 
@@ -228,10 +250,14 @@ type Body = { user?: string; [field: string]: unknown };
 async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest[] = [{}]) {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
   const name = await client.enter(way, { ...body, clientName, timezone: timeZone });
+  leaving = undefined;
   // Someone else's drafts are none of this account's business.
   await writing.catch(() => {});
   const same = (state.account?.user ?? (await kept()).user) === name;
-  if (!same) await save('drafts', undefined);
+  if (!same) {
+    unsaved = undefined;
+    await save('drafts', undefined);
+  }
   // A code stands in for a password, and with Apple there is none.
   const { code, missed } = await newCode(way.endsWith('/apple') ? [] : ways);
   // A recovery whose answer got lost may have used up the code they have. Only they know whether it did, so none is made
@@ -241,6 +267,7 @@ async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest
   set({
     stage: 'signed_in',
     expired: false,
+    untold: undefined,
     account: undefined,
     last: same ? state.last : undefined,
     recoveryCode: code,
@@ -315,21 +342,36 @@ export const hasPassword = ({ account }: State) => !!account && (account.signIn?
 export const usesApple = ({ account }: State) => !!account?.signIn?.includes('apple');
 export const codeKept = () => set({ recoveryCode: undefined, codeMissed: undefined });
 export async function signOut() {
-  await client.logout();
-  await clear();
+  const mine = (leaving = {});
+  try {
+    // Before the server is told, which may take long and not outlive the app, and again for an export made meanwhile.
+    await clear();
+    const heard = await client.logout();
+    // Somebody has logged in meanwhile. What is here now is theirs.
+    if (leaving !== mine) return;
+    await clear();
+    signedOut(!heard);
+  } finally {
+    if (leaving === mine) leaving = undefined;
+  }
+}
+const signedOut = (untold: boolean) =>
   set({
     stage: 'signed_out',
     expired: false,
+    untold,
     account: undefined,
     last: undefined,
     rest: undefined,
     recoveryCode: undefined,
     codeMissed: undefined
   });
-}
 async function clear() {
   stretch = undefined;
+  unsaved = undefined;
   dropExports();
+  // What was typed just before is on its way there.
+  await writing.catch(() => {});
   for (const name of ['drafts', 'agreed', 'rest']) await save(name, undefined);
 }
 export async function reloadAccount() {
@@ -337,6 +379,16 @@ export async function reloadAccount() {
   const account = await client.call<Conversations>('GET', '/conversations');
   // Somebody else may have logged in while it was on its way (MOMO-US-604).
   if (account.user === (await client.user())) set({ account });
+}
+// The name, the introduction, the style and the voice. What the server answers holds from here on, also in the titles.
+// `speechReceiver`: where the text of replies goes with that voice, as the user has just read it (MOMO-US-411).
+type AgentEdit = Pick<AgentProfile, 'name' | 'description' | 'style' | 'voice' | 'version'> & {
+  speechReceiver?: string;
+};
+export async function saveAgent(edit: AgentEdit) {
+  const user = await client.user();
+  const agent = await client.call<AgentProfile>('PUT', '/agent', edit);
+  if (state.account?.user === user) set({ account: { ...state.account!, agent } });
 }
 // Where it matters what kind of account it is, and the list of conversations may not have got an answer.
 export const knowAccount = async () => {
@@ -351,12 +403,17 @@ export const agreed = {
     const record = await load<{ user: string; receiver: string }>('agreed');
     return record && record.user === (await client.user()) ? record : undefined;
   },
-  write: async (receiver: string) => save('agreed', { user: await client.user(), receiver })
+  async write(receiver: string) {
+    const user = await client.user();
+    if (!leaving) await save('agreed', { user, receiver });
+  }
 };
 
 // The whole account is gone, and with it every login. Only the receipt stays, to see how far the deletion is.
 async function erased(receipt: Receipt) {
   await save('receipt', receipt);
+  // Before the logout, which may not outlive the app, and after it, as in `signOut`.
+  await clear();
   await client.logout();
   await clear();
   set({ stage: 'deleted', receipt, account: undefined, last: undefined, expired: false, rest: undefined });
@@ -386,6 +443,7 @@ export async function active() {
   const user = state.stage === 'signed_in' && state.account?.user;
   if (!user) return;
   stretch ??= await load<RestRecord>('rest');
+  if (leaving) return;
   const now = Date.now();
   const same = stretch?.user === user;
   const { record, hours } = check(stretch, user, now);
