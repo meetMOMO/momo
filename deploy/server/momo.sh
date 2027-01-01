@@ -253,11 +253,26 @@ duty_gaps() {
 desk_gap() {
   local all
   all=$(psql "$1" -c "select disabled_at is null,name from admin.operators where role in ('duty','admin')" </dev/null 2>/dev/null) ||
-    { say '- 读不出后台账号，看 ./momo.sh status' && return; }
+    { say '- 读不出后台账号，看 ./momo.sh logs postgres' && return; }
   case $'\n'$all in
     *$'\n''t|'*) ;;
     $'\n') say '- 没有能登录后台的值班账号，运行 ./momo.sh operator add <账号名> duty' ;;
     *) say '- 没有能登录后台的值班账号，运行 ./momo.sh operator enable <账号名>' ;;
+  esac
+}
+# The chat service cannot see who is let into the console. So signup goes on when the last of them goes, and somebody has to
+# be told.
+tell_desk() {
+  local gap
+  gap=$(desk_gap "$1")
+  case $gap in
+    '') ;;
+    *读不出*) say "注意：${gap#- }" ;;
+    *)
+      say "注意：危机个案现在没有人能打开，因为：
+$gap"
+      [ "$(switched "$1" registration 2>/dev/null)" != t ] || say '新的注册不会自己停下。补好以前，先运行 ./momo.sh signup close。'
+      ;;
   esac
 }
 # The same, and whether they can open the case. Only `signup open` asks for the address of the console as well.
@@ -513,6 +528,7 @@ $gaps"
     elif [ ! -f evidence/duty.json ]; then
       say '注意：还不知道通知能不能送到值班群。运行 ./momo.sh duty test 发一条测试通知。'
     fi
+    tell_desk "$version"
   fi
   tell_regions "$version"
   tell_stopped "$version"
@@ -728,6 +744,7 @@ status() {
       f) say '调试开关：关' ;;
       *) say '调试开关：读不出' ;;
     esac
+    tell_desk "$now"
   fi
   tell_regions "$now"
   tell_stopped "$now"
@@ -792,8 +809,9 @@ ${missing}
 $later}"
       psql "$version" -c "select admin.set_switch('registration',true)" </dev/null >/dev/null
       now_public
-      say '邀请注册已打开。拿到邀请码的人可以注册了。以后少了其中一条，新的注册会自动停下。'
-      say '后台的网址只在打开时核对。以后要去掉它，先运行 ./momo.sh signup close。'
+      say '邀请注册已打开。拿到邀请码的人可以注册了。'
+      say '有两条只在打开时核对：后台有网址，有值班员或管理员能登录。以后没有了，注册不会自己停，要先运行 ./momo.sh signup close。'
+      say '别的条件以后少了一条，新的注册会自动停下。'
       say '提醒：打开前，负责人要按准入清单确认过。'
       tell_filing "$version"
       [ -z "$later" ] || say "$later"
@@ -807,6 +825,7 @@ $later}"
       case $open:$anyone in t:1) say '注册：开，谁都可以注册' ;; t:) say '邀请注册：开' ;; *) say '注册：关' ;; esac
       [ "$open" != t ] || [ -n "$anyone" ] || [ -z "$blockers" ] || say "现在不接受新的注册，因为：
 ${blockers}"
+      [ "$open" != t ] || tell_desk "$version"
       psql "$version" -F '  ' -c "select id,used||'/'||uses||' 人',to_char(expires_at at time zone 'Asia/Shanghai','YYYY-MM-DD HH24:MI')||' 到期',
         case when revoked_at is not null then '已作废' when expires_at<=now() then '已过期' when used>=uses then '已用完' else '可用' end
         from admin.invitations order by created_at desc limit 20" </dev/null
@@ -823,6 +842,7 @@ invite() {
     say '注意：注册现在关着，这个码要等 ./momo.sh signup open 以后才能用。'
   else
     tell_stopped "$(saved current)"
+    tell_desk "$(saved current)"
   fi
 }
 uninvite() {
@@ -854,6 +874,7 @@ operator() {
         t:disable) say "$name 已停用，正在用的登录也结束了。" ;;
         *) say "$name 本来就是这样，没有改动。" ;;
       esac
+      [ "$1" = enable ] || tell_desk "$version"
       return
       ;;
   esac

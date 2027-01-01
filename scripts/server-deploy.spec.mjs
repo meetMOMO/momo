@@ -915,6 +915,39 @@ test('404 · 发邀请码时注册关着，或者开着却不接受新的注册�
   assert.equal(said(), '注意：邀请注册开着，但现在不接受新的注册，因为：\n- 回复还在用外部模型\n');
 });
 
+test('206.5、504 · 开着注册时，最后一个能打开个案的账号没有了，停用它的命令、部署、status、发邀请码都当场说明，不说会自己停', t => {
+  const it = deployed(t);
+  it.answer('operators', 'lin duty on\nwang admin on\nzhao ops on\n');
+  const opened = it.run('signup', 'open');
+  assert.match(opened.stdout, /\n有两条只在打开时核对：后台有网址，有值班员或管理员能登录。以后没有了，注册不会自己停/);
+  assert.match(opened.stdout, /\n别的条件以后少了一条，新的注册会自动停下。\n/);
+  it.answer('registration', 't\n');
+  const nobody =
+    /注意：危机个案现在没有人能打开，因为：\n- 没有能登录后台的值班账号，运行 \.\/momo\.sh operator enable <账号名>\n/;
+  const goesOn = /新的注册不会自己停下。补好以前，先运行 \.\/momo\.sh signup close/;
+  // One of the two is enough.
+  assert.doesNotMatch(it.run('operator', 'disable', 'lin').stdout, /危机个案/);
+  const told = () =>
+    [['status'], ['signup', 'status'], ['invite', '1', '7'], ['deploy', 'v1']].map(command => [
+      command,
+      it.run(...command)
+    ]);
+  for (const [command, { stdout }] of told()) assert.doesNotMatch(stdout, /危机个案现在/, command.join(' '));
+  const last = it.run('operator', 'disable', 'wang');
+  for (const [command, { status, output, stdout }] of [[['disable'], last], ...told()]) {
+    assert.equal(status, 0, output);
+    assert.match(stdout, nobody, command.join(' '));
+    assert.match(stdout, goesOn, command.join(' '));
+  }
+  // Those who are here already may need somebody as well.
+  it.answer('registration', 'f\n');
+  const closed = it.run('status').stdout;
+  assert.match(closed, nobody);
+  assert.doesNotMatch(closed, goesOn);
+  assert.equal(it.run('operator', 'enable', 'lin').status, 0);
+  assert.doesNotMatch(it.run('status').stdout, /危机个案现在/);
+});
+
 // The commands a page tells people to run, in their order.
 const commandsOf = text => [...text.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
 

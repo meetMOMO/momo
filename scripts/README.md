@@ -271,7 +271,7 @@ docker load -i momo-server-<版本>.tar.gz
 - **每日备份**要先填 `MOMO_OFFSITE` 和 `MOMO_BACKUP_DAYS`，两项都没有默认值。手动 `ssh` 过去一次核对指纹，再运行 `./momo.sh backup auto 03:30` 和一次 `./momo.sh backup daily`。备份不含试听录音。
 - **口令或密钥泄露了**，照[更换步骤](../docs/rotate-credentials.md)做，用上面的两条 `renew`。半路停了就再运行一次，会接着做完。供应商密钥、Apple 私钥和数据库口令没有命令，[那里也写了怎么换](../docs/rotate-credentials.md#别的密钥)。
 - **存放备份的目录里**，`register.momo` 是删除登记，`register.checked` 是它的核对记录，`register.public` 表示这台服务器对外开放过，不要手动删。核对记录丢了，每日备份时会补上。认不出是不是这个数据库写的，就不覆盖，并说明怎么办。
-- **打开邀请注册**还要有值班表、值班群、送到过群里的测试通知、后台的网址、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。以后少一样，新的注册马上停下，部署结果和 `status` 会写明原因。只有后台的网址不再核对，去掉它以前先运行 `./momo.sh signup close`。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
+- **打开邀请注册**还要有值班表、值班群、送到过群里的测试通知、后台的网址、能登录后台的值班员或管理员、核对过的求助热线、36 小时内成功的异地备份，以及 `evidence/409.json`（照 `evaluation.example.json` 填）。以后少一样，新的注册马上停下，部署结果和 `status` 会写明原因。只有后台的网址和能登录的账号不再核对，去掉它们以前先运行 `./momo.sh signup close`。没有人能登录后台时，`operator disable`、部署结果、`status` 和 `invite` 会提醒。有几个区域或几个模型时，把 `409.json` 写成列表，一个区域、一个模型一条，每条加上 `"region": "CN"` 这样的区域代码。没写的算服务器自己的区域。
 - **打开过注册的服务器**，从备份恢复以后要通过上线检查才能重新开放，不能再用 `reopen debug`。`signup open` 会列出照现在的设置到时会被哪些拦下，例如后台和聊天页共用一个网址、没有填 `MOMO_ADMIN_ALLOW`。这两条不影响打开注册，但要在需要恢复以前改好。
 - **调试时让谁都可以注册**，在 `.env` 里填 `MOMO_SIGNUP=open`，部署一次，再运行 `./momo.sh signup open`。只要账号名和口令，不看上面那些条件，见[决策 D-41](../requirements/decisions.md#d-41-调试服务器可以开放注册只要账号名和口令)。`./momo.sh signup close` 马上停。开放过以后从备份恢复，要通过上线检查才能重新开放。
 - **让 iPhone 能用 Apple 登录**，在 `.env` 里填 `MOMO_APPLE_TEAM_ID`、`MOMO_APPLE_KEY_ID` 和 `MOMO_APPLE_PRIVATE_KEY`，三项一起填，见[构建说明](../docs/mobile-app.md#用-apple-登录)。
