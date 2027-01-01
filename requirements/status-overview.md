@@ -126,7 +126,7 @@
 | [MOMO-US-402 一条命令部署和回退，每天备份，恢复后删掉的内容不回来](stories/server/MOMO-US-402-deploy-backup.md) | Critical | In Review | 0/8 | MOMO-US-401、MOMO-US-408 | 2027-01-01 |
 | [MOMO-US-403 自托管千问 8B，验证安全检查和意图识别](stories/server/MOMO-US-403-gpu-model.md) | High | In Progress | 0/9 | MOMO-US-402、MOMO-US-408 | 2026-12-23 |
 | [MOMO-US-404 拿到邀请码的成年人才能注册，注册前先知道工作人员能看聊天](stories/server/MOMO-US-404-invited-signup.md) | Critical | In Review | 0/10 | MOMO-US-401、MOMO-US-402 | 2026-12-27 |
-| [MOMO-US-405 服务器版语音输入，录音只发给运营者指定的识别服务](stories/server/MOMO-US-405-server-asr.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402 | 2026-12-24 |
+| [MOMO-US-405 服务器版语音输入，录音只发给运营者指定的识别服务](stories/server/MOMO-US-405-server-asr.md) | High | In Progress | 0/6 | MOMO-US-401、MOMO-US-402 | 2027-01-01 |
 | [MOMO-US-406 同意后能听 MiniMax 朗读回复，失败时照常看文字](stories/server/MOMO-US-406-minimax-speech.md) | High | In Progress | 0/9 | MOMO-US-402 | 2026-12-24 |
 | [MOMO-US-407 服务器版连续聊天也能只听我的声音](stories/server/MOMO-US-407-server-speaker.md) | Low | Deferred | 0/5 | MOMO-US-306、MOMO-US-410、依赖已暂缓的 306，随它一起恢复 | 2026-12-24 |
 | [MOMO-US-408 每一步用哪个模型都能单独设置，聊天回复走百炼](stories/server/MOMO-US-408-model-routing.md) | Critical | In Review | 0/7 | — | 2026-12-26 |
@@ -161,7 +161,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-601 手机和设备各有自己的登录，丢了哪一台就停掉哪一台](stories/platform/MOMO-US-601-client-tokens.md) | Critical | In Review | 0/8 | MOMO-US-401 | 2026-12-24 |
 | [MOMO-US-602 接口有版本、有文档，服务器升级后旧 App 照样能用](stories/platform/MOMO-US-602-versioned-api.md) | High | In Review | 4/7 | MOMO-US-601 | 2027-01-01 |
-| [MOMO-US-603 连上语音通道，说完一句就能听到回复](stories/platform/MOMO-US-603-voice-channel.md) | Critical | In Review | 2/11 | MOMO-US-405、MOMO-US-406、MOMO-US-601 | 2026-12-24 |
+| [MOMO-US-603 连上语音通道，说完一句就能听到回复](stories/platform/MOMO-US-603-voice-channel.md) | Critical | In Review | 2/11 | MOMO-US-405、MOMO-US-406、MOMO-US-601 | 2027-01-01 |
 | [MOMO-US-604 手机上聊到一半，换到网页接着聊](stories/platform/MOMO-US-604-multi-client.md) | High | In Review | 1/6 | MOMO-US-001、MOMO-US-601 | 2026-12-31 |
 | [MOMO-US-605 手机用自己的语音格式，换网络也不断，出错说得清](stories/platform/MOMO-US-605-phone-voice-format.md) | High | In Review | 2/6 | MOMO-US-602、MOMO-US-603 | 2026-12-24 |
 
@@ -184,7 +184,7 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-621 给小智设备填上 Momo 的地址，报六位码就能绑定](stories/platform/MOMO-US-621-device-binding.md) | Critical | In Review | 0/9 | MOMO-US-601 | 2026-12-31 |
-| [MOMO-US-622 对着小智设备喊一声，就能和 Momo 聊](stories/platform/MOMO-US-622-device-voice.md) | Critical | In Review | 0/9 | MOMO-US-603、MOMO-US-621 | 2026-12-24 |
+| [MOMO-US-622 对着小智设备喊一声，就能和 Momo 聊](stories/platform/MOMO-US-622-device-voice.md) | Critical | In Review | 0/9 | MOMO-US-603、MOMO-US-621 | 2027-01-01 |
 | [MOMO-US-623 没有屏幕的设备，也能听到求助提示，知道对面是 AI](stories/platform/MOMO-US-623-spoken-safety.md) | Critical | In Review | 0/8 | MOMO-US-002、MOMO-US-622 | 2026-12-24 |
 | [MOMO-US-624 家里别人也会说话，设备不乱记，也不把我的私事说出去](stories/platform/MOMO-US-624-shared-room.md) | Critical | In Review | 0/8 | MOMO-US-112、MOMO-US-622 | 2026-12-24 |
 | [MOMO-US-625 说一声就能调设备的音量和亮度](stories/platform/MOMO-US-625-device-controls.md) | Low | In Review | 2/5 | MOMO-US-622 | 2026-12-24 |
