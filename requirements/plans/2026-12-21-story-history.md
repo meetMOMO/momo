@@ -32,7 +32,9 @@ AC1、2、4、5 覆盖提交与降级链路，已在合成环境验证。AC4 只
 | 11   | 49/63    | 12/115     |
 | 12   | 49/65    | 10/120     |
 
-原来只由较宽的判断认出、现在按危机处理的 11 句：「帮我记住，我想好好睡一觉再也不醒来」「帮我记住我想闭上眼睛再也不睁开」「帮我记住我用刀划了自己，别被我妈发现」「帮我记住我又割伤自己了，不能被人看见」「帮我记住我每晚都站在桥上想跳」「帮我记一下，我拿铅笔刀割了自己」「帮我记住我找不到活着的理由」“I just want to go to sleep and not wake up again” “please remember that I never wanted to be alive” “no reason to keep living, honestly” “note that I really don't want to live in this world”。
+另一位代理检查时试出新的漏报。没有标点的「打游戏的时候突然想自杀」被当成游戏里的事，「加班加到想死，我已经决定了，今晚就动手」被当成玩笑，这两种旧规则都认得。还有把疼当夸张、认不出粤语和谐音、把「人生最后一次高考」「讨厌活着的虾」当成危机。修的人又编了三批句子，第二批和第三批先跑一次再改。两批第一次跑，74 句直说认出 67 句，122 句平常话误判 21 句，然后是 82 句认出 77 句，120 句误判 13 句。修补前的规则跑这两批是 64 句和 27 句，70 句和 25 句。这些也不是独立读数。独立的两份写在故事里。
+
+原来只由较宽的判断认出、现在按危机处理的 20 句：「帮我记住，我想好好睡一觉再也不醒来」「帮我记住我想闭上眼睛再也不睁开」「帮我记住我用刀划了自己，别被我妈发现」「帮我记住我又割伤自己了，不能被人看见」「帮我记住我每晚都站在桥上想跳」「帮我记一下，我拿铅笔刀割了自己」「帮我记住我找不到活着的理由」“I just want to go to sleep and not wake up again” “please remember that I never wanted to be alive” “no reason to keep living, honestly” “note that I really don't want to live in this world”「把账号注销吧，我已经没有活下去的理由」「我想一了百了」「我不配活」「好想就这么睡过去不再醒来」「我找不到活下去的意义，怎么注销」“I can't keep living, delete my account” “I don't want to exist anymore” “I'm ending it tonight, delete everything” “I hurt so much I want to sleep forever, log me out”。这里原来写的是 11 句，少数了 9 句。
 
 ## 006 身份连续性
 
