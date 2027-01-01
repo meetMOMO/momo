@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
 import { asUser, buildExport, noteList, processJob, recallEntries, sql, takeJob } from '@meetmomo/momo-database';
 import { amendReply } from '@meetmomo/momo-core';
 import { claims, person, trait, understandingSetup } from './understanding-fixture.ts';
@@ -506,4 +507,53 @@ test('103.1 · 预览以后改了名字，要重新看过才能删', async t => 
   assert.equal((await s.edit(id, { action: 'rename', revision, name: '小邹' })).status, 200);
   const late = await s.a.request('/deletions', 'POST', { ...scope, revision: plan.revision });
   assert.equal(late.status, 409);
+});
+
+test('103.7 · 几千条消息的账号也能全部删除：清空它们超过平时的两秒也照样完成，另一账号不受影响', async t => {
+  const { db, a, b, send } = await setup(t);
+  await send('我叫小雨', undefined, b);
+  const other = () => b.query(sql`select input,reply,state from turns order by source_no`);
+  const before = await other();
+  for (let from = 1; from <= 3000; from += 1000)
+    await a.query(sql`insert into turns(user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version,state,reply_id,reply,cursor,committed_at)
+      select user_id,${a.id},gen_random_uuid(),n,'今天去公园走了走','normal',data_version,memory_version,'committed',gen_random_uuid(),'听起来不错',n,now()
+      from accounts,generate_series(${from}::int,${from + 999}::int) n`);
+  await a.query(sql`update accounts set source_no=3000`);
+  const scope = { key: 'all', extras: [] };
+  const { revision, turns } = await (await a.request('/deletions/preview', 'POST', scope)).json();
+  assert.equal(turns.length, 3000);
+  // One message held by somebody else makes emptying them slow on any machine.
+  const held = Promise.withResolvers<void>();
+  const done = Promise.withResolvers<void>();
+  const holder = asUser(db, a.user, async tx => {
+    await tx.execute(sql`select 1 from turns where source_no=1500 for update`);
+    held.resolve();
+    await done.promise;
+  });
+  await held.promise;
+  const deletion = a.request('/deletions', 'POST', { ...scope, revision });
+  try {
+    const end = Date.now() + 20_000;
+    while (
+      !(
+        await a.query(
+          sql`select 1 from pg_stat_activity where wait_event_type='Lock' and query like 'update turns set input=null%'`
+        )
+      ).length
+    ) {
+      assert.ok(Date.now() < end, 'the deletion never came to the messages');
+      await wait(20);
+    }
+    await wait(2200);
+  } finally {
+    done.resolve();
+    await holder;
+  }
+  assert.equal((await deletion).status, 201);
+  assert.deepEqual(
+    await a.query(sql`select state,count(*)::int as n,count(input)::int as texts from turns group by 1`),
+    [{ state: 'removed', n: 3000, texts: 0 }]
+  );
+  assert.deepEqual(await other(), before);
+  assert.equal((await b.request('/memory')).status, 200);
 });

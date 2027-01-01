@@ -137,6 +137,9 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
 }
 export async function preview(tx: Transaction, a: Account, key: Scope, selected: number[] = [], item?: string) {
   if (item && !isScope(key)) return;
+  // Reading and emptying years of messages takes longer than a statement may otherwise, and ends the same way every time.
+  // It holds for the rest of the transaction, so for the deletion too.
+  await tx.execute(sql`set local statement_timeout='20s'`);
   const target = await scoped(tx, key, item);
   if (!target) return;
   const fragments = (
