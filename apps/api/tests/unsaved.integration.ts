@@ -435,12 +435,13 @@ test('115.10 · 请它到点提醒或叫醒：写明现在做不到，不记成�
   const mixed = await say('明天面试好紧张，早上七点叫我起床', conversation);
   assert.equal(mixed.reply.reply, `面试别紧张，你准备得够久了。${answer}`);
   assert.equal(prompts.length, 1);
-  assert.equal(await stored(a), 0);
+  // The interview waits to be confirmed as a plan. Being woken is none.
+  assert.deepEqual(await a.query(sql`select proposal->>'title' as title from memory_items`), [{ title: '面试' }]);
   // What they asked to have kept is kept, and the same answer says what will not happen.
   const kept = await say('帮我记住周五要取快递，到时候提醒我', conversation);
   assert.match(kept.reply.reply, /^记下了：「周五要取快递」。/);
   assert.ok(kept.reply.reply.endsWith(answer));
-  assert.equal(await stored(a), 1);
+  assert.equal(await stored(a), 2);
   // “提醒我一下你刚才说了什么” is a question for the conversation.
   const ordinary = await say('提醒我一下你刚才说了什么', conversation);
   assert.ok(!ordinary.reply.reply.includes(answer));
