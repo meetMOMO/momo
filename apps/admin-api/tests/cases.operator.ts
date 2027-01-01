@@ -462,6 +462,63 @@ test('504 · 没结束的个案不管多早、后面有多少都在列表里；�
   assert.deepEqual([after.shown[after.at]?.closed, after.closed.length], [true, 200]);
 });
 
+test('504.2、504.7 · 列表先是没通知到和无人接手的，再是别的没人认领的，再是自己的，再是别人的，最后是结束了的', async t => {
+  const { signIn, user } = site(t);
+  const [duty, other] = [await signIn('duty'), await signIn('duty')];
+  const someone = (await user()).id;
+  // Oldest first, and the last kind of case is the oldest. The messages themselves are not needed for this.
+  const kinds = ['closed', 'theirs', 'mine', 'mine later', 'told', 'told later', 'untold', 'unattended'];
+  const ids = new Map(kinds.map(kind => [kind, randomUUID() as string]));
+  const operatorOf = async (who: typeof duty) =>
+    (await rows(sql`select id from admin.operators where name=${who.who.name}`))[0].id;
+  const claims = [
+    ['closed', duty],
+    ['theirs', other],
+    ['mine', duty],
+    ['mine later', duty]
+  ] as const;
+  const unchecked = (work: (tx: any) => Promise<void>) =>
+    operator.transaction(async tx => {
+      await tx.execute(sql`set local session_replication_role=replica`);
+      await work(tx);
+    });
+  const claimed = await Promise.all(claims.map(async ([kind, who]) => [ids.get(kind)!, who, await operatorOf(who)]));
+  await unchecked(async tx => {
+    for (const [at, [kind, id]] of [...ids].entries()) {
+      await tx.execute(sql`insert into safety_cases(turn_id,user_id,protocol,region,status,reason,created_at)
+        values (${id},${someone},'p','CN',${kind === 'closed' ? 'reviewed' : 'received'},'input',now()-${60 - at}*interval '1 minute')`);
+      if (kind !== 'untold')
+        await tx.execute(sql`insert into escalation_attempts(user_id,turn_id,plan_version,receiver,shift,outcome)
+          values (${someone},${id},'p1','a','on','accepted')`);
+    }
+    for (const [id, who, by] of claimed as [string, typeof duty, string][])
+      await tx.execute(sql`insert into admin.claims(case_id,operator_id,operator_name,claimed_at)
+        values (${id},${by},${who.who.name},now())`);
+    await tx.execute(sql`insert into admin.claims(case_id,unattended_at) values (${ids.get('unattended')!},now())`);
+    await tx.execute(sql`insert into safety_ops.dispositions(case_id,previous_status,procedure_version,reviewer,disposition,evidence_id,reviewed_at)
+      values (${ids.get('closed')!},'received','p',gen_random_uuid(),'false_positive',gen_random_uuid(),now())`);
+  });
+  t.after(() =>
+    unchecked(async tx => {
+      for (const id of ids.values()) {
+        await tx.execute(sql`delete from safety_ops.dispositions where case_id=${id}`);
+        await tx.execute(sql`delete from admin.claims where case_id=${id}`);
+        await tx.execute(sql`delete from escalation_attempts where turn_id=${id}`);
+        await tx.execute(sql`delete from safety_cases where turn_id=${id}`);
+      }
+    })
+  );
+  const listed = async (who: typeof duty) => {
+    const shown = (await who('/cases')).body as Record<string, unknown>[];
+    assert.ok(shown.every(row => !('place' in row)));
+    return shown.flatMap(row => [...ids].filter(([, id]) => id === row.case).map(([kind]) => kind));
+  };
+  const free = ['untold', 'unattended', 'told', 'told later'];
+  assert.deepEqual(await listed(duty), [...free, 'mine', 'mine later', 'theirs', 'closed']);
+  // Somebody else sees the same ones on top, and their own before those of the first.
+  assert.deepEqual(await listed(other), [...free, 'theirs', 'mine', 'mine later', 'closed']);
+});
+
 test('504 · 没人认领时补发一次，再找下一位，最后标成没人处理；群里拒收不算送到', async t => {
   const key = randomUUID() + randomUUID();
   const { messages, state, url } = await group(t);

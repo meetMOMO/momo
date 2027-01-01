@@ -1,5 +1,5 @@
 import { feedbackCopy, protectionWording, serviceNames } from '@meetmomo/momo-wording';
-import type { Case, Status, Turn } from './types';
+import type { Case, Complaint, Status, Turn } from './types';
 
 // The database stores codes. A code nobody has named yet is shown as it is, so nothing gets lost.
 export const named = (names: Record<string, string>, code: string | null | undefined) =>
@@ -26,6 +26,13 @@ const wording = protectionWording.table['zh-CN'].panel;
 export const complaintKinds: Record<string, string> = wording.kindNames;
 export const complaintCategories: Record<string, string> = wording.categories;
 export const feedbackCategories: Record<string, string> = feedbackCopy['zh-CN'].categories;
+
+// What the handbook says not to wait with: somebody saw another person's chat (MOMO-US-505). They may choose the kind for
+// it, or only write it. This knows a few ways to say so, and the handbook asks to read the others as well.
+const others =
+  /(?:别人|他人|其他人|别的人|别的用户|其他用户)[^，。！？\n]{0,6}(?:聊天|对话|消息|记录|记忆|内容|名字|账号)|不是我的(?:聊天|对话|消息|记录|记忆|名字|账号)|(?:someone|somebody) else|another (?:person|user)|other (?:people|users?)\b/i;
+export const mayBeLeak = ({ category, text, answered_at }: Pick<Complaint, 'category' | 'text' | 'answered_at'>) =>
+  !answered_at && category !== 'age' && (category === 'privacy' || others.test(text ?? ''));
 
 export const roles = { duty: '值班员', ops: '运维', admin: '管理员' };
 export const dispositions: Record<string, string> = {
@@ -67,7 +74,7 @@ export const noticeOutcomes: Record<string, string> = {
 export const caseNo = (item: Case) => item.case.slice(0, 8);
 export function caseState(item: Case) {
   if (item.closed) return `已结束 · ${named(dispositions, item.disposition)}`;
-  if (item.claimed_by) return `${item.claimed_by} 已认领`;
+  if (item.claimed_by) return item.mine ? '你已认领' : `${item.claimed_by} 已认领`;
   if (item.unattended) return '无人接手';
   return item.notified ? '已通知，等人认领' : '没有通知到';
 }

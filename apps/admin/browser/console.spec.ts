@@ -191,6 +191,76 @@ for (const broken of ['gone', 'silent'] as const)
     expect([asked, sent]).toEqual([1, []]);
   });
 
+test('504.2、504.7 · 没人认领的用醒目的颜色，认领了的不用；红色数字只数没人认领的，旁边写总数', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const taken = { ...item, notified: true, claimed_at: item.at };
+  const cases = [
+    { ...item, notified: true, unattended: true },
+    item,
+    { ...item, notified: true },
+    { ...taken, claimed_by: 'lin', mine: true },
+    { ...taken, claimed_by: 'chen' },
+    { ...taken, claimed_by: 'chen', closed: true, disposition: 'false_positive' }
+  ].map((one, n) => ({ ...one, case: item.case.replace(/1$/, `${n + 1}`) }));
+  const { table } = await open(page, '/cases', { role: 'duty' }, { 'GET /cases': { body: cases } });
+  const tags = page.locator('tbody .tag');
+  await expect(tags).toHaveText([
+    '无人接手',
+    '没有通知到',
+    '已通知，等人认领',
+    '你已认领',
+    'chen 已认领',
+    '已结束 · 误报'
+  ]);
+  const colours = await tags.evaluateAll(all => all.map(one => getComputedStyle(one).color));
+  expect(new Set(colours.slice(0, 2)).size).toBe(1);
+  expect(new Set(colours.slice(3, 5)).size).toBe(1);
+  expect(new Set([colours[0], colours[2], colours[3], colours[5]]).size).toBe(4);
+  const entry = page.getByRole('link', { name: '危机个案' });
+  await expect(entry.locator('.badge')).toHaveText('3');
+  await expect(entry).toContainText('共 5');
+  await expect(page.getByText('还没结束的共 5 个。没有人认领的 3，你认领的 1，别人认领的 1。')).toBeVisible();
+  // Once somebody has taken them all nothing is red, and they are not forgotten either.
+  table['GET /cases'] = { body: cases.slice(3) };
+  await page.reload();
+  await expect(entry).toContainText('共 2');
+  await expect(entry.locator('.badge')).toHaveCount(0);
+});
+
+test('505.1 · 投诉写明什么时候提交的，说看到了别人的聊天的标出来', async ({ page }) => {
+  const one = {
+    source: 'complaint',
+    id: '00000000-0000-4000-8000-000000000004',
+    account: 'chen',
+    kind: 'complaint',
+    category: 'content',
+    text: '回复太慢了',
+    created_at: '2026-12-20T10:00:00Z',
+    due_at: '2026-12-27T10:00:00Z',
+    answer: null,
+    answered_at: null,
+    answered_by: null,
+    overdue: false,
+    stopped: false
+  };
+  const leak = { ...one, id: one.id.replace(/4$/, '5'), account: 'zhou', text: '我看到了别人的聊天' };
+  await open(
+    page,
+    '/complaints',
+    { role: 'duty' },
+    {
+      'GET /complaints': {
+        body: [one, { ...leak, created_at: '2026-12-24T10:00:00Z', due_at: '2026-12-31T10:00:00Z' }]
+      }
+    }
+  );
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('chen')).toContainText('2026/12/20 18:00 提交');
+  await expect(row('chen')).not.toContainText('先看');
+  await expect(row('zhou')).toContainText('2026/12/24 18:00 提交');
+  await expect(row('zhou')).toContainText('先看，可能是内容泄露');
+});
+
 test('504.5 · 结束个案要选结果，也要选有没有联系上，列表和操作记录里都看得到', async ({ page }) => {
   const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
   const done = { closed: true, disposition: 'handoff_confirmed', contact: 'not_reached', reviewed_by: 'lin' };

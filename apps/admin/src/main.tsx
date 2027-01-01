@@ -94,7 +94,8 @@ function Shell({ me }: { me: Me }) {
   // Who sets up the services sees nobody's cases, contacts or chats (MOMO-US-511).
   const duty = me.role !== 'ops';
   const cases = useLoad<Case[]>('/cases', 15_000, duty);
-  const open = cases.data?.filter(item => !item.closed).length ?? 0;
+  const open = cases.data?.filter(item => !item.closed) ?? [];
+  const waiting = open.filter(item => !item.claimed_by).length;
   const admin = me.role === 'admin';
   const ops = me.role !== 'duty';
   const links: [string, string, boolean][] = [
@@ -126,9 +127,12 @@ function Shell({ me }: { me: Me }) {
           .map(([to, name]) => (
             <NavLink key={to} to={to}>
               {name}
-              {to === '/cases' && (cases.error || open > 0) && (
-                // An old number would pass for a good one.
-                <span className="badge">{cases.error ? '?' : open}</span>
+              {/* In red what nobody has taken. An old number would pass for a good one. */}
+              {to === '/cases' && (cases.error || open.length > 0) && (
+                <span>
+                  {(cases.error || waiting > 0) && <span className="badge">{cases.error ? '?' : waiting}</span>}
+                  {!cases.error && ` 共 ${open.length}`}
+                </span>
               )}
             </NavLink>
           ))}

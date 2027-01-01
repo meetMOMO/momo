@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, useLoad } from '../api';
-import { complaintCategories, complaintKinds, named, when } from '../copy';
+import { complaintCategories, complaintKinds, mayBeLeak, named, when } from '../copy';
 import type { Complaint } from '../types';
 import { Ask, Loaded, Page, Table, Tag } from '../ui';
 
@@ -11,20 +11,22 @@ export function Complaints() {
   return (
     <Page
       title="投诉和申诉"
-      intro="7 天内要答复，对未成年判断的申诉要在 3 天内。快到期的排在前面。每条只能答复一次，对方在自己的投诉面板里看到。"
+      intro="7 天内要答复，对未成年判断的申诉要在 3 天内。快到期的排在前面。标着「先看」的不要等。每条只能答复一次，对方在自己的投诉面板里看到。"
     >
       <Loaded from={queue}>
         {items => (
           <Table stack head={['截止', '账号', '类型', '说明', '答复']} empty="现在没有投诉和申诉。">
             {items.map(item => (
-              <tr key={item.id} className={item.overdue ? 'urgent' : ''}>
+              <tr key={item.id} className={item.overdue || mayBeLeak(item) ? 'urgent' : ''}>
                 <td>
                   {when(item.due_at)}
                   {item.overdue && <Tag tone="bad">已过期</Tag>}
+                  <small>{when(item.created_at)} 提交</small>
                 </td>
                 <td>{item.account}</td>
                 <td>
                   {named(complaintKinds, item.kind)}
+                  {mayBeLeak(item) && <Tag tone="bad">先看，可能是内容泄露</Tag>}
                   <small>
                     {item.source === 'notice' ? '在安全提示上点的' : named(complaintCategories, item.category)}
                   </small>

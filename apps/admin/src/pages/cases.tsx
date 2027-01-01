@@ -12,6 +12,16 @@ const Help = ({ about, children }: { about: string; children: string }) => (
     {children}
   </Link>
 );
+// The red number in the menu is the first of these.
+function Count({ open }: { open: Case[] }) {
+  const [free, mine] = [open.filter(item => !item.claimed_by).length, open.filter(item => item.mine).length];
+  if (!open.length) return null;
+  return (
+    <p>
+      还没结束的共 {open.length} 个。没有人认领的 {free}，你认领的 {mine}，别人认领的 {open.length - free - mine}。
+    </p>
+  );
+}
 const Which = ({ item, account }: { item: Case; account?: string }) => (
   <p>
     {when(item.at)} · {caseReason(item.reason)}
@@ -53,61 +63,66 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
       title="危机个案"
       intro={
         <>
-          值班群里显示已发送，不等于有人看到，以这里的认领为准。没有通知到或无人接手的排在最前。这里不显示聊天内容。怎么处理，看
+          值班群里显示已发送，不等于有人看到，以这里的认领为准。没有通知到或无人接手的排在最前，然后是别的没有人认领的。这里不显示聊天内容。怎么处理，看
           <Link to="/handbook">值班手册</Link>。
         </>
       }
     >
       <Loaded from={from}>
         {cases => (
-          <Table stack head={['时间', '个案', '原因', '状态', '']} empty="现在没有危机个案。">
-            {cases.map(item => {
-              const urgent = !item.closed && !item.claimed_by && (item.unattended || !item.notified);
-              return (
-                <tr key={item.case} className={urgent ? 'urgent' : ''}>
-                  <td>{when(item.at)}</td>
-                  <td>
-                    <code title={item.case}>{caseNo(item)}</code>
-                  </td>
-                  <td>{caseReason(item.reason)}</td>
-                  <td>
-                    <Tag tone={urgent ? 'bad' : item.closed ? 'good' : 'warn'}>{caseState(item)}</Tag>
-                    {item.closed && (
-                      <small>
-                        {item.contact && `紧急联系人：${named(reached, item.contact)} · `}
-                        {item.reviewed_by ?? '—'} · {when(item.reviewed_at)}
-                      </small>
-                    )}
-                  </td>
-                  <td className="steps">
-                    {!item.closed && !item.claimed_by && (
-                      <button type="button" className="primary" onClick={() => setAsking({ step: 'claim', item })}>
-                        认领
-                      </button>
-                    )}
-                    {item.claimed_by && (item.mine || me.role === 'admin') && (
-                      <button
-                        type="button"
-                        disabled={look.isPending}
-                        onClick={() =>
-                          look.mutate(item, {
-                            onError: error => notify.failed(failure(error, { 403: '要先认领，才能看联系方式。' }))
-                          })
-                        }
-                      >
-                        看联系方式
-                      </button>
-                    )}
-                    {!item.closed && item.claimed_by && (item.mine || me.role === 'admin') && (
-                      <button type="button" onClick={() => setAsking({ step: 'close', item })}>
-                        结束个案
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </Table>
+          <>
+            <Count open={cases.filter(item => !item.closed)} />
+            <Table stack head={['时间', '个案', '原因', '状态', '']} empty="现在没有危机个案。">
+              {cases.map(item => {
+                const urgent = !item.closed && !item.claimed_by && (item.unattended || !item.notified);
+                return (
+                  <tr key={item.case} className={urgent ? 'urgent' : ''}>
+                    <td>{when(item.at)}</td>
+                    <td>
+                      <code title={item.case}>{caseNo(item)}</code>
+                    </td>
+                    <td>{caseReason(item.reason)}</td>
+                    <td>
+                      <Tag tone={urgent ? 'bad' : item.closed ? 'good' : item.claimed_by ? undefined : 'warn'}>
+                        {caseState(item)}
+                      </Tag>
+                      {item.closed && (
+                        <small>
+                          {item.contact && `紧急联系人：${named(reached, item.contact)} · `}
+                          {item.reviewed_by ?? '—'} · {when(item.reviewed_at)}
+                        </small>
+                      )}
+                    </td>
+                    <td className="steps">
+                      {!item.closed && !item.claimed_by && (
+                        <button type="button" className="primary" onClick={() => setAsking({ step: 'claim', item })}>
+                          认领
+                        </button>
+                      )}
+                      {item.claimed_by && (item.mine || me.role === 'admin') && (
+                        <button
+                          type="button"
+                          disabled={look.isPending}
+                          onClick={() =>
+                            look.mutate(item, {
+                              onError: error => notify.failed(failure(error, { 403: '要先认领，才能看联系方式。' }))
+                            })
+                          }
+                        >
+                          看联系方式
+                        </button>
+                      )}
+                      {!item.closed && item.claimed_by && (item.mine || me.role === 'admin') && (
+                        <button type="button" onClick={() => setAsking({ step: 'close', item })}>
+                          结束个案
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </Table>
+          </>
         )}
       </Loaded>
       {contact && (
