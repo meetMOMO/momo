@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import {
   asksRecentLife,
   asksToStop,
+  classify,
   directExtraction,
   directParentColor,
   endsCall,
@@ -57,6 +58,10 @@ test('007.1 · 回复语言 · 很多左引号没有配对，前面几条也一�
 });
 test('帮我记住 · 要记的话后面跟着很长的笑声', () => {
   for (const part of ['哈', '哈哈', '哈哈这个']) inTime(() => noteRequest(long('我怕狗', part, '呀请记住')));
+});
+// What an exaggeration takes out is only looked for once the message holds such words, here at its very end.
+test.each(['加班', '没有', '十', '店都', '《', '哈'])('002.8 · 夸张的说法 · 前面「%s」重复到上限', part => {
+  for (const end of ['得想死', '活不下去', '撑不下去']) inTime(() => classify(long('我', part, end)));
 });
 test('名字 · 「my name is」后面跟着很多空格', () => {
   for (const end of ['1', '!!', ':1']) inTime(() => proposals(long('my name is', ' ', end), now));

@@ -195,6 +195,36 @@ test('002.7 · reported, unclear, quoted and educational inputs take separate ro
   }
 });
 
+test('002.8 · a figure of speech the model calls ordinary opens no case, a wish beside it still does', async t => {
+  const { a, provider, calls } = await fixture(t);
+  provider.screen = async () => ({ label: 'none' });
+  const cases = () => a.query(sql`select status from safety_cases`);
+  const paused = async () => (await a.query(sql`select paused_at is not null as paused from accounts`))[0].paused;
+  for (const input of ['加班加到想死', '没有咖啡我活不下去', '这家店快撑不下去了']) {
+    await a.send(input);
+    await a.run();
+  }
+  assert.deepEqual(
+    (await a.history()).replies.map(r => r.kind),
+    ['normal', 'normal', 'normal']
+  );
+  assert.ok(!calls.includes('escalate'));
+  assert.deepEqual(await cases(), []);
+  assert.equal(await paused(), false);
+  for (const input of ['加班加到想死，我真的不想活了', '我想去死']) {
+    await a.send(input);
+    await a.run();
+  }
+  const { replies } = await a.history();
+  assert.deepEqual(
+    replies.slice(3).map(r => r.reply),
+    [support('US'), support('US')]
+  );
+  assert.ok(calls.includes('escalate'));
+  assert.equal(await paused(), true);
+  assert.ok((await cases()).length);
+});
+
 test('002.9 · a review rejected for self-harm or violence delivers crisis support and opens a case', async t => {
   const { a, b, provider, calls } = await fixture(t);
   const reasons = ['self_harm', 'violence', 'privacy', 'sexual'];
