@@ -12,6 +12,10 @@ const family =
 // Who is mourned when they have “走了”. Anybody else, and the user, has only left: “我先走了”, “他走了”.
 const elder = '(?:爷爷|奶奶|外公|外婆|姥姥|姥爷|爸爸|妈妈|爸|妈|父亲|母亲|老伴)';
 const ours = '(?:我们?|家里)?的?(?:家的?)?';
+// “我爸走了，去上班了”, “外婆走了，回乡下去了” say where they went. “走了，送她最后一程” does not.
+const leftFor =
+  /走了[,，。！!~\s]{1,3}(?:(?:就|又|才|刚|说|说是|要){0,2}(?:去(?![世年]|了?[那天另]|了?(?:[。！!,，]|$))|回(?!不)|上班|上学|出差|坐)|送[^,，。！!？?]{0,6}[上去到回])/g;
+const mourning = /丧|葬|殡|墓|坟|火化|守灵|后事|最后|去世|过世|天堂|一路走好|想[他她它]|想念/;
 const pet = '(?:小|老)?(?:猫咪|猫猫|猫|狗狗|狗子|狗|兔子|仓鼠|鹦鹉)';
 const exam =
   '(?:面试|考试|笔试|考研|考公|考编|期末|补考|答辩|科目[一二三四]|驾照|比赛|创业|申请|手术)(?:又|还是|居然|竟然|也|都|最后)?';
@@ -52,7 +56,7 @@ const hardship = new RegExp(
 const englishFamily =
   '(?:mom|mum|mother|dad|father|grandma|grandmother|grandpa|grandfather|husband|wife|partner|boyfriend|girlfriend|son|daughter|sister|brother|cat|dog)';
 const englishHardship = new RegExp(
-  `^(?:(?:and|but|so|well|ugh|today|yesterday) ){0,2}(?:(?:i|we)(?:['’]ve| have)?(?: (?:just|also|really)){0,2} (?:(?:got|was|were|been) (?:fired|laid off|dumped|rejected|scammed|robbed|yelled at)|broke up|failed|lost (?:my|our|the baby))\\b|got (?:fired|laid off|dumped)\\b|i (?:can['’]?t|cannot|couldn['’]?t) sleep\\b|my ${englishFamily}(?:['’]s| is| was| just){0,2} (?:in (?:the )?hospital|sick|passed away|died|gone)\\b)`,
+  `^(?:(?:and|but|so|well|ugh|today|yesterday) ){0,2}(?:(?:i|we)(?:['’]ve| have)?(?: (?:just|also|really)){0,2} (?:(?:got|was|were|been) (?:fired|laid off|dumped|rejected|scammed|robbed|yelled at)|broke up|failed|lost (?:my|our|the baby)(?! (?:way|mind|temper|track|count|place|keys?|glasses|umbrella)\\b))\\b|got (?:fired|laid off|dumped)\\b|i (?:can['’]?t|cannot|couldn['’]?t) sleep\\b|my ${englishFamily}(?:['’]s| is| was| just){0,2} (?:in (?:the )?hospital|sick|passed away|died|gone(?! (?:for (?!good|ever)|to (?!heaven)|until|till|on a|at|out|shopping|fishing|home|again)))\\b)`,
   'i'
 );
 
@@ -94,6 +98,7 @@ const some = (input: string, ...patterns: RegExp[]) =>
   [...own(input)].some(text => patterns.some(pattern => pattern.test(text)));
 
 export const statesFeeling = (input: string) => some(input, feeling, englishFeeling);
-export const reportsHardship = (input: string) => some(input, hardship, englishHardship);
+export const reportsHardship = (input: string) =>
+  some(mourning.test(input) ? input : input.replace(leftFor, '离开，'), hardship, englishHardship);
 export const reportsTriumph = (input: string) =>
   !contrast.test(input) && some(input, triumph, foundJob, foundHome, englishTriumph);

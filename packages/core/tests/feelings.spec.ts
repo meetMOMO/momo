@@ -41,7 +41,14 @@ test.each([
   '检查结果是恶性的',
   'I got fired today',
   'We broke up',
+  '我爷爷走了，我还没来得及回去',
+  '奶奶走了，送她最后一程',
+  '外婆走了，回老家奔丧',
+  '我爸走了，去年的事',
   'We lost the baby',
+  'I lost my job',
+  'My dad is gone',
+  'My dog is gone forever',
   'My dad is in the hospital'
 ])('005 · 难事只让当轮温和，不替用户断定情绪 %s', input =>
   expect(tones(input)).toEqual({ state: 'warm', reply: 'gentle' })
@@ -85,6 +92,13 @@ test.each([
   '我走了啊，明天见',
   '我妹走了',
   '我妈走了个后门',
+  '我爸走了，去上班了',
+  '外婆走了，回乡下去了',
+  '奶奶走了，送她上的高铁',
+  '爷爷走了。坐早班车回去的',
+  'my dad is gone for the weekend',
+  'My dog is gone to the groomer',
+  'we lost our way but found a great cafe',
   '纸巾没了',
   '猫把杯子丢了',
   '孩子把碗摔了',
