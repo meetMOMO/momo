@@ -360,14 +360,24 @@ export const cannotRemind = {
   'zh-CN': '我现在还不能到点提醒你，也不能叫你起床。请用手机的闹钟或日历设一个，免得错过。',
   en: 'I can’t remind you or wake you at a set time yet. Please set an alarm or a calendar entry on your phone, so you don’t miss it.'
 } as const;
+// “我会准时提醒你的” promises it, and “每晚提醒你的人” is somebody.
 const zhCalls =
-  /提醒你(?!们|的|自己|家|老[板公婆师]|[妈爸]|朋友|同事|孩子)|叫醒你|喊醒你|把你(?:叫醒|喊醒)|[叫喊催]你(?:起|醒|出|吃|去|上|睡|一声|[的哦啊哈吧啦呀呢吗]|$)/;
+  /[提题]醒你(?!们|的(?=\p{Script=Han})(?![哦啊呀啦吧呢哈嘛哟喔噢])|自己|家|老[板公婆师]|[妈爸]|朋友|同事|孩子)|叫醒你|喊醒你|把你(?:叫醒|喊醒)|[叫喊催]你(?:起|醒|出|吃|去|上|睡|一声|[哦啊哈吧啦呀呢吗]|的(?:[哦啊呀啦吧呢哈嘛哟喔噢]|(?!\p{Script=Han}))|$)/u;
+const zhNothingMore = /^[提题叫喊催]醒?你(?:起床|一声)?的?[哦啊呀啦吧呢哈嘛哟喔噢]*[\s\p{P}\p{S}]*$/u;
+// “我会提醒你，你已经很棒了” says what it is about.
+const reassures = /^(?:你?放心|别[怕慌急]|别担心|不用担心|没事|安心|加油|早点睡|快睡)/;
 const zhAt =
-  /到点|准时|按时|定时|到时候?|届时|提前|时间一?到|今晚|明[天早晚]|后天|每[天晚早周]|早上|中午|下午|晚上|(?:周|星期|礼拜)[一二三四五六日天末]|\d|[一二两三四五六七八九十]点/;
+  /到点|准时|按时|定时|到时候?|届时|提前|时间一?到|今晚|明[天早晚]|后天|每[天晚早周]|早上|中午|下午|晚上|(?:周|星期|礼拜)[一二三四五六日天末]|\d|[一二两三四五六七八九十]点|小时|钟头|分钟|刻钟|[待等过]一?会儿?|一会儿?/;
+const zhSharp = /到点|准时|按时|定时|到时候?|届时|时间一?到/;
+const zhAhead = /今晚|明[天早晚]|后天|(?:小时|钟头|分钟|刻钟)(?:以?后|之后)|[待等过]一?会儿?|一会儿?/;
 const zhWill = /会|来|一定|就|保证|可以|能|负责|帮你|我/;
+const zhPledge = /会|来|一定|保证|负责/;
 // Somebody or something else does it.
 const zhOther =
-  /闹钟|闹铃|手机|日历|备忘|别人|有人|家[人里]|[妈爸哥姐弟妹奶爷]|朋友|同事|室友|[他她它]|谁|让(?!我)|请|昨|刚才/;
+  /闹钟|闹铃|手机|日历|备忘|别人|有人|家[人里]|[妈爸哥姐弟妹奶爷公婆姥]|女儿|儿子|孩子|领导|老[师板]|医生|护士|朋友|同事|室友|[他她它]|谁|让(?!我)|请|昨|刚才/;
+// “周日晚上还叫你去加班，太过分了”, “每天六点就叫你起床”: what happens to them, said back without naming who does it.
+const zhSaidBack = /还|都(?!会)|总|老是|又|才|就(?!会|由我)|竟|居然|一直|再也|没|以前|从前|那时|曾/;
+const zhWish = /如果|要是|假如|恨不得|真想|好想|但愿|以前|从前|昨|刚刚|曾|没有?[叫喊提]/;
 const zhSets = /(?:[帮给替]你(?!自己|的)|我来|我这就).{0,8}[设定订调](?:置|个|一个|好|了|上).{0,10}(?:闹钟|提醒|闹铃)/;
 const zhIsSet =
   /(?:闹钟|提醒|闹铃)(?:已经?)?[设定订调](?:置)?(?:好|上)?了|已经?.{0,8}[设定订调](?:置)?(?:好|上)?了?.{0,10}(?:闹钟|提醒|闹铃)/;
@@ -375,6 +385,7 @@ const zhCannot =
   /(?:不能|没法|没办法|无法|不会|不了|做不到|还不|没有(?:闹钟|提醒)).{0,12}(?:提醒|[叫喊]|闹钟)|(?:提醒|[叫喊]你?).{0,6}(?:不了|做不到)/;
 const enWill =
   /\bi(?:['’]ll| will| can|['’]m going to| am going to|['’]d be happy to| promise to| would love to)\b.{0,24}\b(?:remind you|wake you|get you up|give you an? (?:\w+ )?(?:reminder|nudge|shout|call)|nudge you|ping you)\b/i;
+const enNothingMore = /\b(?:remind|wake|nudge|ping) you(?: up)?(?: then| on time| in time| too)?[\s!.]*$/i;
 const enAt =
   /\b(?:tomorrow|tonight|on time|(?:at|by|around) (?:\d|noon|six|seven|eight|nine|ten)|when it['’]?s time|every|each|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b|\d ?[ap]\.?m\b/i;
 const enSets =
@@ -382,28 +393,57 @@ const enSets =
 const enIsSet = /\b(?:alarm|reminder|timer)(?:['’]s| is| has been)? (?:all |now )?set\b/i;
 const enCannot =
   /\b(?:can['’]?t|cannot|not able|unable|won['’]?t|don['’]?t|no way)\b.{0,40}\b(?:remind|wake|alarms?|reminders?)\b/i;
+// While they talk it can: “如果你又怪自己，我会提醒你的”.
+const whileTalking = /如果|要是|每次|下次|当你|的时候|\b(?:if|when(?:ever)?|every time)\b(?! it['’]?s time)/i;
+const wroteDown = /记(?:下来?|住|好|上)了|\b(?:noted|(?:['’]ve|have) (?:noted|saved|written))\b/i;
 // “好的，没问题！” in front of it agreed to it.
 const agrees =
-  /^(?:(?:好|没问题|当然|可以|行|嗯|放心|交给我|包在我身上|sure|thing|of course|absolutely|will do|got it|ok(?:ay)?|no problem|you got it|definitely|consider it done)[的呀啊吧哦啦咯\s,，、]*)+[。！!.~～]*$/i;
-function promisesToRemind(sentence: string, asked: boolean) {
-  return sentence.split(/[,，。！？!?；;~～\n]|\.(?=\s|$)/).some(part => {
+  /^(?:(?:好|没问题|当然|可以|行|嗯|放心|交给我|包在我身上|sure|thing|of course|absolutely|will do|got it|ok(?:ay)?|no problem|you got it|definitely|consider it done|noted|记[下住]了)[的呀啊吧哦啦咯嘞\s,，、]*)+[。！!.~～]*$/i;
+const agreesFirst = /^(?:好[的嘞呀啊]?|没问题|当然|可以|行|放心)(?=\s*\S*(?:[提题]醒|[叫喊催])你)/;
+// `asked` is what `reminding` read in the message, and `perhaps` when somebody may still want it. A promise of Momo's own
+// goes in any case. What only says back what somebody else does stays, and so does “我会提醒你慢慢来的”.
+function promisesToRemind(sentence: string, asked: Reminds | undefined, agreed: boolean) {
+  const sure = asked === 'only' || asked === 'also';
+  if (sure && wroteDown.test(sentence)) return true;
+  const talking = whileTalking.test(sentence);
+  const parts = sentence.split(/[,，。！？!?；;~～\n]|\.(?=\s|$)/);
+  return parts.some((said, i) => {
+    const part = said.trim().replace(agreesFirst, '');
     if (zhCannot.test(part) || enCannot.test(part)) return false;
-    if (zhSets.test(part) || enSets.test(part) || (asked && (zhIsSet.test(part) || enIsSet.test(part)))) return true;
-    if (enWill.test(part)) return asked || enAt.test(part);
+    if (zhSets.test(part) || enSets.test(part)) return true;
+    const willing = agreed || part.length < said.trim().length;
+    if ((sure || (asked && willing)) && (zhIsSet.test(part) || enIsSet.test(part))) return true;
+    if (enWill.test(part)) return sure || enAt.test(part) || (!talking && enNothingMore.test(part));
     const call = part.search(zhCalls);
-    if (call < 0) return false;
-    const before = part.slice(0, call);
-    return !zhOther.test(before) && (zhAt.test(before) || (asked && zhWill.test(before)));
+    if (call >= 0) {
+      const before = part.slice(0, call);
+      if (zhOther.test(before)) return false;
+      const timed = zhAt.test(before);
+      const will = zhWill.test(before);
+      const next = parts[i + 1]?.trim();
+      const ends = zhNothingMore.test(part.slice(call)) && (!next || reassures.test(next));
+      if (/我|momo/i.test(before))
+        return !zhWish.test(before) && (timed || (sure && will) || (!talking && ends && zhPledge.test(before)));
+      if (zhSaidBack.test(before)) return false;
+      if (before.includes('会') && zhSharp.test(before)) return true;
+      if (sure) return timed || will;
+      // “好呀，六点叫你。” answers a request no rule knew. “嗯，每天六点叫你起床，难怪你困” says back what they told.
+      const once = timed && ends && !before.includes('每');
+      return willing && (asked ? timed : once || zhAhead.test(before) || zhSharp.test(before));
+    }
+    // “好的！” is no promise yet, and what comes after it may be one.
+    agreed ||= /[^嗯\s]/.test(part) && agrees.test(part);
+    return false;
   });
 }
-// `asked` is what `reminding` read in the message. Without it only a promise with a time goes, because “我会提醒你” may
-// be said of something to talk about.
-export function withoutReminder(language: ReplyLanguage, asked: 'only' | 'also' | 'care' | undefined, draft: string) {
+type Reminds = 'only' | 'also' | 'care' | 'perhaps';
+export function withoutReminder(language: ReplyLanguage, asked: Reminds | undefined, draft: string) {
   // “7 a.m. sharp” is one sentence.
   const all = pieces(draft.replace(/\b([ap])\.m\.(?=\s[a-z])/g, '$1m'));
-  const kept = all.filter(part => !promisesToRemind(part, !!asked));
+  const kept = all.filter((part, i) => !promisesToRemind(part, asked, i > 0 && agrees.test(all[i - 1]!.trim())));
   const promised = kept.length < all.length;
-  if (!promised && (!asked || asked === 'care')) return draft;
+  const sure = asked === 'only' || asked === 'also';
+  if (!promised && !sure) return draft;
   const rest = kept
     .filter(part => !asked || !agrees.test(part.trim()))
     .join('')

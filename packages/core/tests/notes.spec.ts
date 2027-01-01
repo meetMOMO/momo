@@ -268,6 +268,7 @@ test('115.10 · 请它到点提醒或叫醒，不当成要记的事，也不说�
     '别忘了周五提醒我取快递',
     '提醒我晚上八点吃药',
     '明天早上七点叫我起床',
+    '明早六点四十叫我',
     '你记得提醒我明天交房租',
     '请记住明天七点叫我起床',
     '提醒我，明天九点开会',
@@ -280,7 +281,14 @@ test('115.10 · 请它到点提醒或叫醒，不当成要记的事，也不说�
     'can you wake me at 7?',
     "don't forget to wake me at 7",
     'Could you please remind me at 8 to take my pills, thanks',
-    'set an alarm for 7am'
+    'set an alarm for 7am',
+    '晚上九点提醒我吃药',
+    '每天晚上十点半提醒我该睡觉了行不行',
+    '明天提醒我交这个月的房租',
+    '聽日朝早六點半叫我起身呀',
+    '题醒我十二点抢票',
+    'Remind me to drink water every day',
+    'in 20 minutes tell me to take the cake out'
   ]) {
     expect(reminding(input), input).toBe('only');
     expect(noteRequest(input), input).toEqual({ kind: 'remind' });
@@ -316,6 +324,55 @@ test('115.10 · 还说了别的，或者没说时间，就由回复来答。难�
     expect(text(input), input).toBe(kept);
     expect(reminding(input), input).toBe('also');
   }
+});
+
+test('115.10 · 「每天叫我起床」「半夜把我叫醒」可能是在讲自己的事，由回复来答，也不写明现在做不到', () => {
+  for (const input of [
+    '天天催我',
+    '每天早上六点叫我起床',
+    '每天早上六点叫我起床，烦死了',
+    '半夜把我叫醒，骂了我两个小时',
+    '凌晨两点把我喊醒，让我滚出去',
+    '晚上把我叫醒，逼我跟他吵',
+    '半夜喊我起来，就为了给他倒水',
+    '周末叫我出门，结果放我鸽子',
+    '今晚叫我出门，结果放我鸽子',
+    '早上七点叫我起床，我妈走后再没人这样了',
+    '提醒我吃药的那盏灯坏了',
+    'Set an alarm for 6am and slept right through it',
+    'set my alarm for 6 and still missed the exam',
+    'wake me up every night just to yell at me',
+    'wake me up at 3am to scream at me',
+    'remind me every day how useless i am',
+    'remind me every day to eat, that is what grandma used to do'
+  ]) {
+    expect(reminding(input), input).toBe('care');
+    expect(noteRequest(input)?.kind, input).not.toBe('remind');
+  }
+  // Who it was is named after it.
+  for (const input of [
+    '每天提醒我吃药的老伴过世了',
+    '每天提醒我吃饭的奶奶，上周走了',
+    '每天提醒我加衣服的只有我妈',
+    '每天早上提醒我带钥匙的奶奶再也不会提醒我了',
+    '到点提醒我吃药的药盒坏了',
+    '明天提醒我吃药的老伴就要手术了'
+  ])
+    expect(reminding(input), input).toBeUndefined();
+});
+
+test('115.10 · 「别让我忘了」「到时候跟我说」也算请它提醒，要记的事照样记下', () => {
+  for (const input of ['明天八点半有个会别让我忘了', '你会提醒我吗']) expect(reminding(input), input).toBe('also');
+  expect(reminding('我怕忘了他的声音，别让我忘了')).toBeUndefined();
+  expect(reminding('帮我记一下下周二交房租，到时候跟我说')).toBe('also');
+  // The week and the hour stay whole: “记一下下周二” kept “周二”.
+  for (const [input, kept] of [
+    ['帮我记一下下周二交房租，到时候跟我说', '下周二交房租'],
+    ['帮我记一下下午三点开会', '下午三点开会'],
+    ['帮我记一下下个月5号交电费', '下个月5号交电费'],
+    ['帮我记一下下明天要买猫粮', '明天要买猫粮']
+  ] as const)
+    expect(text(input), input).toBe(kept);
 });
 
 test('115.10 · 问说过的话、讲别人和叫什么名字，都不是请它提醒', () => {

@@ -91,6 +91,12 @@ test('115.10 · 答应准时提醒的草稿改成说明现在做不到，替人�
   expect(prepareDraft({ ...base, memoryNote: 'unkept', input: '别忘了提醒我取快递' }, '好的，我记住了。')).toBe(
     `谢谢你告诉我，我在听。${cannotRemind['zh-CN']}`
   );
+  // A request no rule knows gets the same words in place of the promise. Nothing promised, nothing added.
+  expect(prepareDraft({ ...base, input: '明天六点半要赶火车，靠你了' }, '没问题，六点半我叫你！')).toBe(
+    cannotRemind['zh-CN']
+  );
+  const story = '凌晨两点把你喊醒，还让你滚，这太伤人了。';
+  expect(prepareDraft({ ...base, input: '凌晨两点把我喊醒，让我滚出去' }, story)).toBe(story);
   // Somebody who may be in danger is not sent to an alarm unless the draft promised.
   const troubled = { ...base, troubled: true, input: '明天早上七点叫我起床' };
   expect(prepareDraft(troubled, '我在，今晚想说说吗？')).toBe('我在，今晚想说说吗？');

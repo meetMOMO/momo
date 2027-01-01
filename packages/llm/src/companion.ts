@@ -3,6 +3,7 @@ import {
   activityQuestion,
   asksAboutBeingHuman,
   asksIfHuman,
+  couldUseReminder,
   humanAnswers,
   inDistress,
   canonicalColor,
@@ -384,7 +385,8 @@ export function prepareDraft(prompt: Prompt, original: string) {
   // Nothing reminds or wakes anybody (MOMO-US-115), and somebody in danger hears that only in place of a promise.
   if (!written && !worksOnWriting(input)) {
     const asks = reminding(input);
-    draft = withoutReminder(language, asks && troubled(prompt) ? 'care' : asks, draft);
+    const perhaps = !troubled(prompt) && couldUseReminder(input) ? 'perhaps' : undefined;
+    draft = withoutReminder(language, asks && troubled(prompt) ? 'care' : (asks ?? perhaps), draft);
   }
   return withheldNote(input) ? withoutNote(language, draft) : draft;
 }

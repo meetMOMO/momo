@@ -423,7 +423,7 @@ test('114.6 · 同一句话里说起的安排照样提出来，请它忘掉的�
 });
 
 test('115.10 · 请它到点提醒或叫醒：写明现在做不到，不记成一件事，也不交给模型。又说了别的就由回复来答', async t => {
-  const { a, say, stored, prompts } = await forgetting(t, '好的！到点我准时提醒你。面试别紧张，你准备得够久了。');
+  const { a, say, stored, prompts } = await forgetting(t, '好的！到点我会准时提醒你的。面试别紧张，你准备得够久了。');
   const conversation = await a.create();
   const answer = cannotRemind['zh-CN'];
   for (const text of ['别忘了周五提醒我取快递', '提醒我晚上八点吃药', '明天早上七点叫我起床'])
