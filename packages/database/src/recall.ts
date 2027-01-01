@@ -94,7 +94,7 @@ export async function recalled(
       );
       result.sources.push(...person.sources);
     } else if (note) {
-      result.lines.push(noteLine(language, note));
+      result.lines.push(noteLine(language, note, a.timezone));
       result.sources.push(note.source);
     } else continue;
     result.used.push(key);

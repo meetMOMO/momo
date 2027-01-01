@@ -237,12 +237,13 @@ test('118.1 · 按名字没找到的人和让它记住的事也能选中，规�
   );
   await plans([['参加面试', 1]]);
   await send('记住我把老相机放在衣柜顶上');
+  await a.query(sql`update memory_items set created_at='2026-12-23T17:30:00Z' where kind='note'`);
   const chat = await a.create();
   picks('林悦', '老相机');
   const { prompt, row } = await send('好想跟家里那位姑娘一起拍胶片', chat);
   assert.ok(lists.at(-1)!.titles.includes('林悦，兄弟姐妹，悦悦'), JSON.stringify(lists.at(-1)));
   assert.match(prompt.context[0], /用户说的可能是林悦（兄弟姐妹）。其他情况都不知道/);
-  assert.match(prompt.context[1], /「我把老相机放在衣柜顶上」/);
+  assert.match(prompt.context[1], /^用户在 2026-12-24 .*「我把老相机放在衣柜顶上」/);
   assert.deepEqual(
     plainKeys(row).map(key => key.split(':')[0]),
     ['person', 'note']

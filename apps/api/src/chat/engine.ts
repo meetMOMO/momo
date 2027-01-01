@@ -899,7 +899,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const choosing = events.days ? { ...account, events: false } : account;
       const notes = memoryOn && personal && !note ? await notesFor(tx, questionText(t.input), places) : [];
       for (const found of notes) {
-        memory.context.push(noteLine(language, found));
+        memory.context.push(noteLine(language, found, account.timezone));
         memory.keys.push(`note:${found.id}` as FactKey);
         memory.sources.push(found.source);
       }

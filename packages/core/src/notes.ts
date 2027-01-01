@@ -1,5 +1,6 @@
 // MOMO-US-115: “帮我记住…”. What the user asks to have kept, in their own words. Pure functions: no database, no network.
 // Asking is the consent, so nothing here is inferred: no category, no time, place or frequency that was not said.
+import { localDate } from './events.js';
 import { simplified, withoutEnd, type ReplyLanguage } from './language.js';
 import { inDistress } from './policy.js';
 import { cannotRemind, memoryScope, unsavedKind } from './unsaved.js';
@@ -772,8 +773,9 @@ export function matchingNotes(input: string, notes: readonly StoredNote[]) {
     .slice(0, notesPerReply)
     .map(({ note }) => note);
 }
-export function noteLine(language: ReplyLanguage, { text, at }: Pick<StoredNote, 'text' | 'at'>) {
-  const day = at.toISOString().slice(0, 10);
+// `zone`: where the user is. By the clock of the server a note from before eight in the morning in China is a day old.
+export function noteLine(language: ReplyLanguage, { text, at }: Pick<StoredNote, 'text' | 'at'>, zone?: string | null) {
+  const day = localDate(at, zone ?? 'UTC');
   return language === 'en'
     ? `On ${day} the user asked you to remember, in their words: “${text}”. Only this is known. Do not add a place, a person, a time or a frequency they did not give.`
     : `用户在 ${day} 让你记住的原话：「${text}」。只知道这一句，不要补充没说过的地点、人物、时间和频率。`;
