@@ -322,7 +322,7 @@ const asksWhichPlan =
 const lookedUp =
   /首都|省会|公式|定理|定律|朝代|圆周率|沸点|谁(?:发明|发现)|(?:世界|历史|中国)上|\b(?:capital of|formula|theorem|boiling point|square root)\b/i;
 const aWork =
-  /《[^》]+》|\bwho (?:wrote|painted|invented|discovered|composed|directed|sang)\b(?! (?:the|my|our|that|this|it)\b)/i;
+  /《[^《》]+》|\bwho (?:wrote|painted|invented|discovered|composed|directed|sang)\b(?! (?:the|my|our|that|this|it)\b)/i;
 const figures = (text: string) =>
   text.match(
     /\d+|(?<![二三四五六七八九十百千万两])[二三四五六七八九十百千万两]+(?=[点名分个人次块元万号度条只首页章遍轮天年月楼层])/g
