@@ -331,7 +331,7 @@ const noPlan =
   /^(?:[下刮降升放变][雨雪风温晴冷热]|下[大小中暴阵].?雨|[更很好冷热晴阴没不被想死累再]|是(?!.{0,8}生日$)|有[雨雪风雾]|迟到|觉得|知道|忘|看(?:情况|天气|看)|努力|加油|坚持|注意|小心|早点|[他她它])|你|(?:提醒|叫|喊|帮|告诉)我|什么|怎么|哪|谁|几点|多少|是不是|要不要|[好行]不[好行]|吧$|一样$|^.的/;
 // Health never becomes a plan, and neither does what the safety rules stop before it comes this far.
 const grave =
-  /疫苗|(?<![班萄])牙(?!买)|[化放]疗|透析|产检|[胃肠]镜|核磁|抽血|验血|住院|打针|[看就]诊|挂号|门诊|心理咨询|发烧|感冒|跳[楼江河海桥下]|上吊|割腕|[去寻]死|轻生|\b(?:dentist|dental|check-?up|vaccin|clinic|surge|mri|ultrasound|kill|die|overdose|suicide|end it|myself)/i;
+  /疫苗|[化放]疗|透析|产检|[胃肠]镜|核磁|抽血|验血|住院|打针|[看就]诊|挂号|门诊|心理咨询|发烧|感冒|跳[楼江河海桥下]|上吊|割腕|[去寻]死|轻生|\b(?:check-?up|vaccin|clinic|surge|mri|ultrasound|kill|die|overdose|suicide|end it|myself)/i;
 const calledOff = /取消|[去来办]不(?:了|成)|不[去办来考]了|泡汤|\b(?:cancel|called off|can['’]t make)/i;
 const mood = /(?:有点|[好很真太超又]|非常|特别)(?:紧张|激动|开心|高兴|期待|兴奋|害怕|忐忑|担心|烦|累|怕|慌)[^]*$/;
 // “会”, “该” and “决定” alone may also be a guess, advice or a resolution.
