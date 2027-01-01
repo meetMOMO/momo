@@ -15,6 +15,7 @@ import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
 import {
   AgreeNotice,
+  lost,
   newRecoveryCode,
   NewPasswordForm,
   RecoverForm,
@@ -25,7 +26,7 @@ import {
   type LoggedIn
 } from './access';
 import { accountCopy } from './account-copy';
-import { accessCopy, signupCopy } from '@meetmomo/momo-wording';
+import { accessCopy, signupCopy, type CodeMissed } from '@meetmomo/momo-wording';
 import { Modal, notify, Overlays, StandingNotice, useAsk } from './overlays';
 import { PasswordPanel } from './password-panel';
 import { DevicesPanel } from './devices-panel';
@@ -87,8 +88,8 @@ function Login({
   restricted
 }: {
   refresh: () => void;
-  // Nobody knows whether there is a recovery code that was never seen (MOMO-US-509).
-  codeMissed: () => void;
+  // There may be a recovery code that nobody has seen (MOMO-US-509).
+  codeMissed: (why: CodeMissed) => void;
   models: ModelSelection;
   language: UiLanguage;
   expired: boolean;
@@ -109,13 +110,24 @@ function Login({
     announceChange();
     refresh();
   }
+  const who = useRef<string>(undefined);
   // What a good password leads to. Only a server hands the code out unasked. On a developer's machine it is in the menu.
-  async function welcome({ newPassword }: LoggedIn, ways: CodeRequest[] = serverBuild ? [{}] : []) {
+  async function welcome(
+    user: string | undefined,
+    { newPassword }: LoggedIn,
+    ways: CodeRequest[] = serverBuild ? [{}] : []
+  ) {
+    who.current = user;
     if (newPassword) return setStep('new-password');
     const { code, missed } = await newRecoveryCode(ways);
+    // A recovery whose answer got lost may have used up the code they have. Only they know whether it did, so none is
+    // made unasked.
+    const used = user !== undefined && lost.recovery === user;
+    if (used) lost.recovery = undefined;
     if (code) return setStep({ code, signedIn: true });
     enter();
-    if (missed) codeMissed();
+    if (used) codeMissed('used');
+    else if (missed) codeMissed('unseen');
   }
   const [register, setRegister] = useState(localChat && !serverBuild);
   // Testing `serverBuild` here and below keeps the simulated chat's test accounts out of the server bundle.
@@ -128,12 +140,13 @@ function Login({
     setBusy(true);
     setError(undefined);
     try {
-      const answer = await api<LoggedIn>('/login', 'POST', {
-        user: data.get('user'),
+      const user = String(data.get('user') ?? '');
+      const answer = await post<LoggedIn>('/login', {
+        user,
         password: data.get('password'),
         ...(localChat ? { register, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {})
       });
-      await welcome(answer);
+      await welcome(user, answer);
     } catch (e) {
       // The same wording for a known and an unknown name: the limit never says whether the account exists.
       if (e instanceof RequestError && e.status === 429) setError('limited');
@@ -153,13 +166,13 @@ function Login({
           <LanguagePicker language={language} />
         </div>
         {step === 'new-password' ? (
-          <NewPasswordForm language={language} done={() => void welcome({})} expire={enter} />
+          <NewPasswordForm language={language} done={() => void welcome(who.current, {})} expire={enter} />
         ) : step === 'recover' ? (
           <RecoverForm
             language={language}
             done={code => setStep({ code, signedIn: false })}
             // The code they had is used up and the one after it was never seen, so a new one takes nothing away.
-            entered={(answer, password) => void welcome(answer, [{ password }, { password }])}
+            entered={(user, answer, password) => void welcome(user, answer, [{ password }, { password }])}
             back={() => setStep(undefined)}
           />
         ) : step ? (
@@ -178,7 +191,7 @@ function Login({
             signup={signup ?? 'invited'}
             language={language}
             // A new account has no code but the one whose answer got lost.
-            done={(answer, made) => void welcome(answer, made ? [{}, { password: made }] : undefined)}
+            done={(user, answer, made) => void welcome(user, answer, made ? [{}, { password: made }] : undefined)}
             back={() => setSigningUp(false)}
           />
         )}
@@ -1174,7 +1187,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [renewingCode, setRenewingCode] = useState(false);
-  const [codeMissed, setCodeMissed] = useState(false);
+  const [codeMissed, setCodeMissed] = useState<CodeMissed>();
   const [restricted, setRestricted] = useState(false);
   const notice = useNotice(language);
   const [devicesOpen, setDevicesOpen] = useState(false);
@@ -1259,7 +1272,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     setEditing(false);
     setChangingPassword(false);
     setRenewingCode(false);
-    setCodeMissed(false);
+    setCodeMissed(undefined);
     setRestricted(false);
     setProtectionOpen(false);
     setMenuOpen(false);
@@ -1595,7 +1608,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
           <Login
             key={String(restricted)}
             refresh={reloadAccount}
-            codeMissed={() => setCodeMissed(true)}
+            codeMissed={setCodeMissed}
             models={models}
             language={language}
             expired={expired}
@@ -1943,15 +1956,15 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
               {codeMissed && (
                 <StandingNotice
                   id="recovery-code"
-                  text={accessCopy[language].code.missed.text}
+                  text={accessCopy[language].code.missed[codeMissed]}
                   action={{
                     label: accessCopy[language].code.open,
                     run: () => {
-                      setCodeMissed(false);
+                      setCodeMissed(undefined);
                       setRenewingCode(true);
                     }
                   }}
-                  close={{ label: accessCopy[language].code.missed.close, run: () => setCodeMissed(false) }}
+                  close={{ label: accessCopy[language].code.missed.close, run: () => setCodeMissed(undefined) }}
                 />
               )}
               {memoryHint && (

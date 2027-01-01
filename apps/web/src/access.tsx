@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { signupNoticeVersion, type NoticeState, type RecoveryCode } from '@meetmomo/momo-contract';
 import { accessCopy, signupCopy, watchNotice } from '@meetmomo/momo-wording';
 import { accountCopy } from './account-copy';
-import { api, keepAsking, RequestError, unanswered } from './chat-api';
+import { keepAsking, post, RequestError, unanswered } from './chat-api';
 import { Modal } from './overlays';
 import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
@@ -56,7 +56,7 @@ export function AgreeNotice({
     setBusy(true);
     setError(undefined);
     try {
-      await api('/notice', 'POST', { version: signupNoticeVersion });
+      await post('/notice', { version: signupNoticeVersion });
       agreed();
     } catch (failure) {
       if (failure instanceof RequestError && failure.status === 401) return expire();
@@ -91,12 +91,15 @@ export function AgreeNotice({
 
 // A temporary password opens nothing but the form for a new one (MOMO-US-502).
 export type LoggedIn = { newPassword?: true };
+// The names whose last signup or recovery got no clear answer. It may have worked all the same. Only the names are kept,
+// and until the page is left, as on the phone: somebody who went back to the login and came again is still the same.
+export const lost: { signup?: string; recovery?: string } = {};
 // For a second try that is refused after one whose answer got lost. That one may have worked, and then the password is
 // good by now. If it is not, the refusal was right.
 export async function loginInstead(user: string, password: string, refused: unknown) {
   const { timeZone: timezone } = Intl.DateTimeFormat().resolvedOptions();
   try {
-    return await api<LoggedIn>('/login', 'POST', { user, password, timezone });
+    return await post<LoggedIn>('/login', { user, password, timezone });
   } catch (failure) {
     throw failure instanceof RequestError && failure.status === 401 ? refused : failure;
   }
@@ -137,6 +140,8 @@ export function NewPasswordForm({
   const { submit: label, saving, errors } = accountCopy[language].password;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<PasswordError>();
+  // The one that got no clear answer. It may be set all the same.
+  const unsure = useRef<string>(undefined);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const [next, again] = passwords(event.currentTarget);
@@ -144,11 +149,14 @@ export function NewPasswordForm({
     setBusy(true);
     setError(undefined);
     try {
-      await api('/password', 'POST', { next });
+      await post('/password', { next });
       done();
     } catch (failure) {
       const status = failure instanceof RequestError ? failure.status : 0;
       if (status === 401) return expire();
+      // There is no temporary password any more, so it was set.
+      if (status === 403 && unsure.current === next) return done();
+      if (unanswered(failure)) unsure.current = next;
       setError(status === 400 ? 'invalid' : status === 429 ? 'limited' : 'unavailable');
       setBusy(false);
     }
@@ -178,22 +186,22 @@ export function RecoverForm({
   language: UiLanguage;
   done: (code: string) => void;
   // Logged in with the new password instead. The code that came with it got lost on the way.
-  entered: (answer: LoggedIn, password: string) => void;
+  entered: (user: string, answer: LoggedIn, password: string) => void;
   back: () => void;
 }) {
   const text = accessCopy[language].recover;
   const { mismatch } = accountCopy[language].password.errors;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  // The name whose try ended without a clear answer.
-  const lost = useRef<string>(undefined);
   async function recover(user: string, code: string, next: string) {
     try {
-      done((await api<RecoveryCode>('/recover', 'POST', { user, code, next })).code);
+      const fresh = await post<RecoveryCode>('/recover', { user, code, next });
+      if (lost.recovery === user) lost.recovery = undefined;
+      done(fresh.code);
     } catch (refused) {
       // The try that worked has used the code up.
-      if (lost.current !== user || !(refused instanceof RequestError && refused.status === 401)) throw refused;
-      entered(await loginInstead(user, next, refused), next);
+      if (lost.recovery !== user || !(refused instanceof RequestError && refused.status === 401)) throw refused;
+      entered(user, await loginInstead(user, next, refused), next);
     }
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -207,7 +215,7 @@ export function RecoverForm({
     try {
       await recover(user, String(data.get('code') ?? ''), next);
     } catch (failure) {
-      if (unanswered(failure)) lost.current = user;
+      if (unanswered(failure)) lost.recovery = user;
       const status = failure instanceof RequestError ? failure.status : 0;
       setError(
         text.errors[status === 401 ? 'wrong' : status === 400 ? 'invalid' : status === 429 ? 'limited' : 'unavailable']
@@ -277,7 +285,7 @@ export type CodeRequest = { password?: string };
 export async function newRecoveryCode(ways: CodeRequest[]): Promise<{ code?: string; missed?: boolean }> {
   for (const way of ways)
     try {
-      return { code: (await api<RecoveryCode>('/recovery-code', 'POST', way)).code };
+      return { code: (await post<RecoveryCode>('/recovery-code', way)).code };
     } catch (failure) {
       if (!way.password && !unanswered(failure)) return {};
     }
@@ -304,7 +312,7 @@ export function RecoveryCodePanel({
     setBusy(true);
     setError(undefined);
     try {
-      setCode((await api<RecoveryCode>('/recovery-code', 'POST', { password })).code);
+      setCode((await post<RecoveryCode>('/recovery-code', { password })).code);
     } catch (failure) {
       const status = failure instanceof RequestError ? failure.status : 0;
       if (status === 401) return expire();

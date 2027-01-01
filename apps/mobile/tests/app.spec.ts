@@ -274,12 +274,12 @@ test('509.6 · 恢复码一直没有答复：照样进得去，写明没能显�
   const asked = codes([lost, busy, lost]);
   await app.signUp('xiaoyu', 'secret-one', undefined, '手机');
   expect(asked).toHaveLength(2);
-  expect(app.current()).toMatchObject({ stage: 'signed_in', recoveryCode: undefined, codeMissed: true });
+  expect(app.current()).toMatchObject({ stage: 'signed_in', recoveryCode: undefined, codeMissed: 'unseen' });
   await app.signOut();
   expect(app.current().codeMissed).toBeUndefined();
   await app.signIn('xiaoyu', 'secret-one', '手机');
   expect(asked.slice(2)).toEqual([{}]);
-  expect(app.current()).toMatchObject({ stage: 'signed_in', codeMissed: true });
+  expect(app.current()).toMatchObject({ stage: 'signed_in', codeMissed: 'unseen' });
   app.codeKept();
   expect(app.current().codeMissed).toBeUndefined();
   // Whoever has one already is told so, and there is nothing to say.
@@ -310,7 +310,38 @@ test('509.5 · 用恢复码设新口令，答复丢了：再点一次就用新�
   }
 });
 
-test('509.5 · 恢复码真的不对：没丢过答复就不试登录，试了也登不上时还是说恢复码不对', async () => {
+test('509.5 · 答复丢了以后直接去登录，或者新的恢复码一直没有答复：写明用过的那个可能已经失效，不替人换掉', async () => {
+  const app = await start();
+  const lose = async () => {
+    phone.answer = lost;
+    await expect(app.recover('xiaoyu', 'OLD-CODE', 'secret-two', '手机')).rejects.toMatchObject({ code: 'offline' });
+  };
+  await lose();
+  phone.answer = server;
+  // Nobody else hears of it.
+  await app.signIn('laowang', 'secret-one', '手机');
+  expect(app.current().codeMissed).toBeUndefined();
+  await app.signOut();
+  const asked = codes([() => no('changed', 409), lost, lost]);
+  await app.signIn('xiaoyu', 'secret-two', '手机');
+  expect(asked).toEqual([{}]);
+  expect(app.current()).toMatchObject({ stage: 'signed_in', codeMissed: 'used' });
+  // Said once.
+  phone.answer = server;
+  await app.signOut();
+  await app.signIn('xiaoyu', 'secret-two', '手机');
+  expect(app.current().codeMissed).toBeUndefined();
+  await app.signOut();
+  await lose();
+  phone.answer = (path, body) => {
+    if (path === '/recovery-code') return lost();
+    return path === '/recover' ? no('wrong_password') : server(path, body);
+  };
+  await app.recover('xiaoyu', 'OLD-CODE', 'secret-two', '手机');
+  expect(app.current()).toMatchObject({ stage: 'signed_in', recoveryCode: undefined, codeMissed: 'used' });
+});
+
+test('509.5 · 恢复码真的不对：没丢过答复就不试登录，丢过的每点一次最多试一次，登不上时还是说恢复码不对', async () => {
   const app = await start();
   const asked: string[] = [];
   const refuse = (login: () => Response) => {
@@ -329,6 +360,8 @@ test('509.5 · 恢复码真的不对：没丢过答复就不试登录，试了�
   expect(asked).toEqual(['/recover', '/recover']);
   await expect(app.recover('xiaoyu', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'wrong_password' });
   expect(asked.slice(2)).toEqual(['/recover', '/login']);
+  await expect(app.recover('xiaoyu', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'wrong_password' });
+  expect(asked.slice(4)).toEqual(['/recover', '/login']);
   // A login that fails for another reason says that one.
   refuse(() => no('too_many', 429));
   await expect(app.recover('xiaoyu', 'BAD', 'secret-two', '手机')).rejects.toMatchObject({ code: 'too_many' });

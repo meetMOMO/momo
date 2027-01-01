@@ -137,8 +137,10 @@ export async function mockServer(page: Page) {
       if (state.temporary) {
         if (call !== 'POST /password') return json({ error: 'new_password_needed' }, 403);
         state.temporary = false;
-        return route.fulfill({ status: 204 });
+        return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
       }
+      // Any other password is changed with the current one.
+      if (call === 'POST /password' && !request.postDataJSON().current) return json({ error: 'unavailable' }, 403);
       // Given out once, right after a login. With the password there is always another.
       if (call === 'POST /recovery-code') {
         const body = request.postDataJSON();
@@ -147,6 +149,10 @@ export async function mockServer(page: Page) {
         const code = state.recoveryCode;
         state.recoveryCode = undefined;
         return code ? json({ code }, 201) : json({ error: 'unavailable' }, 409);
+      }
+      if (call === 'POST /logout') {
+        state.signedIn = false;
+        return route.fulfill({ status: 204 });
       }
       if (call === 'POST /notice') {
         state.agreed = true;

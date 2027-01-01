@@ -227,7 +227,7 @@ test('509.5 · 忘了口令：已经改用新口令登录时，这一页不报�
   expect(waysBack()).toEqual(open);
 });
 test('509.6 · 登录后没能显示恢复码：写明，并能去「换一个恢复码」；账号读到以前不出现', () => {
-  phone.app = { stage: 'signed_in', codeMissed: true };
+  phone.app = { stage: 'signed_in', codeMissed: 'unseen' };
   page = show(CodeMissed);
   expect(page.all(Words)).toEqual([]);
   page.close();
@@ -240,6 +240,11 @@ test('509.6 · 登录后没能显示恢复码：写明，并能去「换一个�
   page.close();
   page = show(CodeMissed);
   expect(page.all(Words)).toEqual([]);
+  page.close();
+  // Whoever reads this has a code in hand, and it may be good for nothing by now.
+  phone.app = { ...phone.app, codeMissed: 'used' };
+  page = show(CodeMissed);
+  expect(page.all(Words)[0]!.props.children).toContain('用过的那个恢复码可能已经失效');
 });
 test('509.1 · 登录后第一次看到恢复码时，安卓的返回键也关不掉它', () => {
   page = show(() => CodeCard({ code: 'ABCD-EFGH', done() {}, bare: true }));

@@ -14,7 +14,7 @@ import {
   type RecoveryCode,
   type SignupState
 } from '@meetmomo/momo-contract';
-import { check, touch, type Draft, type RestRecord } from '@meetmomo/momo-wording';
+import { check, touch, type CodeMissed, type Draft, type RestRecord } from '@meetmomo/momo-wording';
 import type { Vouched } from './apple.ts';
 import { apiClient, Failure, type Fetch } from './client.ts';
 import type { DraftBox } from './conversation.ts';
@@ -62,8 +62,8 @@ type State = {
   vouched?: Vouched;
   // Given out after a first login and shown this once (MOMO-US-509). It is never stored here.
   recoveryCode?: string;
-  // No answer came when it was asked for, so there may be one that nobody has seen.
-  codeMissed?: boolean;
+  // No answer came about it, so there may be one that nobody has seen.
+  codeMissed?: CodeMissed;
   last?: string;
   receipt?: Receipt;
   // Hours of use without a break, when it is time to say so (MOMO-US-013).
@@ -219,8 +219,11 @@ async function newCode(ways: CodeRequest[]): Promise<{ code?: string; missed?: b
     }
   return { missed: ways.length > 0 };
 }
+// The name whose new password got no clear answer. It may be set all the same.
+let unrecovered: string | undefined;
 type Way = Parameters<typeof client.enter>[0];
-async function enter(way: Way, body: object, clientName: string, ways: CodeRequest[] = [{}]) {
+type Body = { user?: string; [field: string]: unknown };
+async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest[] = [{}]) {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
   const name = await client.enter(way, { ...body, clientName, timezone: timeZone });
   // Someone else's drafts are none of this account's business.
@@ -229,13 +232,17 @@ async function enter(way: Way, body: object, clientName: string, ways: CodeReque
   if (!same) await save('drafts', undefined);
   // A code stands in for a password, and with Apple there is none.
   const { code, missed } = await newCode(way.endsWith('/apple') ? [] : ways);
+  // A recovery whose answer got lost may have used up the code they have. Only they know whether it did, so none is made
+  // unasked.
+  const used = unrecovered !== undefined && unrecovered === body.user;
+  if (used) unrecovered = undefined;
   set({
     stage: 'signed_in',
     expired: false,
     account: undefined,
     last: same ? state.last : undefined,
     recoveryCode: code,
-    codeMissed: missed,
+    codeMissed: code ? undefined : used ? 'used' : missed ? 'unseen' : undefined,
     vouched: undefined
   });
 }
@@ -280,11 +287,10 @@ export async function signUp(user: string, password: string, invited: Invited | 
 }
 // The same for a new password with the recovery code: the try that worked has used the code up. Then this logs in, and the
 // code that comes with that takes nothing away, because nobody has seen the one before it.
-let unrecovered: string | undefined;
 export async function recover(user: string, code: string, next: string, clientName: string) {
   try {
     const fresh = await client.open<RecoveryCode>('POST', '/recover', { user, code, next });
-    unrecovered = undefined;
+    if (unrecovered === user) unrecovered = undefined;
     return fresh.code;
   } catch (error) {
     if (unrecovered === user && error instanceof Failure && error.code === 'wrong_password') {
@@ -293,7 +299,6 @@ export async function recover(user: string, code: string, next: string, clientNa
           throw failed instanceof Failure && failed.code === 'wrong_password' ? error : failed;
         }
       );
-      unrecovered = undefined;
       return;
     }
     if (!(error instanceof Failure) || error.retry) unrecovered = user;

@@ -29,7 +29,7 @@ export function CodeMissed() {
   if (!app.codeMissed || app.stage !== 'signed_in' || app.rest || !hasPassword(app)) return null;
   return (
     <Standing>
-      <Words>{missed.text}</Words>
+      <Words>{missed[app.codeMissed]}</Words>
       <Button
         label={open}
         onPress={() => {
