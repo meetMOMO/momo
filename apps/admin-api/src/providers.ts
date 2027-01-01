@@ -1,9 +1,11 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { managedProblem } from '@meetmomo/momo-llm';
+import { errorCode, logger } from '@meetmomo/momo-probe/log';
 import { lock } from '@meetmomo/momo-probe/secret';
 import { Refusal } from './database.js';
-import type { Asks } from './routes.js';
+import { switchText, type Send } from './notify.js';
+import type { Asks, Signed } from './routes.js';
 
 // Regions and the outside services each of them uses (MOMO-US-414, 511, 512). Whether a change is allowed is decided in
 // the database. Here only the address is looked at and a new key is locked, so that nothing past this point can read it:
@@ -48,13 +50,44 @@ const provider = z.strictObject({
   reason
 });
 type Setup = {
-  server: { lock: string | null; hosts: string[] };
-  providers: { id: string; draft: Kept | null; live: Kept | null }[];
+  server: { region: string | null; lock: string | null; hosts: string[] };
+  regions: { code: string; name: string; routes: { reply?: { providers: string[] } } }[];
+  providers: { id: string; name: string; draft: Kept | null; live: Kept | null }[];
 };
-type Kept = { base_url: string; key_tail?: string };
+type Kept = { base_url: string; model?: string; key_tail?: string };
 const list = (ids: string[] | null) => ids && `{${ids.join(',')}}`;
+type Group = { send?: Send; origin?: string };
+// Who writes the replies in a region, the way the group reads it.
+function writer({ server, regions, providers }: Setup, place: string) {
+  const route = regions.find(({ code }) => code === place)?.routes.reply;
+  if (!route && place === server.region) return '服务器 .env 里的设置';
+  const found = providers.find(({ id }) => id === route?.providers[0]);
+  return found?.live ? `${found.name}（${found.live.model}）` : '没有，暂时不能回复';
+}
 
-export function providerRoutes(api: Hono<{ Variables: { token: string } }>, ask: Asks) {
+export function providerRoutes(api: Hono<Signed>, ask: Asks, { send, origin }: Group = {}) {
+  // Makes a change and tells the group if somebody else writes the replies from now on (MOMO-US-512): another service,
+  // another model of the same one, or nobody. The change holds either way, so nothing after it may fail the request.
+  async function change(c: Context<Signed>, name: string, ...values: Parameters<Asks>[2][]) {
+    const before = await ask<Setup>(c, 'provider_setup');
+    await ask(c, name, ...values);
+    const at = new Date();
+    try {
+      const now = await ask<Setup>(c, 'provider_setup');
+      const changes = now.regions
+        .map(({ code, name }) => ({ region: `${name}（${code}）`, from: writer(before, code), to: writer(now, code) }))
+        .filter(({ from, to }) => from !== to);
+      if (!changes.length) return c.body(null, 204);
+      if (!send) return c.json({ told: false });
+      const { name: who } = await ask<{ name: string }>(c, 'me');
+      await send(switchText({ changes, who, at }, origin), AbortSignal.timeout(10_000));
+      return c.json({ told: true });
+    } catch (error) {
+      logger.warn('switch_notice_not_delivered', { error: errorCode(error) });
+      return c.json({ told: false });
+    }
+  }
+
   api.get('/providers', async c => c.json(await ask(c, 'provider_setup')));
   api.post('/regions', async c => {
     const body = region.parse(await c.req.json());
@@ -81,7 +114,7 @@ export function providerRoutes(api: Hono<{ Variables: { token: string } }>, ask:
     const body = z
       .strictObject({ providers: z.array(uuid).max(5).nullable(), shown: z.array(uuid).max(5).nullable(), reason })
       .parse(await c.req.json());
-    await ask(
+    return change(
       c,
       'set_route',
       code.parse(c.req.param('code')),
@@ -90,7 +123,6 @@ export function providerRoutes(api: Hono<{ Variables: { token: string } }>, ask:
       list(body.shown),
       body.reason
     );
-    return c.body(null, 204);
   });
 
   api.post('/providers', async c => {
@@ -138,7 +170,6 @@ export function providerRoutes(api: Hono<{ Variables: { token: string } }>, ask:
   }))
     api.post(`/providers/:id/${path}`, async c => {
       const { reason: why } = z.strictObject({ reason }).parse(await c.req.json());
-      await ask(c, name, uuid.parse(c.req.param('id')), why);
-      return c.body(null, 204);
+      return change(c, name, uuid.parse(c.req.param('id')), why);
     });
 }

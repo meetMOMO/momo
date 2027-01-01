@@ -225,6 +225,13 @@
       "when": 1798749700188,
       "tag": "0031_fault_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798757291309,
+      "tag": "0032_stop_reading",
+      "breakpoints": true
     }
   ]
 }
