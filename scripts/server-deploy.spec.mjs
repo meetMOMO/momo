@@ -247,6 +247,18 @@ test('402.4 · 部署成功以后，只留现在的和上一个版本的镜像�
   assert.ok(!lines('asked').some(line => /image rm.* -f|prune/.test(line)));
 });
 
+test('402.6、412.3 · 第二个人用自己的账号部署，后台照样看着每日备份，也不请他再开一个定时', t => {
+  const { place, run, program } = deployed(t);
+  assert.equal(run('backup', 'auto', '03:30').status, 0);
+  // A crontab shows only to the account it belongs to.
+  rmSync(join(place, 'crontab'));
+  program('id', `case $1 in -un) echo helper ;; *) exec /usr/bin/id "$@" ;; esac\n`);
+  const { status, output } = run('deploy', 'v2');
+  assert.equal(status, 0, output);
+  assert.doesNotMatch(output, /每日备份没有打开/);
+  assert.equal(JSON.parse(readFileSync(join(place, 'evidence/backup.json'), 'utf8')).daily, true);
+});
+
 test('402 · 部署文件和镜像要的不是同一份就不部署，写明是哪几个、怎么再传；正在运行的版本只提醒，镜像里没有记的也只提醒', t => {
   const { place, run, write, lines, saved } = deployed(t);
   const digests = () =>
