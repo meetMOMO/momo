@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 91 条未完成故事 · ⬜ 未验收 62 项 AC · ⚠️ 待复核 444 项 AC · 两者中待具名签字 408 项
+共 91 条未完成故事 · ⬜ 未验收 62 项 AC · ⚠️ 待复核 446 项 AC · 两者中待具名签字 409 项
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -133,7 +133,7 @@
 | [MOMO-US-409 换成外部模型后，不冒充真人，不漏危机，也确实更会聊](stories/server/MOMO-US-409-external-eval.md) | Critical | In Progress | 0/6 | MOMO-US-408 | 2026-12-24 |
 | [MOMO-US-410 部署自托管 Qwen3-ASR，验证录音去向和并发能力](stories/server/MOMO-US-410-self-hosted-asr.md) | High | In Progress | 0/7 | MOMO-US-403、MOMO-US-405 | 2026-12-24 |
 | [MOMO-US-411 先试听再选朗读音色，MiniMax 和百炼的都能选](stories/server/MOMO-US-411-voice-picker.md) | Medium | In Review | 4/8 | MOMO-US-406 | 2026-12-24 |
-| [MOMO-US-412 服务出故障时，值班的人马上收到通知，恢复后也知道](stories/server/MOMO-US-412-fault-alerts.md) | High | In Review | 2/9 | MOMO-US-402、MOMO-US-504、MOMO-US-506 | 2027-01-01 |
+| [MOMO-US-412 服务出故障时，值班的人马上收到通知，恢复后也知道](stories/server/MOMO-US-412-fault-alerts.md) | High | In Review | 2/10 | MOMO-US-402、MOMO-US-504、MOMO-US-506 | 2027-01-01 |
 | [MOMO-US-413 密钥进不了仓库，泄露后一条命令就能换掉](stories/server/MOMO-US-413-secret-care.md) | High | In Review | 0/5 | MOMO-US-402 | 2027-01-01 |
 
 ## MOMO-EPIC-008
@@ -146,7 +146,7 @@
 | [MOMO-US-502 管理员能查账号、发邀请、锁定账号和重置口令](stories/admin/MOMO-US-502-accounts.md) | High | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2026-12-31 |
 | [MOMO-US-503 调试期能查看账号的聊天和处理过程，上线时一个开关关掉](stories/admin/MOMO-US-503-chat-view.md) | High | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2026-12-24 |
 | [MOMO-US-504 出现危机个案能通知到值班人，并记下处理结果](stories/admin/MOMO-US-504-crisis-cases.md) | Critical | In Review | 0/7 | MOMO-US-404、MOMO-US-501 | 2026-12-24 |
-| [MOMO-US-505 投诉和申诉有人回复，用户在原来的面板里看到答复](stories/admin/MOMO-US-505-complaints.md) | High | In Review | 1/5 | MOMO-US-501 | 2026-12-25 |
+| [MOMO-US-505 投诉和申诉有人回复，用户在原来的面板里看到答复](stories/admin/MOMO-US-505-complaints.md) | High | In Review | 1/6 | MOMO-US-501 | 2027-01-01 |
 | [MOMO-US-506 能看到服务是否正常，能重跑失败任务，也能紧急停用](stories/admin/MOMO-US-506-service-status.md) | Medium | In Review | 0/5 | MOMO-US-406、MOMO-US-501 | 2027-01-01 |
 | [MOMO-US-507 能看到聊天和朗读费用、回复反馈、删除进度和当前设置](stories/admin/MOMO-US-507-usage-reports.md) | Low | In Review | 3/6 | MOMO-US-406、MOMO-US-408、MOMO-US-501 | 2026-12-24 |
 | [MOMO-US-508 上线前收紧后台，工作人员看不到聊天也改不了口令](stories/admin/MOMO-US-508-launch-tightening.md) | High | In Review | 0/4 | MOMO-US-501、MOMO-US-502、MOMO-US-503、MOMO-US-509 | 2026-12-24 |

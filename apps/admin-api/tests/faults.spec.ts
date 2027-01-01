@@ -4,6 +4,7 @@ import {
   answered,
   away,
   backupReadings,
+  diskReading,
   due,
   faultText,
   follow,
@@ -340,6 +341,12 @@ describe('412 · 从数字看出故障', () => {
     expect(text).toContain('投诉和申诉：有 3 条离答复期限不到 1 天，或者已经过期');
     expect(text).toContain('/admin/status');
     expect(text).toContain('/admin/complaints');
+  });
+  it('412.10 · 磁盘剩不到 5 GB 就算，和部署前查的一样', () => {
+    expect(diskReading(5)).toBe('fine');
+    expect(faultText(follow([], new Map([['disk', diskReading(4)]]), start), origin)).toBe(
+      'Momo 故障通知\n- 磁盘：只剩 4 GB，写满以后聊天会停。先删不用的旧镜像和旧备份。从 2026/12/31 10:00:00 开始\n在服务器上看：./momo.sh status'
+    );
   });
   it('412.3 · 备份的三种问题分开写，没开每日备份就不管', () => {
     const now = at(0);

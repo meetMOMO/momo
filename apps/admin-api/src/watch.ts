@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { limitsFrom, screeningLimits, type Database } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
@@ -12,6 +12,7 @@ import {
   backupNote,
   backupReadings,
   databaseReading,
+  diskReading,
   due,
   faultText,
   follow,
@@ -35,7 +36,16 @@ export type Watch = {
   programs: { chat?: string; worker?: string; web?: string };
   // The folder momo.sh and backup.sh leave their notes in.
   evidence?: string;
+  // How many GB are left.
+  space?: () => Promise<number>;
   timeoutMs?: number;
+};
+// Where it is least. In the container `/` is on the disk where Docker keeps the database, and `evidence` on the one with
+// the backups.
+export const spaceLeft = (folders: string[]) => async () => {
+  // In units of `frsize`. On a shared folder `bsize` is something else.
+  const free = await Promise.all(folders.map(folder => statfs(folder).then(({ bavail, frsize }) => bavail * frsize)));
+  return Math.floor(Math.min(...free) / 2 ** 30);
 };
 // As the database keeps it.
 export type FaultRow = Record<'item' | 'says' | 'since', string> &
@@ -94,7 +104,7 @@ const answers = (address: string, timeoutMs: number) =>
     () => false
   );
 
-export function watcher({ db, key, send, origin, programs, evidence, timeoutMs = 10_000 }: Watch) {
+export function watcher({ db, key, send, origin, programs, evidence, space, timeoutMs = 10_000 }: Watch) {
   // What was last known. The database keeps it as well, for the status page and for a console that starts anew. While it
   // cannot, this is all there is, so a console that starts in the middle of that counts from the start again.
   let known: Fault[] = [];
@@ -179,6 +189,8 @@ export function watcher({ db, key, send, origin, programs, evidence, timeoutMs =
     if (up) {
       if (!numbers) logger.warn('watch_numbers_missing', { error: codeOf(trouble) });
       readings.set('database', databaseReading(numbers && kept ? 'fine' : 'stuck'));
+      const left = space && (await inTime(space).catch(() => undefined));
+      if (left !== undefined) readings.set('disk', diskReading(left));
       for (const [item, reading] of [
         ...backupReadings(await note(evidence, 'backup.json', backupNote), now),
         ...(numbers ? numberReadings(numbers, now, limitsFrom()) : [])

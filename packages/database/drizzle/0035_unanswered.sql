@@ -82,7 +82,7 @@ CREATE OR REPLACE FUNCTION admin.alert_state(key text) RETURNS jsonb LANGUAGE pl
 BEGIN
  PERFORM admin.service(key);
  PERFORM pg_advisory_xact_lock(hashtextextended('admin.alerts',0));
- RETURN (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.since,a.item),'[]'::jsonb) FROM admin.alerts a WHERE a.item NOT IN ('retention','unanswered'));
+ RETURN (SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.since,a.item),'[]'::jsonb) FROM admin.alerts a WHERE a.item NOT IN ('retention','unanswered','disk'));
 END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION admin.unanswered(),admin.open_complaints(),admin.complaint_state(text),admin.note_complaints(text,text[],boolean,timestamptz) FROM PUBLIC;

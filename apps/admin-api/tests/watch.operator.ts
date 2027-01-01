@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -21,7 +22,7 @@ import {
 import { captureLog } from '@meetmomo/momo-probe/log';
 import { bailian, bailianAt, json, minimax, minimaxAt, speechKey, speechLab } from '../../api/tests/speech-fixture.ts';
 import { groupSender } from '../dist/notify.js';
-import { watcher } from '../dist/watch.js';
+import { spaceLeft, watcher } from '../dist/watch.js';
 import { group, on, operator, rows, say, site, until as wait } from './harness.ts';
 
 test.after(() => operator.$client.end());
@@ -55,7 +56,12 @@ async function lab(t: TestContext, oncall: object = {}) {
   const consoles = [1, 2].map(() => connect(process.env.TEST_CONSOLE_URL, 2));
   t.after(() => Promise.all(consoles.map(db => db.$client.end())));
   // Long enough for a busy machine. Whatever takes longer counts as broken.
-  const watch = { key, send, origin, evidence, timeoutMs: 3000 };
+  const disk = { left: 50, broken: false };
+  const space = async () => {
+    if (disk.broken) throw new Error('no such folder');
+    return disk.left;
+  };
+  const watch = { key, send, origin, evidence, space, timeoutMs: 3000 };
   const addresses = { chat: `${base}/chat`, worker: `${base}/worker`, web: `${base}/web` };
   const start = () => consoles.map(db => watcher({ db, programs: addresses, ...watch }));
   let running = start();
@@ -73,6 +79,7 @@ async function lab(t: TestContext, oncall: object = {}) {
     key,
     group: state,
     programs,
+    disk,
     addresses,
     evidence,
     watch,
@@ -672,7 +679,7 @@ test('412.4、402 · 部署和回退：另一个版本记下的不会误报，�
   assert.deepEqual(await stepRows(), ['generation external  2']);
   // It would keep an item that it does not know for ever. So it does not get to see it.
   await rows(sql`insert into admin.alerts(item,says,since)
-    values('retention','没有清掉',now()),('unanswered','没有回复',now()),('chat','停了',now())`);
+    values('retention','没有清掉',now()),('unanswered','没有回复',now()),('disk','快满了',now()),('chat','停了',now())`);
   const seen = async (statement: any) =>
     ((await consoles[0]!.execute<{ found: any[] }>(statement)).rows[0]!.found ?? []).map(({ item }) => item).sort();
   assert.deepEqual(await seen(sql`select admin.alert_state(${key}) as found`), ['chat']);
@@ -983,6 +990,25 @@ test('412.6 · 群地址失效或超时，状态页写明没有送到；好了�
   assert.equal(texts().length, tried + 1);
   assert.equal((await notices()).faults[0].state, 'told');
   clean();
+});
+
+test('412.10 · 磁盘快满了就通知，腾出地方以后恢复；读不出来不算恢复', async t => {
+  const { disk, evidence, texts, until } = await lab(t);
+  disk.left = 4;
+  await until(5, 0);
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0]!, /^Momo 故障通知\n- 磁盘：只剩 4 GB，写满以后聊天会停。/);
+  disk.broken = true;
+  await until(20, 5.5);
+  assert.equal(texts().length, 1);
+  Object.assign(disk, { left: 9, broken: false });
+  await until(25, 20.5);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 磁盘：恢复了/);
+  // The real one, as the system itself counts it. Others write to the same disk meanwhile.
+  const [, , , free] = execFileSync('df', ['-Pk', evidence], { encoding: 'utf8' }).split('\n')[1]!.split(/\s+/);
+  assert.ok(Math.abs((await spaceLeft([evidence])()) - Number(free) / 2 ** 20) < 2);
+  await assert.rejects(spaceLeft([evidence, join(evidence, 'missing')])());
 });
 
 test('412.3 · 备份的问题写明是哪一种，不写存到哪里；关掉每日备份就不再提', async t => {

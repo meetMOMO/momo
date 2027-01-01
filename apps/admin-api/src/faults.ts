@@ -35,6 +35,7 @@ type Item = { name: string; over?: string; at?: Place; lastsMs?: number; calmMs?
 // call would ring until somebody marks it as seen, and what is slow is not broken.
 const items: Record<string, Item> = {
   database: { name: '数据库', at: 'server' },
+  disk: { name: '磁盘', at: 'server' },
   chat: { name: '聊天服务', over: '停了', at: 'server' },
   worker: { name: '后台任务', over: '停了', at: 'server' },
   web: { name: '网页', over: '停了', at: 'server' },
@@ -94,6 +95,11 @@ export const databaseReading = (state: 'fine' | 'stuck' | 'away'): Reading =>
             ? '连不上，聊天和后台任务都用不了'
             : '连得上，但是太慢，或者读不出、存不进。先看磁盘是不是满了'
       };
+
+// A deployment asks for as much (`disk` in momo.sh).
+const leastGb = 5;
+export const diskReading = (gb: number): Reading =>
+  gb >= leastGb ? 'fine' : { says: `只剩 ${gb} GB，写满以后聊天会停。先删不用的旧镜像和旧备份` };
 
 export function numberReadings(
   { queue, screening, steps, regions, overdue, unanswered, answers }: Numbers,
