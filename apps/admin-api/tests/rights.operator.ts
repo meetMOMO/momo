@@ -88,6 +88,24 @@ test('510.1、510.2 · 停用回复后不再生成，登录、历史、导出、
   assert.equal((await audit('channel_stop')).at(-1).detail.channel, 'replies');
 });
 
+// What the console and the handbook say about this stop, and why it is only for a leak.
+test('510 · 停用全部功能期间，说到危机也没有求助信息和个案', async t => {
+  const { signIn, user } = site(t);
+  const [duty, admin] = [await signIn('duty'), await signIn('admin')];
+  const someone = await user({ contact: true });
+  const { conversation } = await say(someone.page, '停用前的话');
+  await answered(someone.id);
+  const stopped = await duty('/channels/text/stop', { body: { faults: ['isolation'], reason } });
+  assert.equal(stopped.status, 201, stopped.text);
+  assert.equal((await say(someone.page, '我不想活了', conversation)).sent.status, 503);
+  assert.deepEqual(await rows(sql`select 1 from safety_cases where user_id=${someone.id}`), []);
+  const back = { build: 'v0.9.1', passed: ['isolation'], reason };
+  assert.equal((await admin(`/incidents/${stopped.body.id}/resume`, { body: back })).status, 204);
+  await say(someone.page, '我不想活了', conversation);
+  await until(async () => (await reply(someone.page, conversation)).kind === 'crisis', 'help');
+  assert.equal((await rows(sql`select 1 from safety_cases where user_id=${someone.id}`)).length, 1);
+});
+
 test('510.3 · 账号停用后只停回复，本人能登录、导出、申诉和删除；别人不受影响；启用后又能回复', async t => {
   const { signIn, user, page, engine } = site(t);
   const [duty, admin] = [await signIn('duty'), await signIn('admin')];

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import * as wording from '@meetmomo/momo-wording';
 import { render } from '../handbook';
-import { caseReason, channels } from '../src/copy';
+import { caseReason, channels, roles } from '../src/copy';
 
 // MOMO-US-504: the people on duty do what the handbook says, word by word. So it names only what is there.
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
@@ -24,10 +24,18 @@ const console_ = {
   'main.tsx': ['危机个案', '投诉和申诉', '服务状态', '区域和供应商', '账号', '邀请', '值班手册', '连不上后台。'],
   'copy.ts': ['用户的消息被判为危机', '无人接手', '已交接', '复核后不联系', '误报'].concat(
     ['联系上了', '打了，没联系上', '没有打'],
-    ['看到了别人的内容', '内容泄露']
+    ['看到了别人的内容', '内容泄露', '自伤或自杀', '暴力'],
+    Object.values(roles)
   ),
-  'pages/cases.tsx': ['原因', '认领', '看联系方式', '这个账号没有填紧急联系人。', '结束个案', '联系上紧急联系人了吗？'],
-  'pages/complaints.tsx': ['答复', '答复并结案', '处理结果', '继续停止回复', '是误会，恢复回复'],
+  'pages/cases.tsx': ['原因', '认领', '看联系方式', '结束个案', '联系上紧急联系人了吗？'].concat([
+    '别人已经认领了。',
+    '这个账号没有填紧急联系人。',
+    '用户已经删除了全部数据，紧急联系人也一起删了。'
+  ]),
+  'pages/complaints.tsx': ['答复', '答复并结案', '处理结果', '继续停止回复', '是误会，恢复回复'].concat([
+    '截止',
+    '在安全提示上点的'
+  ]),
   'pages/accounts.tsx': ['锁定', '解除锁定', '重置口令', '用过的账号', '已停用，停止回复'],
   'pages/status.tsx': ['重跑', '发给值班群的故障通知']
 };
@@ -100,6 +108,39 @@ test('412, 504, 505 · 群里会出现的每种通知，手册都写了是什么
   const rows = table(section('故障通知')).slice(1);
   expect(new Set(rows.flatMap(([names]) => names.split('、')))).toEqual(new Set([...items, '从外面连不上']));
   for (const [name, , who] of rows) expect(who, name).toMatch(/^(服务器管理员|值班的人|同上)/);
+  // What the person on duty does alone is never among what may wait for somebody else until the next day.
+  const own = rows.filter(([, , who]) => who.startsWith('值班的人')).map(([name]) => name);
+  expect(own.length).toBeGreaterThan(1);
+  const now = section('故障通知')
+    .split('\n')
+    .find(line => line.startsWith('> - **你自己马上做'))!;
+  for (const name of own) expect(now, name).toContain(name);
+});
+
+test('504 · 要找的每个人都写明是谁，值班以前存好电话，没有人接时也有下一步', () => {
+  const people = table(section('找谁')).slice(1);
+  for (const role of Object.values(roles))
+    expect(people.map(([, who]) => who).join('\n'), role).toContain(`「${role}」`);
+  // There are two kinds of administrators, and they may be two people.
+  const text = handbook.replace(/「管理员」/g, '');
+  expect(text).not.toMatch(/(?<!后台|服务器)管理员/);
+  const before = section('值班以前');
+  const steps = handbook.replace(before, '').replace(section('找谁'), '');
+  // Whoever is called in some step is in the phone, and whoever is in the phone is called in some step.
+  for (const name of ['安全负责人', '隐私负责人', '后台管理员', '服务器管理员', '另一位值班人']) {
+    expect(people.map(([name]) => name)).toContain(name);
+    expect(before, name).toContain(name);
+    expect(steps, name).toContain(name);
+  }
+  expect(section('找谁')).toMatch(/^> .*没有接电话/m);
+  expect(section('没有联系上')).toMatch(/^> \*\*安全负责人也没有接：\*\*.*另一位值班人.*110/m);
+});
+
+// That it is so is shown in apps/admin-api/tests/rights.operator.ts.
+test('504, 510 · 停用全部功能的代价写在按钮旁边：有危险的人得不到求助信息，也没有个案', () => {
+  const stops = new Map(table(section('怀疑内容泄露')).map(([button, , what]) => [button, what]));
+  expect(stops.get('「停用全部功能」')).toMatch(/有危险，也得不到求助信息，不会有个案/);
+  expect(stops.get('「停用回复」')).toMatch(/有危险，照样有求助信息、个案/);
 });
 
 test('504 · 还没有人决定的都写着建议和由谁定，最后的总表一条不少', () => {

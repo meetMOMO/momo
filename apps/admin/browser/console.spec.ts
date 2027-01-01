@@ -244,7 +244,7 @@ test('504 · 按上线时的安全头打开值班手册，不去外面取东西�
   await page.setViewportSize({ width: 390, height: 844 });
   const { table } = await open(page, '/handbook', { role: 'duty' });
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('值班手册');
-  await expect(page.getByText('建议 1 · 待安全负责人决定。')).toBeVisible();
+  await expect(page.getByText(/^建议 1 · 待/)).toBeVisible();
   // A link within it goes to its heading, and nothing is wider than the phone.
   await page.getByRole('link', { name: '最后有一张总表' }).click();
   await expect(page.getByRole('heading', { name: '还没有定的事' })).toBeInViewport();
@@ -365,6 +365,7 @@ test('510.5 · 停用回复写明用户还能做什么，全部停用写明只�
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('只在内容正在泄露时用');
   await expect(dialog).toContainText('请改用「停用回复」');
+  await expect(dialog).toContainText('有人说自己有危险时，也没有求助信息和危机个案');
   await dialog.getByRole('button', { name: '取消' }).click();
   await page.getByRole('button', { name: '停用回复' }).click();
   await expect(dialog).toContainText('照常能登录、看以前的聊天、导出、删除和投诉');

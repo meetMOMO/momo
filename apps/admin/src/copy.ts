@@ -141,7 +141,7 @@ export const faults: Record<keyof typeof channels, Record<string, string>> = {
 export const stopping = {
   replies:
     '停用后不再生成回复、主动问候和新的记忆，也不让新用户注册。用户照常能登录、看以前的聊天、导出、删除和投诉，说到危机时照样给求助信息。发来的消息只收到暂停说明，直到管理员恢复。',
-  text: '只在内容正在泄露时用。停用后，正在等的消息不再回复，没做完的记忆提取和数据导出也会取消。用户连登录、投诉和删除数据也用不了，直到管理员恢复。只想让 Momo 先别回复，请改用「停用回复」。',
+  text: '只在内容正在泄露时用。停用后，正在等的消息不再回复，没做完的记忆提取和数据导出也会取消。用户连登录、投诉和删除数据也用不了，直到管理员恢复。这期间有人说自己有危险时，也没有求助信息和危机个案。只想让 Momo 先别回复，请改用「停用回复」。',
   speech: '停用后没有朗读，打字和说话照常，直到管理员恢复。'
 };
 export const breaches = (alerts: Status['alerts']) => alerts.map(code => named(alertNames, code));
