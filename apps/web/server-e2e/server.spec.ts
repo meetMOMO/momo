@@ -198,6 +198,196 @@ test('509 · 忘了口令：用恢复码设新口令，换到新的恢复码，�
   expect(state.unexpected).toEqual([]);
 });
 
+// The next request of this kind never reaches the server.
+const dropped = (page: Page, path: string) =>
+  page.route(`**/api/local${path}`, route => route.abort('internetdisconnected'), { times: 1 });
+// What may only be in the forms: neither the address nor anything the browser keeps has it.
+async function forgotten(page: Page, secrets: RegExp) {
+  const kept = await page.evaluate(() => JSON.stringify([location.href, { ...localStorage }, { ...sessionStorage }]));
+  expect(kept).not.toMatch(secrets);
+}
+async function openSignup(page: Page, invited: boolean) {
+  await page.goto('/');
+  await page.getByRole('button', { name: invited ? '有邀请码，注册新账号' : '没有账号，注册一个' }).click();
+  const form = page.locator('.signup-form');
+  await form.getByLabel('账号名').fill('xiaoyu');
+  await form.getByLabel('口令').fill('sample-password');
+  if (invited) {
+    await form.getByLabel('邀请码').fill('GOOD-CODE');
+    await form.getByLabel('出生日期').fill('1990-05-06');
+    await form.getByLabel('姓名或称呼').fill('小林');
+    await form.getByLabel('电话').fill('138 0000 0000');
+  }
+  await form.getByRole('checkbox').check();
+  return { form, submit: form.getByRole('button', { name: '注册', exact: true }) };
+}
+async function openRecovery(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '忘了口令？' }).click();
+  await page.getByRole('button', { name: '我有恢复码，设新口令' }).click();
+  const form = page.locator('.signup-form');
+  await form.getByLabel('账号名').fill('xiaoyu');
+  await form.getByLabel('恢复码').fill('GOOD-CODE');
+  await form.getByLabel('新口令（至少 8 位）').fill('another-password');
+  await form.getByLabel('再输一次新口令').fill('another-password');
+  return { form, submit: form.getByRole('button', { name: '设新口令' }) };
+}
+async function keepCode(page: Page, code: string) {
+  await expect(page.locator('.recovery-code')).toHaveText(code);
+  await page.getByRole('checkbox', { name: '我已经保存好了' }).check();
+  await page.getByRole('button', { name: '继续' }).click();
+}
+const missed = '这次没能显示恢复码。手上还没有的话，请换一个，忘了口令时要用它。';
+
+for (const invited of [true, false])
+  test(`404.11 · ${invited ? '用邀请码' : '不用邀请码'}注册成功但答复丢了：再点一次就用刚设的口令登录，不说${invited ? '邀请码不能用' : '名字被人用了'}`, async ({
+    page
+  }) => {
+    const state = await mockServer(page);
+    Object.assign(state, { signupOpen: invited || 'anyone', recoveryCode: 'FIRST-CODE', lost: ['POST /register'] });
+    const { form, submit } = await openSignup(page, invited);
+    await submit.click();
+    await expect(form.getByRole('alert')).toHaveText('暂时无法注册，请检查连接后重试。');
+    await submit.click();
+    await keepCode(page, 'FIRST-CODE');
+    await expect(page.locator('.onboarding')).toBeVisible();
+    expect(state.signups).toHaveLength(2);
+    expect(state.logins).toEqual([expect.objectContaining({ user: 'xiaoyu', password: 'sample-password' })]);
+    await forgotten(page, /sample-password|GOOD-CODE|FIRST-CODE/);
+    expect(state.unexpected).toEqual([]);
+  });
+
+test('404.11 · 名字真的被别人用了：没丢过答复就不试登录，丢过的只试一次，还是说名字被用了', async ({ page }) => {
+  const state = await mockServer(page);
+  state.signupOpen = 'anyone';
+  state.accounts = { xiaoyu: 'somebody-elses', laowang: 'somebody-elses' };
+  const { form, submit } = await openSignup(page, false);
+  const taken = '这个账号名已经用过了，请换一个。';
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText(taken);
+  expect(state.logins).toEqual([]);
+  await dropped(page, '/register');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('暂时无法注册，请检查连接后重试。');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText(taken);
+  expect(state.logins).toHaveLength(1);
+  // Nothing got lost for this name.
+  await form.getByLabel('账号名').fill('laowang');
+  await submit.click();
+  await expect.poll(() => state.signups.length).toBe(3);
+  await expect(form.getByRole('alert')).toHaveText(taken);
+  expect(state.logins).toHaveLength(1);
+});
+
+test('404.11 · 邀请码真的不对：丢过答复也还是说邀请码不能用；登录也没有答复时说连接，不说邀请码', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, { signupOpen: true, accounts: { xiaoyu: 'somebody-elses' } });
+  const { form, submit } = await openSignup(page, true);
+  await form.getByLabel('邀请码').fill('BAD-CODE');
+  await dropped(page, '/register');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('暂时无法注册，请检查连接后重试。');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('这个邀请码不能用。');
+  await dropped(page, '/login');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('暂时无法注册，请检查连接后重试。');
+});
+
+test('509.5 · 用恢复码设新口令，答复丢了：再点一次就用新口令登录，并拿到新的恢复码', async ({ page }) => {
+  const state = await mockServer(page);
+  state.lost = ['POST /recover'];
+  const { form, submit } = await openRecovery(page);
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('现在设不了，请检查连接后重试。');
+  await submit.click();
+  await keepCode(page, 'AGAIN-CODE');
+  await expect(page.locator('.onboarding')).toBeVisible();
+  expect(state.logins).toEqual([expect.objectContaining({ user: 'xiaoyu', password: 'another-password' })]);
+  expect(state.codeRequests).toEqual([{ password: 'another-password' }]);
+  await forgotten(page, /another-password|GOOD-CODE|AGAIN-CODE/);
+  expect(state.unexpected).toEqual([]);
+});
+
+test('509.5 · 恢复码真的不对：没丢过答复就不试登录，丢过的只试一次，还是说恢复码不对', async ({ page }) => {
+  const state = await mockServer(page);
+  state.accounts = { xiaoyu: 'the-old-password' };
+  const { form, submit } = await openRecovery(page);
+  await form.getByLabel('恢复码').fill('BAD-CODE');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('账号名或恢复码不对。');
+  expect(state.logins).toEqual([]);
+  await dropped(page, '/recover');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('现在设不了，请检查连接后重试。');
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('账号名或恢复码不对。');
+  expect(state.logins).toHaveLength(1);
+});
+
+test('509.5 · 答复丢了以后工作人员又发了临时口令：先设新口令，不直接进聊天', async ({ page }) => {
+  const state = await mockServer(page);
+  state.lost = ['POST /recover'];
+  const { form, submit } = await openRecovery(page);
+  await submit.click();
+  await expect(form.getByRole('alert')).toBeVisible();
+  state.temporary = true;
+  await submit.click();
+  await expect(page.getByRole('heading', { name: '请先设一个新口令' })).toBeVisible();
+  expect(state.codeRequests).toEqual([]);
+});
+
+test('509.6 · 注册后恢复码的答复丢了：用刚设的口令再要一次，换成新的并显示', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, { signupOpen: true, recoveryCode: 'FIRST-CODE', lost: ['POST /recovery-code'] });
+  const { submit } = await openSignup(page, true);
+  await submit.click();
+  await keepCode(page, 'AGAIN-CODE');
+  await expect(page.locator('.onboarding')).toBeVisible();
+  expect(state.codeRequests).toEqual([{}, { password: 'sample-password' }]);
+  await expect(toast(page)).toHaveCount(0);
+});
+
+test('509.6 · 恢复码一直没有答复：照样进得去，写明没能显示，可以马上换一个', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, {
+    signupOpen: 'anyone',
+    recoveryCode: 'FIRST-CODE',
+    lost: ['POST /recovery-code', 'POST /recovery-code']
+  });
+  const { submit } = await openSignup(page, false);
+  await submit.click();
+  await expect(page.locator('.onboarding')).toBeVisible();
+  await expect(toast(page)).toContainText(missed);
+  await clean(page, 'missed code');
+  await toast(page).getByRole('button', { name: '换一个恢复码' }).click();
+  await expect(toast(page)).toHaveCount(0);
+  const panel = page.getByRole('dialog', { name: '换一个恢复码' });
+  await panel.getByLabel('当前口令').fill('sample-password');
+  await panel.getByRole('button', { name: '换一个', exact: true }).click();
+  await keepCode(page, 'AGAIN-CODE');
+  await expect(panel).toHaveCount(0);
+  expect(state.unexpected).toEqual([]);
+});
+
+test('509.6 · 登录后恢复码的答复丢了：不拿口令去换，免得抄下来的那个失效，只写明并让人自己决定', async ({ page }) => {
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  state.lost = ['POST /recovery-code'];
+  await signIn(page);
+  await expect(toast(page)).toContainText(missed);
+  expect(state.codeRequests).toEqual([{}]);
+  await toast(page).getByRole('button', { name: '知道了' }).click();
+  await expect(toast(page)).toHaveCount(0);
+  // Whoever has one already is told so, and there is nothing to say.
+  state.signedIn = false;
+  await signIn(page);
+  await expect(page.getByRole('button', { name: /^退出 / })).toBeVisible();
+  expect(state.codeRequests).toEqual([{}, {}]);
+  await expect(toast(page)).toHaveCount(0);
+});
+
 test('502 · 用临时口令登录，先设新口令才进得去，刷新页面也一样', async ({ page }) => {
   const state = await mockServer(page);
   state.temporary = true;
@@ -593,6 +783,12 @@ async function outage(page: Page, path: string, down: 'restarting' | 'offline') 
   });
   return state;
 }
+// The server is back. Without this the page might only ask again after several seconds.
+async function up(page: Page, server: { down: boolean }) {
+  server.down = false;
+  await page.clock.fastForward(30_000);
+}
+const soon = { timeout: 15_000 };
 // Time stands still from here on, so whatever the page does next is no timer's doing.
 async function stopTime(page: Page) {
   await page.clock.pauseAt('2027-01-01T01:00:00Z');
@@ -660,8 +856,8 @@ for (const language of ['zh-CN', 'en'] as const)
           expect(server.asked).toBe(asked + 1);
         } else {
           await expect.poll(() => server.asked).toBeGreaterThan(1);
-          server.down = false;
-          await expect(box(page)).toBeVisible();
+          await up(page, server);
+          await expect(box(page)).toBeVisible(soon);
         }
         await expect(page.getByText(t.unreachable)).toHaveCount(0);
         expect(await page.evaluate(() => 'asked' in window)).toBe(false);
@@ -684,8 +880,8 @@ for (const language of ['zh-CN', 'en'] as const)
           await stopTime(page);
           server.down = false;
           await context.setOffline(false);
-        } else server.down = false;
-        await expect(signup).toBeVisible();
+        } else await up(page, server);
+        await expect(signup).toBeVisible(soon);
         expect(state.requests.filter(request => request === 'GET /api/local/conversations')).toHaveLength(1);
       });
     }
@@ -750,10 +946,11 @@ test('001.11 · 登录失效后服务器正好在重启：等的时候不丢没�
   await box.fill('今天路过一片银杏林。');
   const server = await outage(page, '/conversations', 'restarting');
   state.signedIn = false;
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(status(page)).toHaveText('暂时连不上 Momo，正在重试…');
+  // Whatever the page reads next finds out.
+  await page.evaluate(() => void window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('暂时连不上 Momo，正在重试…')).toBeVisible();
   server.down = false;
-  await expect(status(page).filter({ hasText: '登录已过期或已在别处结束' })).toBeVisible();
+  await expect(status(page).filter({ hasText: '登录已过期或已在别处结束' })).toBeVisible(soon);
   await page.locator('input[name="user"]').fill('xiaoyu');
   await page.locator('input[name="password"]').fill('sample-password');
   await page.getByRole('button', { name: '登录', exact: true }).click();

@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { signupNoticeVersion, type NoticeState, type RecoveryCode } from '@meetmomo/momo-contract';
 import { accessCopy, signupCopy, watchNotice } from '@meetmomo/momo-wording';
 import { accountCopy } from './account-copy';
-import { api, RequestError } from './chat-api';
+import { api, RequestError, unanswered } from './chat-api';
 import { Modal } from './overlays';
 import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
@@ -85,6 +85,19 @@ export function AgreeNotice({
   );
 }
 
+// A temporary password opens nothing but the form for a new one (MOMO-US-502).
+export type LoggedIn = { newPassword?: true };
+// For a second try that is refused after one whose answer got lost. That one may have worked, and then the password is
+// good by now. If it is not, the refusal was right.
+export async function loginInstead(user: string, password: string, refused: unknown) {
+  const { timeZone: timezone } = Intl.DateTimeFormat().resolvedOptions();
+  try {
+    return await api<LoggedIn>('/login', 'POST', { user, password, timezone });
+  } catch (failure) {
+    throw failure instanceof RequestError && failure.status === 401 ? refused : failure;
+  }
+}
+
 type PasswordError = 'invalid' | 'mismatch' | 'limited' | 'unavailable';
 function passwords(form: HTMLFormElement) {
   const data = new FormData(form);
@@ -155,28 +168,42 @@ export function NewPasswordForm({
 export function RecoverForm({
   language,
   done,
+  entered,
   back
 }: {
   language: UiLanguage;
   done: (code: string) => void;
+  // Logged in with the new password instead. The code that came with it got lost on the way.
+  entered: (answer: LoggedIn, password: string) => void;
   back: () => void;
 }) {
   const text = accessCopy[language].recover;
   const { mismatch } = accountCopy[language].password.errors;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // The name whose try ended without a clear answer.
+  const lost = useRef<string>(undefined);
+  async function recover(user: string, code: string, next: string) {
+    try {
+      done((await api<RecoveryCode>('/recover', 'POST', { user, code, next })).code);
+    } catch (refused) {
+      // The try that worked has used the code up.
+      if (lost.current !== user || !(refused instanceof RequestError && refused.status === 401)) throw refused;
+      entered(await loginInstead(user, next, refused), next);
+    }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    const user = String(data.get('user') ?? '');
     const [next, again] = passwords(event.currentTarget);
     if (next !== again) return setError(mismatch);
     setBusy(true);
     setError(undefined);
     try {
-      done(
-        (await api<RecoveryCode>('/recover', 'POST', { user: data.get('user'), code: data.get('code'), next })).code
-      );
+      await recover(user, String(data.get('code') ?? ''), next);
     } catch (failure) {
+      if (unanswered(failure)) lost.current = user;
       const status = failure instanceof RequestError ? failure.status : 0;
       setError(
         text.errors[status === 401 ? 'wrong' : status === 400 ? 'invalid' : status === 429 ? 'limited' : 'unavailable']
@@ -239,13 +266,18 @@ export function RecoveryCodeCard({ language, code, done }: { language: UiLanguag
     </form>
   );
 }
-// Right after a login: a code for whoever has none yet. Everybody else gets on with it.
-export async function firstRecoveryCode() {
-  try {
-    return (await api<RecoveryCode>('/recovery-code', 'POST', {})).code;
-  } catch {
-    // Not having one is no reason to keep anybody out. The next login asks again.
-  }
+// Right after a login, asked for in one way after the other while no answer comes. Without the password the server gives a
+// code only to whoever has none yet, and everybody else gets on with it. `missed`: there may be one by now that nobody
+// has seen, which is no reason to keep anybody out.
+export type CodeRequest = { password?: string };
+export async function newRecoveryCode(ways: CodeRequest[]): Promise<{ code?: string; missed?: boolean }> {
+  for (const way of ways)
+    try {
+      return { code: (await api<RecoveryCode>('/recovery-code', 'POST', way)).code };
+    } catch (failure) {
+      if (!way.password && !unanswered(failure)) return {};
+    }
+  return { missed: ways.length > 0 };
 }
 
 export function RecoveryCodePanel({

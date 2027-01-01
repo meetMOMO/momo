@@ -625,7 +625,8 @@ test('001.11, 608 · 桌面窗口打开时连不上：收起时也看得到，�
   await pet(page).click();
   await expect(sign).toBeVisible();
   down = false;
-  await expect(sign).toHaveCount(0);
+  await page.evaluate(() => void window.dispatchEvent(new Event('online')));
+  await expect(sign).toHaveCount(0, { timeout: 15_000 });
   await expect(box(page)).toBeHidden();
   await pet(page).click();
   await expect(box(page)).toBeVisible();

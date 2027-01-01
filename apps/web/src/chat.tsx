@@ -15,12 +15,14 @@ import { messageForDraft, reconcileDraft, type Draft } from './chat-draft';
 import { Onboarding } from './onboarding';
 import {
   AgreeNotice,
-  firstRecoveryCode,
+  newRecoveryCode,
   NewPasswordForm,
   RecoverForm,
   RecoveryCodeCard,
   RecoveryCodePanel,
-  useNotice
+  useNotice,
+  type CodeRequest,
+  type LoggedIn
 } from './access';
 import { accountCopy } from './account-copy';
 import { accessCopy, signupCopy } from '@meetmomo/momo-wording';
@@ -78,12 +80,15 @@ import type {
 
 function Login({
   refresh,
+  codeMissed,
   models,
   language,
   expired,
   restricted
 }: {
   refresh: () => void;
+  // Nobody knows whether there is a recovery code that was never seen (MOMO-US-509).
+  codeMissed: () => void;
   models: ModelSelection;
   language: UiLanguage;
   expired: boolean;
@@ -104,11 +109,13 @@ function Login({
     announceChange();
     refresh();
   }
-  // Only a server hands the code out unasked. On a developer's machine it is in the menu.
-  async function welcome() {
-    const code = serverBuild ? await firstRecoveryCode() : undefined;
-    if (code) setStep({ code, signedIn: true });
-    else enter();
+  // What a good password leads to. Only a server hands the code out unasked. On a developer's machine it is in the menu.
+  async function welcome({ newPassword }: LoggedIn, ways: CodeRequest[] = serverBuild ? [{}] : []) {
+    if (newPassword) return setStep('new-password');
+    const { code, missed } = await newRecoveryCode(ways);
+    if (code) return setStep({ code, signedIn: true });
+    enter();
+    if (missed) codeMissed();
   }
   const [register, setRegister] = useState(localChat && !serverBuild);
   // Testing `serverBuild` here and below keeps the simulated chat's test accounts out of the server bundle.
@@ -121,13 +128,12 @@ function Login({
     setBusy(true);
     setError(undefined);
     try {
-      const { newPassword } = await api<{ newPassword?: true }>('/login', 'POST', {
+      const answer = await api<LoggedIn>('/login', 'POST', {
         user: data.get('user'),
         password: data.get('password'),
         ...(localChat ? { register, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {})
       });
-      if (newPassword) setStep('new-password');
-      else await welcome();
+      await welcome(answer);
     } catch (e) {
       // The same wording for a known and an unknown name: the limit never says whether the account exists.
       if (e instanceof RequestError && e.status === 429) setError('limited');
@@ -147,11 +153,13 @@ function Login({
           <LanguagePicker language={language} />
         </div>
         {step === 'new-password' ? (
-          <NewPasswordForm language={language} done={() => void welcome()} expire={enter} />
+          <NewPasswordForm language={language} done={() => void welcome({})} expire={enter} />
         ) : step === 'recover' ? (
           <RecoverForm
             language={language}
             done={code => setStep({ code, signedIn: false })}
+            // The code they had is used up and the one after it was never seen, so a new one takes nothing away.
+            entered={(answer, password) => void welcome(answer, [{ password }, { password }])}
             back={() => setStep(undefined)}
           />
         ) : step ? (
@@ -169,7 +177,8 @@ function Login({
           <SignupForm
             signup={signup ?? 'invited'}
             language={language}
-            done={() => void welcome()}
+            // A new account has no code but the one whose answer got lost.
+            done={(answer, made) => void welcome(answer, made ? [{}, { password: made }] : undefined)}
             back={() => setSigningUp(false)}
           />
         )}
@@ -1165,6 +1174,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [renewingCode, setRenewingCode] = useState(false);
+  const [codeMissed, setCodeMissed] = useState(false);
   const [restricted, setRestricted] = useState(false);
   const notice = useNotice(language);
   const [devicesOpen, setDevicesOpen] = useState(false);
@@ -1249,6 +1259,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     setEditing(false);
     setChangingPassword(false);
     setRenewingCode(false);
+    setCodeMissed(false);
     setRestricted(false);
     setProtectionOpen(false);
     setMenuOpen(false);
@@ -1578,6 +1589,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
           <Login
             key={String(restricted)}
             refresh={reloadAccount}
+            codeMissed={() => setCodeMissed(true)}
             models={models}
             language={language}
             expired={expired}
@@ -1920,6 +1932,20 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
                   id="rest"
                   text={fill(protectionCopy[language].rest.text, { hours: rest.hours })}
                   close={{ label: protectionCopy[language].rest.dismiss, run: rest.dismiss }}
+                />
+              )}
+              {codeMissed && (
+                <StandingNotice
+                  id="recovery-code"
+                  text={accessCopy[language].code.missed.text}
+                  action={{
+                    label: accessCopy[language].code.open,
+                    run: () => {
+                      setCodeMissed(false);
+                      setRenewingCode(true);
+                    }
+                  }}
+                  close={{ label: accessCopy[language].code.missed.close, run: () => setCodeMissed(false) }}
                 />
               )}
               {memoryHint && (

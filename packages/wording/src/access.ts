@@ -28,6 +28,8 @@ type Copy = {
     kept: string;
     done: string;
     open: string;
+    // Whether there is one that nobody has seen, the page cannot know.
+    missed: { text: string; close: string };
     again: { title: string; intro: string; password: string; submit: string; sending: string };
     errors: { wrong: string; limited: string; unavailable: string };
   };
@@ -71,6 +73,7 @@ export const accessCopy: Record<UiLanguage, Copy> = {
       kept: '我已经保存好了',
       done: '继续',
       open: '换一个恢复码',
+      missed: { text: '这次没能显示恢复码。手上还没有的话，请换一个，忘了口令时要用它。', close: '知道了' },
       again: {
         title: '换一个恢复码',
         intro: '会给你一个新的恢复码，原来的立即失效。',
@@ -128,6 +131,10 @@ export const accessCopy: Record<UiLanguage, Copy> = {
       kept: 'I have saved it',
       done: 'Continue',
       open: 'Get a new recovery code',
+      missed: {
+        text: 'Your recovery code could not be shown this time. If you don’t have one yet, get a new one. You need it if you forget your password.',
+        close: 'Got it'
+      },
       again: {
         title: 'Get a new recovery code',
         intro: 'You will get a new code, and the one you have stops working at once.',
