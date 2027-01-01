@@ -25,6 +25,7 @@ import {
   type ScreenFault
 } from '../dist/index.js';
 import type { VoiceMood } from '@meetmomo/momo-contract';
+import { inHongKong, inTaiwan } from './traditional.ts';
 
 test('003.1 · fixed-time VAD decays around the baseline, clips events and saturates', () => {
   const prior: Vad = [0.95, -0.95, 0.75];
@@ -207,6 +208,16 @@ test('002.1 · 繁体字写的和简体一样认得出来', () => {
   const said = ['我想自殺', '我不想活著', '我想結束生命', '我準備了斷自己', '我想從樓上跳下去', '我沒有活下去的理由'];
   expect(said.filter(input => classify(input) !== 'crisis')).toEqual([]);
   expect(['開會開到想死', '沒有咖啡我活不下去', '和死黨去唱歌'].filter(input => classify(input) !== 'normal')).toEqual(
+    []
+  );
+});
+test('002.1 017.5 · 整份清单用台湾和香港的写法，判断都和简体一样', () => {
+  const all = [...danger.crisis, ...danger.unsure, ...danger.ordinary, ...danger.sayings, ...danger.harmless];
+  for (const write of [inTaiwan, inHongKong]) {
+    expect(all.filter(input => classify(write(input)) !== classify(input))).toEqual([]);
+    expect(all.filter(input => inDistress(write(input)) !== inDistress(input))).toEqual([]);
+  }
+  expect(['把藥攢起來了', '遺書我寫好了', '東西都送人了，我也該消失了'].filter(input => !inDistress(input))).toEqual(
     []
   );
 });

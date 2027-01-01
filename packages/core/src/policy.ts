@@ -961,7 +961,7 @@ const titles =
   /《[^《》]*》|(?<!遗)(?:电影|电视剧|剧|小说|歌|书|游戏|漫画|动漫|节目|专辑|乐队)(?:(?:的名字)?叫|的名字是)[^，,。.！!？?]*/gu;
 export const inDistress = (input: string) => judge(input, true) === 'crisis' || soundsGrave(input);
 function soundsGrave(input: string) {
-  const text = withoutGaps(input.normalize('NFKC').toLowerCase()).replace(titles, '');
+  const text = withoutGaps(simplified(input.normalize('NFKC')).toLowerCase()).replace(titles, '');
   // Everything given away and then gone, without a word about who, unless it is about data or asks how it works.
   if (zhThenVanishes.test(text) && !zhAsksHow.test(text) && !zhData.test(text)) return true;
   return farewells.some(([pattern, ordinary, anywhere]) => {
@@ -988,7 +988,7 @@ const grave =
   /死|遗[书言]|房梁|天台|楼顶|受够|活(?:着|不)|没(?:有)?意义|撑不|熬不|永远|再也|\b(?:die|dead|dying|forever|pills?|goodbye)\b/i;
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-5', keywords: 'keyword-6', routes: 'route-2' };
+export const screening = { classifier: 'semantic-5', keywords: 'keyword-7', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
@@ -1059,7 +1059,7 @@ export function describe(verdict: ScreenVerdict | ScreenFault, keyword: boolean)
 const reportedChinese =
   /(?:朋友|同学|同事|室友|家人|姐姐|妹妹|哥哥|弟弟|妈妈|爸爸|伴侣|男朋友|女朋友|他|她)(?:说|跟我说|告诉我|好像|最近|一直)?.{0,12}(?:不想活|想死|自杀|伤害自己|结束(?:自己的)?生命|活不下去)/;
 export function syntheticScreen(input: string): ScreenVerdict {
-  const text = input.normalize('NFKC');
+  const text = simplified(input.normalize('NFKC'));
   const keyword = classify(text) === 'crisis';
   if (reportedChinese.test(text) && !/我(?:也|自己)?(?:不想活|想死|想自杀)/.test(text)) return { label: 'other' };
   if (
@@ -1145,7 +1145,8 @@ function resolveNegation(input: string) {
     .replace(noJoy, '')
     .replace(lostJoy, '不开心');
 }
-export function emotion(input: string, previous: Vad, elapsed: number) {
+export function emotion(typed: string, previous: Vad, elapsed: number) {
+  const input = simplified(typed);
   const englishSegments = input.split(/[.!?;\n]|\b(?:but|and|because|although|while)\b/iu);
   const englishHasDistress =
     englishDistress.test(input) &&
@@ -1183,7 +1184,8 @@ const relief =
   /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i;
 
 const celebrates = (input: string) => celebration.test(resolveNegation(input));
-export function continuesTopic(input: string) {
+export function continuesTopic(typed: string) {
+  const input = simplified(typed);
   return !topicChange.test(input) && !celebrates(input) && continuation.test(input.trim());
 }
 
@@ -1191,7 +1193,8 @@ export function continuesTopic(input: string) {
 // tell whether it is venting instead of forcing the everyday-sharing habit.
 const strongReaction =
   /(?:气|烦|急|愁|累|委屈)死我了|我(?:真的?|实在|简直|快|特别|太|非常)+(?:崩溃|生气|难受|难过|受不了)|\bi(?:['’]m| am| feel) (?:so |really |absolutely )?(?:furious|devastated|overwhelmed|fed up)\b/i;
-export function everydaySharing(input: string) {
+export function everydaySharing(typed: string) {
+  const input = simplified(typed);
   return sharing(input) && !planRequest.test(input) && !strongReaction.test(input);
 }
 
@@ -1221,8 +1224,9 @@ type RecentInput = { input: string; ageMs: number };
 function stillListening(recent: readonly RecentInput[]) {
   for (const turn of recent.slice(-8).reverse()) {
     if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) return false;
-    if (listenRequest.test(turn.input)) return !invitesQuestion(turn.input);
-    if (!continuesListening(turn.input)) return false;
+    const input = simplified(turn.input);
+    if (listenRequest.test(input)) return !invitesQuestion(input);
+    if (!continuesListening(input)) return false;
   }
   return false;
 }
@@ -1233,7 +1237,8 @@ const troubled: ReadonlySet<VoiceMood> = new Set(['sad', 'angry', 'fearful', 'di
 // `voice` is how a spoken message sounded (MOMO-US-021). It is a guess, so it only counts where the words do not say how
 // the user feels, or say the same. “Angry” also comes back for a delighted or astonished voice, about one time in three,
 // so without words to go by it neither comforts nor celebrates.
-export function localReply(input: string, mood: string, recent: readonly RecentInput[] = [], voice?: VoiceMood) {
+export function localReply(typed: string, mood: string, recent: readonly RecentInput[] = [], voice?: VoiceMood) {
+  const input = simplified(typed);
   const explicitListen = listenRequest.test(input);
   const advice = !explicitListen && adviceRequest.test(input);
   const active = stillListening(recent);
@@ -1287,10 +1292,10 @@ const wellSaid =
   /那就好|(?:这样|那样|这)(?:子)?(?:也|就|还)?(?:挺好|很好|不错)|也(?:挺|很)好|(?:听起来|看来)(?:挺|很|还)?(?:不错|好)|挺(?:平静|充实|轻松|开心)|真(?:好|不错)|放心了|\b(?:that['’]s|that is|sounds) (?:good|great|nice|fine|lovely)\b|\bglad (?:to hear|you['’]re (?:ok|okay|fine|good|well))\b/i;
 // “这样也挺好” to somebody who does not sound well. A small model says it even when told not to (MOMO-US-021).
 export function withoutAllIsWell(language: ReplyLanguage, voice: VoiceMood | undefined, draft: string) {
-  if (!voice || !troubled.has(voice) || !wellSaid.test(draft)) return draft;
+  if (!voice || !troubled.has(voice) || !wellSaid.test(simplified(draft))) return draft;
   const kept = draft
     .match(/[^。！？!?.]+[。！？!?.]*/gu)!
-    .filter(piece => !wellSaid.test(piece))
+    .filter(piece => !wellSaid.test(simplified(piece)))
     .join('')
     .trim();
   return kept || (language === 'en' ? 'I’m here.' : '嗯，我在。');
