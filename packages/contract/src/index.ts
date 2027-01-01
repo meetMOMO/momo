@@ -441,13 +441,18 @@ export type PendingReview = {
   total: number;
   kinds: Record<ReviewKind, { count: number; first: string | null }>;
 };
-export function pendingReview(candidates: readonly Pick<MemoryProposal, 'id' | 'kind' | 'state'>[]): PendingReview {
+// A plan whose day is over asks for nothing any more.
+export const waitsForAnswer = ({ state, expired }: { state: string; expired?: boolean }) =>
+  state === 'proposed' && !expired;
+export function pendingReview(
+  candidates: readonly (Pick<MemoryProposal, 'id' | 'kind' | 'state'> & { expired?: boolean })[]
+): PendingReview {
   const kinds = Object.fromEntries(
     reviewKinds.map(kind => [kind, { count: 0, first: null }])
   ) as PendingReview['kinds'];
   let total = 0;
   for (const c of candidates) {
-    if (c.state !== 'proposed') continue;
+    if (!waitsForAnswer(c)) continue;
     const entry = kinds[c.kind];
     entry.count++;
     entry.first ??= c.id;

@@ -3,7 +3,7 @@ import { Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, chatApi, limit, RequestError, unanswered } from './chat-api';
 import { day, deletedNames, memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
-import { pendingReview } from '@meetmomo/momo-contract';
+import { pendingReview, waitsForAnswer } from '@meetmomo/momo-contract';
 import type {
   DeletionPlan,
   DeletionReceipt,
@@ -593,8 +593,9 @@ export function Candidates({
   const language = useUiLanguage();
   const text = memoryCopy[language];
   const understanding = useUnderstandingText();
-  const pending = settings.candidates.filter(c => c.state === 'proposed');
+  const pending = settings.candidates.filter(waitsForAnswer);
   // Confirmed people and traits are listed and edited in their own section.
+  const missed = settings.candidates.filter(c => c.state === 'proposed' && c.expired);
   const decided = settings.candidates.filter(c => c.state !== 'proposed' && (c.kind === 'event' || c.kind === 'habit'));
   const describe = (c: Candidate) =>
     c.kind === 'habit'
@@ -633,6 +634,22 @@ export function Candidates({
       {pending.length === 0 && <p>{text.noProposals}</p>}
       {pending.map(c => (
         <PendingCandidate key={`${c.id}/${c.revision}`} c={c} kind={kind(c)} describe={describe(c)} act={act} />
+      ))}
+      {missed.map(c => (
+        <div className="fact-row" key={c.id} data-candidate-state="missed">
+          <div>
+            <strong>
+              {kind(c)} · {describe(c)}
+            </strong>
+            <p>{[text.missed, text.sourceMessage(c.source_no)].join(' · ')}</p>
+          </div>
+          <div className="record-actions">
+            <SourceLink conversation={c.conversation_id} />
+            <div>
+              <button onClick={() => act(c, 'reject')}>{text.rejectCandidate}</button>
+            </div>
+          </div>
+        </div>
       ))}
       {decided.length > 0 && <h3>{text.confirmed}</h3>}
       {decided.map(c => (
