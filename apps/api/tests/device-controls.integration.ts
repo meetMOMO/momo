@@ -107,6 +107,12 @@ test('625.5 · 设备答了错误、说没做成，或者答得不完整：马�
     { result: 'true' },
     { result: null },
     { result: {} },
+    { result: { content: [] } },
+    { result: { content: [null] } },
+    { result: { content: ['true'] } },
+    { result: { content: [{ type: 'text' }] } },
+    { result: { content: [{ type: 'text', text: 'false' }], isError: false } },
+    { result: { content: [{ type: 'text', text: 'true' }], isError: 'true' } },
     {}
   ]) {
     state.wrong = wrong;
