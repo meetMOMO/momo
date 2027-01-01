@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   activityQuestion,
+  askedDay,
   bareColor,
   colorInText,
   asksRecentLife,
@@ -17,7 +18,6 @@ import {
   denies,
   misstatement,
   multiple,
-  pastDay,
   preferenceQuestions,
   proposals,
   spokeOfColor,
@@ -357,7 +357,7 @@ function datedHistory(
   timezone?: string | null
 ) {
   const today = localDate(at, timezone ?? 'UTC');
-  const target = pastDay(input, today);
+  const target = askedDay(input, today);
   if (target) {
     if (!timezone) return '我还不能确定你指的是哪一天。你发消息时用的是哪个时区？';
     if (!valid(target)) return '这个日期无效，能再确认一下吗？';
@@ -384,13 +384,26 @@ function datedHistory(
   }
 }
 
-// A time gone by that names no day: 去年国庆, 三年前, 去年十月. What a finished move says about its time is not the question:
-// “我去年搬到杭州了，你还记得我住哪吗”.
-const sometime =
-  /前年|去年|舊年|[半一二两三四五六七八九十几多\d](?:个?(?:年|月|周|星期|礼拜)|天)(?:多|半)?前|上个?(?:周|星期|礼拜|月)|[一二三四五六七八九十\d]月|\d{4}年|那[时会天年阵]|当时/;
-const moveMade = (part: string) =>
-  part.includes('搬') && /[了的]/.test(part.slice(part.indexOf('搬'))) && !/哪|什么/.test(part);
-const earlierTime = (input: string) => input.split(/[，,]/).some(part => sometime.test(part) && !moveMade(part));
+// A time gone by that names no day: 去年国庆, 三年前, 前几天, 春节, “我结婚前住哪”. What else the user tells of that time is not the
+// question: “我去年搬到杭州了，你还记得我住哪吗”.
+const sometime = new RegExp(
+  [
+    '前年|去年|舊年|[半一二两三四五六七八九十几多\\d](?:个?(?:年|月|周|星期|礼拜)|天)(?:多|半)?前|上个?(?:周|星期|礼拜|月)',
+    '[一二三四五六七八九十\\d]月|\\d{4}年|那[时会天年阵]|当[时年]|(?:年|月)[初底末前]|前(?:几|两|些|一)(?:个月|[天日年周])|前(?:一?段|一?阵|不久)',
+    '圣诞|平安夜|元旦|情人节|春节|过年|新年|除夕|元宵|跨年|国庆|中秋|端午|清明|劳动节|(?<![\\d一二三四五六七八九十])(?:五一|十一)(?![月点号日\\d])|[春夏秋冬]天|[暑寒]假|学期',
+    '(?<!什么|啥|有|这|这个)时候|(?<![目眼以之此先提])前(?:我|就|都|是|还|又|住)|(?:小学|[初高]中|中学|大学)(?:我|就|都|是){0,2}住'
+  ].join('|')
+);
+const earlierTime = (input: string) =>
+  input
+    .split(/[，,]/)
+    // “我上周告诉过你我住哪” says when it was told.
+    .map(part => part.replace(/^.*(?:告诉|[跟和对]你[说讲提聊])/, ''))
+    .some(
+      part =>
+        sometime.test(part) &&
+        (/住|哪|搬[^了的]*$/.test(part) || /(?:[时候会天年月周期节庆前后初底末阵儿子午]|五一|十一)的?\s*$/.test(part))
+    );
 
 function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: string | null) {
   const dated = datedHistory(input, 'city', cities, at, timezone);
@@ -682,7 +695,9 @@ export async function buildContext(
       uncertain = !mine.length && !values.length && candidates.some(f => f.active && f.uncertain);
       overdue = !values.length && !uncertain && candidates.some(f => f.latest && f.overdue);
     }
-    if (!mine && !value) {
+    // “国庆住哪” may be about a trip. Where they live now is no answer to that either.
+    const another = () => key === 'city' && (earlierTime(question) || !!askedDay(question, localDate(received, 'UTC')));
+    if (!mine && (!value || another())) {
       excludeFromHistory.add(key);
       continue;
     }

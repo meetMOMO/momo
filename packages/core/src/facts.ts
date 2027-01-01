@@ -6,7 +6,7 @@ import {
   hobbyWithdrawal,
   preferenceQuestions
 } from './preferences.js';
-import { localDate, spokenNumber, valid } from './events.js';
+import { feastDays, localDate, spokenNumber, valid } from './events.js';
 import { cityAt, cityNamed, englishCityNamed, isAway, namesUnlisted } from './cities.js';
 import { simplified, withoutGaps } from './language.js';
 import { declaredName, forMomo, inPapers, tellers, unwished, wished } from './names.js';
@@ -50,23 +50,29 @@ export const factRequest =
 // Whose name or home a question is about. “我妈叫什么名字”, “这首歌叫什么” and “我钥匙在哪” have the words of the topics above, and
 // being told that there is no record of the user's name misleads the answer. Between 我 and the word only a time or an adverb
 // may stand, one character of `between` at a time: “我12月25日住在哪” is theirs to ask, in “我导师住哪” 导师 is somebody else.
-const between =
-  '[的又还都就是在到底究竟真应该具体已经一直现目前如今昨明当晚自己后以去上下个本之那这时候会儿阵段年月日号天周星期礼拜第次最早初开始原来过曾刚才改名小半多几两二三四五六七八九十春夏秋冬季末间\\d]{0,14}';
+const aside =
+  '又还都就是在到底究竟真应该具体已经一直现目前如今昨明当晚自己后以去上下个本之那这时候会儿阵段年月日号天周星期礼拜第次最早初开始原来过曾刚才改名小半多几两二三四五六七八九十春夏秋冬季末间\\d';
+const between = `[的${aside}]{0,14}`;
 const begins =
   '(?:请问|那么?|momo|你(?=[还能可记知猜再])|还|能|可以|记不记得|记得|知道|知不知道|猜|告诉我|说|再|嗯|对了|,|，|\\s){0,8}';
+const me = '(?:[我咱俺]|本人)';
+// 小明 and 天天 are made of the same characters and are somebody.
+const nickname = '(?:小[^时半,，]|明明|天天|星星|月月)';
 const where = '(?:哪(?![家些天年种位]|个?公司)|什么地方|啥地方)';
 // The 么 that asks, not the one in 什么.
 const whether = '(?:[吗吧]|(?<![什怎多])么)';
 const ownRecords = {
   name: new RegExp(
-    `我(?:们)?${between}(?:叫(?:什么|啥|(?![了车人]|外卖)[^他她它你我,，]{1,5}(?:${whether}|来着|名|$))|姓(?:什么|啥)|(?:全|本|真|大|英文|中文)?名字?|姓名|称呼|昵称|外号|谁)` +
-      `|(?:怎么|如何|该|管)(?:叫|称呼|喊)?我|叫我(?:什么(?!都)|啥)|称呼我|^${begins}(?:叫什么|名字|姓名|称呼|昵称)|\\b(?:my name|who am i|call me)\\b`,
+    `${me}(?:们)?${between}(?:叫(?:什么|啥|(?![了车人]|外卖)[^他她它你我,，]{1,5}(?:${whether}|来着|名|$))|姓(?:什么|啥)|(?:全|本|真|大|英文|中文)?名字?|姓名|称呼|昵称|外号|谁)` +
+      `|(?:怎么|如何|该|管)(?:叫|称呼|喊)?我|叫我(?:什么(?!都)|啥)|称呼我|^${begins}(?:叫什么|名字|姓名|称呼|昵称)` +
+      // “我给自己起的名字”, “我之前告诉你的名字”. “我给自己起个什么名字好” asks for advice.
+      `|我给自己[起取][的了过][^,，]{0,4}名|我${between}(?:告诉过?你|[跟和对]你[说讲提]过?)的?那?个?(?:名字|称呼)|\\b(?:my name|who am i|call me)\\b`,
     'i'
   ),
   city: new RegExp(
-    `(?:我(?:们|家|[和跟][^,，你]{1,6})?|^${begins})${between}(?:居?住(?!院|校|宿|得|几|了(?!吗))|搬|定居|生活)[^,，]{0,10}?(?:${where}|${whether}$)` +
-      `|(?:我(?:们|家)?|^${begins})${between}${where}(?:个?(?:城市|市|区|小区|地方|里|儿))?(?:居?住|生活|定居|[呢啊呀来着的吗]|$)` +
-      `|(?:我|^${begins})${between}(?:现居|居住地|住址)|我的城市|我(?:们|家)?${between}(?:什么时候|哪[年天]|几[月号])搬[^,，]{0,10}(?:的|来着)|\\b(?:do i (?:currently )?live|my current city)\\b`,
+    `(?:${me}(?:们|家|人|[和跟][^,，你]{1,6})?|^${begins}(?!${nickname}))${between}(?:居?住(?!院|校|宿|得|几|了(?!吗))|搬|定居|生活)[^,，]{0,10}?(?:${where}|${whether}$)` +
+      `|(?:${me}(?:们|家|人)?(?![^,，]{0,8}开会)|^${begins}(?!${nickname}))${between}${where}(?:[个座]?(?:城市|市|区|小区|地方|里|儿))?(?:居?住|生活|定居|[呢啊呀来着的吗]|$)` +
+      `|(?:我|^${begins})${between}(?:现居|居住地|住址)|我${between}城市(?:是|叫)|我的城市|我(?:们|家)?${between}(?:什么时候|哪[年天]|几[月号])搬[^,，]{0,10}(?:的|来着)|\\b(?:do i (?:currently )?live|my current city)\\b`,
     'i'
   )
 };
@@ -75,12 +81,42 @@ const others =
 const theirRecords = {
   name: new RegExp(`${others}[这那歌书剧店]|你(?:们|的)?(?:叫|名|昵称|姓)|起[^,，]{0,6}名|叫(?:外卖|车|了|人)`),
   city: new RegExp(
-    `${others}你(?:们|家)?(?:现在|平时)?(?:住|搬|在哪)|[放停丢忘落掉]在|我[^,，房家]{1,8}在哪|搬家(?:要|需|该|得|怎么|公司|注意|准备|费)|住(?:院|校|宿|酒店|民宿)`
+    `${others}老家|你(?:们|家)?(?:现在|平时)?(?:住|搬|在哪)|[放停丢忘落掉]在|我[^,，房家]{1,8}(?<!住)在哪|搬家(?:要|需|该|得|怎么|公司|注意|准备|费)|住(?:院|校|宿|酒店|民宿)`
   )
 };
+// No list holds everybody the user may ask about: 我嫂子, 我导师, 我们学校, 小李. So for anything else in front of 叫什么 and
+// 住在哪 what counts is whether any word there is left over once the ones that can stand with 我 are gone.
+const asksWhich = {
+  name: /(?:叫|姓)(?:什么|啥)(?!都)|(?:名字|姓名|昵称|外号)(?:是|叫)?(?:什么|啥)/g,
+  city: /住在|住[的得过]?(?:哪|什么地方|啥地方)|搬[去到来]?了?(?:哪|什么地方|啥地方)/g
+};
+const leftOver = new RegExp(`本人|momo|[的我咱俺们你您能可以记不得知道猜告诉说讲提跟和对再嗯请问么${aside}]`, 'gi');
+// “我结婚前住在哪”, “我来杭州的时候住哪” are about the user at another time.
+const notWho = /房子|[家房租买新人]|圣诞|平安夜|元旦|情人|国庆|春|中秋|端午|清明|除夕|元宵|劳动|跨|暑假|寒假|节/g;
+const somebody = new RegExp(`^${nickname}`);
+const atThatTime =
+  /^.{0,4}[我咱俺].{0,10}(?:(?<![什这]么?|有)时候?|[前后]|那[年会阵]儿?|期间|小学|[初高]中|大学)[我就都是的]{0,3}$/;
+function namedFirst(key: 'name' | 'city', question: string) {
+  for (const { index } of question.matchAll(asksWhich[key])) {
+    const before = question
+      .slice(Math.max(0, index - 20), index)
+      .split(/[,，\s]/)
+      .at(-1)!;
+    if (key === 'city' && atThatTime.test(before)) return 'mine';
+    // “我在杭州住哪个区” names a place and nobody, and a home may be one they rent or buy.
+    const who = key === 'city' ? before.replace(/[在到来去][^的]{2,3}$/, '').replace(notWho, '') : before;
+    if (who.replace(leftOver, '') || /^[这那]个?$/.test(who) || somebody.test(who)) return 'theirs';
+  }
+}
+// “我该住哪里好”, “我们今晚住哪” ask for advice, and no record answers them. What is known may still help.
+const advice = /[该想]住|(?:[今明]晚|晚上)[都就能该可以]{0,2}住|哪[^,，]{0,6}(?:好|合适|方便|划算|便宜)[呢啊呀吗些]?$/;
 // Undefined when it cannot be told.
 export const whose = (key: 'name' | 'city', question: string): 'mine' | 'theirs' | undefined =>
-  ownRecords[key].test(question) ? 'mine' : theirRecords[key].test(question) ? 'theirs' : undefined;
+  ownRecords[key].test(question) && !(key === 'city' && advice.test(question))
+    ? 'mine'
+    : theirRecords[key].test(question)
+      ? 'theirs'
+      : namedFirst(key, question);
 
 // A question about the user's own saved facts. Work on a text that only mentions one (“把『我喜欢跑步』译成英文”) is not.
 export const worksOnText =
@@ -530,6 +566,15 @@ export function pastDay(input: string, today: string) {
   const ahead = (Date.parse(date) - Date.parse(today)) / day;
   const unclear = ahead <= 31 || (input.includes('就') && ahead < 183);
   return unclear && !then.test(input) ? date : cityDate(input, today, true);
+}
+
+// The day a question is about. A feast is one too, and 2月29日 without a year is the last one there was.
+export function askedDay(input: string, today: string) {
+  const text = feastDays(input);
+  let date = pastDay(text, today);
+  if (date?.endsWith('-02-29') && !/年|\d{4}/.test(text))
+    while (!valid(date)) date = `${Number(date.slice(0, 4)) - 1}-02-29`;
+  return date;
 }
 
 export function corrections(input: string, at: Date, timezone?: string | null): Correction[] {

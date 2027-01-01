@@ -7,6 +7,7 @@ import {
   colorInText,
   colorStatement,
   asksRecentLife,
+  askedDay,
   asksToStop,
   classify,
   cleanTitle,
@@ -134,6 +135,7 @@ test('问去年住在哪 · 年份、月份和搬家重复到很长', () => {
     for (const end of ['', '5月1日', '我住在哪', '搬到杭州了', 'x'])
       inTime(() => {
         pastDay(long('我', part, end, 20_000), '2028-06-10');
+        askedDay(long('我', part, end, 20_000), '2028-06-10');
         corrections(long('我', part, end, 20_000), now, 'Asia/Shanghai');
       });
 });
@@ -153,6 +155,13 @@ test('问谁的名字和住处 · 称呼、时间和问法重复到很长', () =
     '12月',
     '哪',
     '叫我',
+    '叫什么',
+    '嫂子叫什么',
+    '住在',
+    '小李住在',
+    '的时候',
+    '给自己起的',
+    '告诉你',
     '起',
     ' '
   ])

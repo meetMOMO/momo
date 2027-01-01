@@ -292,13 +292,24 @@ test('104.9 · 不点名话题问自己最近在忙什么，用上仍有效的�
 test('104.10 · 问别人或别的东西的名字和住处时，不说没有用户自己的称呼或现居地记录', async t => {
   const { a, send, take, finish, prompts, provider, toggle } = await setup(t);
   provider.localModel = 'test';
-  const others = ['我妈叫什么名字？', '我的猫叫什么？', '这首歌叫什么？', '我那个朋友叫什么来着？', '你叫什么名字？'];
+  const others = [
+    '我妈叫什么名字？',
+    '我的猫叫什么？',
+    '这首歌叫什么？',
+    '我那个朋友叫什么来着？',
+    '你叫什么名字？',
+    '我嫂子叫什么？',
+    '我们学校叫什么名字？',
+    '隔壁新来的叫什么？'
+  ];
   const places = [
     '我钥匙在哪？',
     '搬家要注意什么？',
     '住酒店还是住民宿，你推荐哪个？',
     '我奶奶现在住在哪？',
     '我奶奶12月1日住在哪？',
+    '小李住在哪？',
+    '出差住哪？',
     '地铁站在哪？'
   ];
   const ask = async (text: string) => {
@@ -317,11 +328,14 @@ test('104.10 · 问别人或别的东西的名字和住处时，不说没有用�
   // Hers is not told as the name of anybody else, and a question that could be about it still gets it.
   for (const text of others) assert.deepEqual(await ask(text), none, text);
   assert.equal((await ask('你平时管我叫啥？')).userName, '小雨');
-  assert.equal((await ask('隔壁新来的叫什么？')).userName, '小雨');
+  assert.equal((await ask('到底叫什么？')).userName, '小雨');
+  assert.equal((await ask('我给自己起的名字是啥？')).userName, '小雨');
   assert.equal((await ask('这首歌叫什么？我叫什么？')).userName, '小雨');
   for (const text of places.slice(0, -1)) assert.deepEqual(await ask(text), none, text);
   // Where they live can help with the way.
   assert.deepEqual((await ask('地铁站在哪？')).context, ['你提到的现居地是杭州。']);
+  assert.deepEqual((await ask('我人在哪座城市？')).context, ['你提到的现居地是杭州。']);
+  assert.deepEqual((await ask('国庆住哪？')).context, []);
   // Somebody saved is named from the people list, and nothing beside it says that no name is known.
   await a.query(
     sql`insert into manual_people(user_id,name,relation,aliases) select user_id,'林悦','mother',array['我妈'] from accounts`

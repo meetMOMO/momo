@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { cityDate, corrections, pastDay, proposals } from '../dist/index.js';
+import { askedDay, cityDate, corrections, pastDay, proposals } from '../dist/index.js';
 
 const at = (date: string) => new Date(`${date}T12:00:00+08:00`);
 const moves = (input: string, today: string) => corrections(input, at(today), 'Asia/Shanghai');
@@ -50,6 +50,29 @@ test('105.9 · 一月里说的十二月是上个月，没说年份时不把计�
     expect(moves(input, today), input).toEqual([]);
     expect(proposals(input, at(today)), input).toEqual([]);
   }
+});
+
+test('105.9 · 圣诞节这类固定的节日就是那一天，2月29日取最近一个有的年份', () => {
+  for (const [input, today, date] of [
+    ['圣诞节我住在哪', '2028-01-03', '2027-12-25'],
+    ['平安夜那天我住哪', '2028-01-03', '2027-12-24'],
+    ['元旦我住在哪', '2028-01-03', '2028-01-01'],
+    ['去年情人节我住在哪', '2028-06-10', '2027-02-14'],
+    ['去年的圣诞节我住在哪', '2028-06-10', '2027-12-25'],
+    ['2月29日我住在哪', '2027-06-10', '2024-02-29'],
+    ['2月29日那天我住哪', '2028-02-28', '2024-02-29'],
+    ['2月29日我住在哪', '2028-06-10', '2028-02-29'],
+    // A year was named, and it had no such day. Nor does any other.
+    ['去年2月29日我住在哪', '2028-06-10', '2027-02-29'],
+    ['2月30日我住在哪', '2028-06-10', '2028-02-30'],
+    // They name no one day.
+    ['圣诞前我住在哪', '2028-01-03', undefined],
+    ['元旦假期我住在哪', '2028-01-03', undefined],
+    ['春节我住在哪', '2028-06-10', undefined]
+  ] as const)
+    expect(askedDay(input, today), input).toBe(date);
+  // A move is not put into a leap year that nobody spoke of.
+  expect(moves('我2月29日搬到杭州了', '2027-06-10')).toEqual([]);
 });
 
 test.each([

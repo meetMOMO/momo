@@ -246,6 +246,9 @@ export function spokenNumber(text: string): number | undefined {
 }
 // Days that are the same every year. 春节 and 中秋 move with the moon, and “国庆” is a whole week.
 const feasts: Record<string, [number, number]> = { 元旦: [1, 1], 情人节: [2, 14], 平安夜: [12, 24], 圣诞: [12, 25] };
+// “圣诞节我住在哪” asks about a day. “圣诞前” and “元旦假期” do not say which one.
+export const feastDays = (text: string) =>
+  text.replace(/(元旦|圣诞|情人节|平安夜)节?(?![前后之以假期])/g, (_, name: string) => `${feasts[name]!.join('月')}日`);
 const soon = 180;
 const n = '(?:\\d{1,2}|[一二两三四五六七八九十]{1,3})';
 const spokenDate = new RegExp(
