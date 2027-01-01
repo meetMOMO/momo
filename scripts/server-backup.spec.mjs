@@ -177,10 +177,7 @@ test('412.8 · 后台没有运行，或者回到了不会发通知的版本，�
   const { place, run, answer } = server(t, {
     MOMO_ADMIN_NOTIFY_URL: 'https://robot.invalid/hook/group-secret',
     MOMO_ADMIN_ONCALL_KEY: 'e'.repeat(64),
-    MOMO_DOMAIN: 'momo.example',
-    ...Object.fromEntries(
-      ['ADMIN', 'MIGRATE', 'API', 'WORKER', 'CONSOLE'].map(role => [`MOMO_DB_${role}_PASSWORD`, 'f'.repeat(32)])
-    )
+    MOMO_DOMAIN: 'momo.example'
   });
   const status = () => /^故障通知：.*$/m.exec(run('status').stdout)[0];
   answer('no-console', '');

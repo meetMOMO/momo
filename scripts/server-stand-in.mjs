@@ -113,6 +113,9 @@ exec sh -c "$last"
     MOMO_BACKUP_KEY: 'c'.repeat(64),
     MOMO_OFFSITE: `ssh://momo@offsite.invalid${far}`,
     MOMO_BACKUP_DAYS: '7',
+    ...Object.fromEntries(
+      ['ADMIN', 'MIGRATE', 'API', 'WORKER', 'CONSOLE'].map(role => [`MOMO_DB_${role}_PASSWORD`, 'f'.repeat(32)])
+    ),
     ...settings
   };
   writeFileSync(

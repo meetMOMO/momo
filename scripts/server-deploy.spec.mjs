@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -135,16 +135,11 @@ test('402.1 · 生成口令只补空着的，不改已填的，也不打印', t 
 });
 
 // A server that v1 runs on, after v0. Docker here knows which images there are, writes down what it is told, and fails at
-// the words in `broken`. A container keeps the password it was made with: `made` is that of the database's own, `database`
-// the one in force, and `api` the one the program signs in with. `key` is what the database was told about the console's.
+// the words in `broken`. A container keeps the passwords it was made with: `made` are those of the database's own,
+// `database` the ones in force, and `programs` the ones the programs sign in with. Nobody gets in with another, and like
+// drizzle-kit the migration does not say why. `key` is what the database was told about the console's.
 function deployed(t) {
-  const it = server(t, {
-    MOMO_DOMAIN: 'momo.example',
-    MOMO_ADMIN_ONCALL_KEY: 'e'.repeat(64),
-    ...Object.fromEntries(
-      ['ADMIN', 'MIGRATE', 'API', 'WORKER', 'CONSOLE'].map(role => [`MOMO_DB_${role}_PASSWORD`, 'f'.repeat(32)])
-    )
-  });
+  const it = server(t, { MOMO_DOMAIN: 'momo.example', MOMO_ADMIN_ONCALL_KEY: 'e'.repeat(64) });
   const at = name => join(it.place, name);
   const write = (name, ...lines) => writeFileSync(at(name), lines.map(line => `${line}\n`).join(''));
   const lines = name => readFileSync(at(name), 'utf8').split('\n').filter(Boolean);
@@ -153,6 +148,7 @@ function deployed(t) {
     'docker',
     `cd '${it.place}'
 echo "$MOMO_VERSION $*" >>asked
+fits() { [ "$(grep "$1" .env)" = "$(grep "$1" database)" ]; }
 case "$MOMO_VERSION $*" in *"$(cat broken)"*) exit 1 ;; esac
 case "$*" in
   'info --format '*) echo '${it.place}/far' ;;
@@ -167,10 +163,12 @@ case "$*" in
     exit "\${code:-0}" ;;
   *to_regclass*) echo t ;;
   *'from drizzle.'*) echo 32 ;;
-  'compose up '*' postgres') grep ^MOMO_DB_API_PASSWORD= .env >made ;;
-  'compose exec -T postgres psql '*' -d momo -f -' | *' -1 -f -') cat >/dev/null; cat made >database ;;
+  'compose up '*' postgres') grep ^MOMO_DB_ .env >made ;;
+  *' -v later=1 -f -') cat >/dev/null; { grep _MIGRATE_ made; grep -v _MIGRATE_ database; } >left; mv left database ;;
+  *' -1 -f -') cat >/dev/null; cat made >database ;;
   'compose exec -T postgres psql '*' -d momo') cat >key ;;
-  'compose up '*' api '*) grep ^MOMO_DB_API_PASSWORD= .env >api; cmp -s api database ;;
+  'compose run '*' migrate'*) fits _MIGRATE_ || exit 1; cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
+  'compose up '*' api '*) grep ^MOMO_DB_ .env >programs; fits _API_ && fits _WORKER_ && fits _CONSOLE_ ;;
   *) cd - >/dev/null; exec '${it.place}/docker.behind' "$@" ;;
 esac
 `
@@ -182,7 +180,20 @@ esac
   write('broken', 'nothing');
   const change = (name, word) =>
     write('.env', ...lines('.env').map(line => (line.startsWith(`${name}=`) ? `${name}=${word}` : line)));
-  for (const name of ['made', 'database', 'api']) write(name, `MOMO_DB_API_PASSWORD=${'f'.repeat(32)}`);
+  const passwords = ['MIGRATE', 'API', 'WORKER', 'CONSOLE'].map(role => `MOMO_DB_${role}_PASSWORD`);
+  for (const name of ['made', 'database', 'programs'])
+    write(name, ...lines('.env').filter(line => /^MOMO_DB_/.test(line)));
+  const changeAll = word => passwords.forEach(name => change(name, word));
+  // The passwords that the programs have and those in force, each only once.
+  const both = () => {
+    const words = name =>
+      new Set(
+        lines(name)
+          .filter(line => !/_ADMIN_/.test(line))
+          .map(line => line.split('=')[1])
+      );
+    return ['programs', 'database'].map(name => [...words(name)].join());
+  };
   // How many gigabytes are left in this folder, and where Docker keeps its things.
   const free = (here, docker = here) =>
     it.program(
@@ -190,7 +201,7 @@ esac
       `echo header\ncase $2 in */far) echo 'x 9 9 ${docker * 1024 * 1024} 9% /' ;; *) echo 'x 9 9 ${here * 1024 * 1024} 9% /' ;; esac\n`
     );
   free(100);
-  return { ...it, write, lines, change, free, saved: name => lines(`state/${name}`)[0] };
+  return { ...it, write, lines, change, changeAll, both, free, saved: name => lines(`state/${name}`)[0] };
 }
 
 test('402.4 · 部署成功以后，只留现在的和上一个版本的镜像；没有部署过的不动，部署失败时一个都不清', t => {
@@ -281,9 +292,9 @@ test('402.4 · 改了口令和密钥以后部署被拒绝，或者没做完又�
   const fresh = '0'.repeat(32);
   const world = () => {
     const it = deployed(t);
-    it.change('MOMO_DB_API_PASSWORD', fresh);
+    it.changeAll(fresh);
     it.change('MOMO_ADMIN_ONCALL_KEY', fresh);
-    return { ...it, both: () => ['api', 'database'].map(name => it.lines(name)[0].split('=')[1]) };
+    return it;
   };
 
   const short = world();
@@ -299,16 +310,122 @@ test('402.4 · 改了口令和密钥以后部署被拒绝，或者没做完又�
   const undone = world();
   undone.write('broken', '-T migrate');
   assert.match(undone.run('deploy', 'v2').stderr, /仍在运行 v1/);
-  undone.change('MOMO_DB_API_PASSWORD', old);
+  undone.changeAll(old);
   // The one before does not start either, and the current one has to get in again.
   undone.write('broken', 'v0 compose up -d --wait --wait-timeout 180');
   assert.match(undone.run('rollback').stderr, /没有回退，仍在运行 v1/);
   assert.deepEqual(undone.both(), [old, old]);
 
   const restored = world();
-  const name = daysAgo(1);
-  writeFileSync(join(restored.place, 'backups', name), sealed(restored.key, 'a dump'));
-  const { status, output } = restored.run('restore', name);
+  restored.free(4);
+  assert.equal(restored.run('deploy', 'v2').status, 1);
+  const { status, output } = restored.run('restore', backupOf(restored));
   assert.equal(status, 0, output);
   assert.deepEqual(restored.both(), [fresh, fresh]);
+  assert.ok(restored.lines('key')[0].includes(fresh));
+});
+
+function backupOf({ place, key }) {
+  const name = daysAgo(1);
+  writeFileSync(join(place, 'backups', name), sealed(key, 'a dump'));
+  return name;
+}
+// What a message says to run, to see whether it helps.
+const told = text => /运行 \.\/momo\.sh ([a-z0-9][a-z0-9 -]*)/.exec(text)[1].trim().split(' ');
+const stopped = ({ lines }) => lines('asked').some(line => / stop web /.test(line));
+
+test('402.7 · 改了口令或密钥还没部署，恢复停下服务以后没有做完，照提示运行 reopen 就能重新打开', t => {
+  const fresh = '0'.repeat(32);
+  for (const [name, renew] of [
+    ['只改聊天接口的口令', it => it.change('MOMO_DB_API_PASSWORD', fresh)],
+    ['四个口令都改', it => it.changeAll(fresh)],
+    ['只改后台的密钥', it => it.change('MOMO_ADMIN_ONCALL_KEY', fresh)]
+  ]) {
+    const it = deployed(t);
+    renew(it);
+    it.answer('no-replay', '');
+    const halted = it.run('restore', backupOf(it));
+    assert.equal(halted.status, 1, name);
+    assert.match(halted.stderr, /没有恢复，原来的数据库没有动。服务现在关着/, name);
+    assert.ok(existsSync(join(it.place, 'state/closed')), name);
+    const { status, output } = it.run(...told(halted.stderr));
+    assert.equal(status, 0, `${name}\n${output}`);
+    assert.match(output, /服务已重新开放/, name);
+    assert.ok(!existsSync(join(it.place, 'state/closed')), name);
+    const [programs, database] = it.both();
+    assert.equal(programs, database, name);
+    // The same key on both sides, or the console could not tell anyone about a crisis.
+    const key = it.lines('.env').find(line => line.startsWith('MOMO_ADMIN_ONCALL_KEY='));
+    assert.ok(it.lines('key')[0].includes(`'${key.split('=')[1]}'`), name);
+  }
+});
+
+test('402.7 · 口令清空了还没生成，恢复和 reopen 都不开始，不动数据库里的口令，照提示补上就能做完', t => {
+  const old = 'f'.repeat(32);
+  for (const [command, said, halt] of [
+    ['restore', /^没有开始，服务照常/],
+    ['reopen', /^服务仍然关着/, true]
+  ]) {
+    const it = deployed(t);
+    const name = backupOf(it);
+    if (halt) {
+      it.answer('no-replay', '');
+      assert.equal(it.run('restore', name).status, 1);
+    }
+    it.changeAll('');
+    it.write('asked');
+    const args = halt ? [command] : [command, name];
+    const { status, stderr } = it.run(...args);
+    assert.equal(status, 1);
+    assert.match(stderr, said);
+    assert.match(stderr, /- 缺 MOMO_DB_MIGRATE_PASSWORD（数据库口令）\n[^]*- 缺 MOMO_DB_CONSOLE_PASSWORD/);
+    // An empty one would take away the one in force.
+    assert.ok(!it.lines('asked').some(line => / psql | up | stop /.test(line)), command);
+    assert.equal(existsSync(join(it.place, 'state/closed')), !!halt);
+    assert.equal(it.run(...told(stderr)).status, 0);
+    const again = it.run(...args);
+    assert.equal(again.status, 0, again.output);
+    const [programs, database] = it.both();
+    assert.ok(programs === database && database !== old, command);
+  }
+});
+
+test('402.7 · 恢复时数据库的口令设不进去：停服务以前就说明，服务照常；停了以后说明服务关着，好了再 reopen', t => {
+  const it = deployed(t);
+  it.changeAll('0'.repeat(32));
+  for (const words of ['compose up -d --wait --wait-timeout 120 postgres', '-v later=1 -f -']) {
+    it.write('broken', words);
+    const { status, stderr } = it.run('restore', backupOf(it));
+    assert.equal(status, 1);
+    assert.match(
+      stderr,
+      /数据库没有起来，或者角色没有设好。没有恢复，程序没有变。用 \.\/momo\.sh logs postgres 看原因/
+    );
+    assert.ok(!stopped(it) && !existsSync(join(it.place, 'state/closed')), words);
+    assert.match(readFileSync(join(it.place, 'answers/dropped'), 'utf8'), /^momo_restore_\w+\n$/);
+    rmSync(join(it.place, 'answers/dropped'));
+  }
+  // Once the backup is in its place, only the passwords are missing.
+  it.write('broken', '-1 -f -');
+  const late = it.run('restore', backupOf(it));
+  assert.equal(late.status, 1);
+  assert.match(late.stdout, /都已重放/);
+  assert.match(late.stderr, /口令和密钥没有设好。服务仍然关着。用 \.\/momo\.sh logs postgres 看原因/);
+  assert.ok(existsSync(join(it.place, 'state/closed')));
+  it.write('broken', 'nothing');
+  const { status, output } = it.run('reopen');
+  assert.equal(status, 0, output);
+});
+
+test('402.7 · 原来的数据库坏了又改过口令，加 lost 照样能恢复', t => {
+  const it = deployed(t);
+  assert.equal(it.run('backup', 'daily').status, 0);
+  it.changeAll('0'.repeat(32));
+  // Nothing can be asked in it any more, until the restored one has its name.
+  it.write('broken', ' -d momo -');
+  const late = it.run('restore', backupOf(it), 'lost');
+  assert.match(late.stdout, /换上恢复好的数据库[\s\S]*都已重放/, late.output);
+  it.write('broken', 'nothing');
+  const { status, output } = it.run('reopen');
+  assert.equal(status, 0, output);
 });

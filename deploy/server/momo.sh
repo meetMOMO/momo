@@ -217,19 +217,25 @@ own_problems() {
       for (const problem of error.problems) console.log("- " + problem);
     }' "/momo/apps/$3/dist/config.js" 2>/dev/null </dev/null || say '- 读不出程序的设置，请运行 docker compose config 看原因'
 }
+# An empty password would not leave the one in force alone. PostgreSQL takes it away, and nobody gets in any more.
+password_problems() {
+  local name value
+  for name in MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD; do
+    value=$(setting $name)
+    if [ -z "$value" ]; then
+      say "- 缺 ${name}（数据库口令）"
+    elif ! [[ $value =~ ^[A-Za-z0-9_-]{16,128}$ ]]; then
+      say "- $name 至少 16 位，只能用字母、数字、下划线和短横线"
+    fi
+  done
+}
 
 # Everything there is to fix, in one go. No value is ever printed.
 check() {
   local version=$1 problems='' name value host console=''
   ! has_console "$version" || console=1
-  for name in MOMO_DB_ADMIN_PASSWORD MOMO_DB_MIGRATE_PASSWORD MOMO_DB_API_PASSWORD MOMO_DB_WORKER_PASSWORD MOMO_DB_CONSOLE_PASSWORD; do
-    value=$(setting $name)
-    if [ -z "$value" ]; then
-      problems+="- 缺 ${name}（数据库口令）"$'\n'
-    elif ! [[ $value =~ ^[A-Za-z0-9_-]{16,128}$ ]]; then
-      problems+="- $name 至少 16 位，只能用字母、数字、下划线和短横线"$'\n'
-    fi
-  done
+  value=$(password_problems)
+  [ -z "$value" ] || problems+="$value"$'\n'
   [[ $(setting MOMO_BACKUP_KEY) =~ ^[0-9a-f]{64}$ ]] || problems+='- MOMO_BACKUP_KEY 没填，或者不是 64 位十六进制数字'$'\n'
   [[ ,$(setting MOMO_BACKUP_KEY_OLD) =~ ^(,|(,[0-9a-f]{64})+)$ ]] || problems+='- MOMO_BACKUP_KEY_OLD 不是 64 位十六进制数字，几把之间用逗号隔开'$'\n'
   value=$(setting MOMO_DOMAIN)
