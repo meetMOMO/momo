@@ -176,12 +176,14 @@ export const phraseGuide: Section[] = [
         id: 'city',
         title: t('现居地', 'Current city'),
         effect: t(
-          '新城市会结束旧的居住记录，以前住过的仍能追问。目前只认中文说法。',
-          'A new city ends the previous record; earlier cities can still be asked about. Chinese phrasing only for now.'
+          '新城市会结束旧的居住记录，以前住过的仍能追问。只记名单上的城市，区、县和小镇不记。',
+          'A new city ends the previous record; earlier cities can still be asked about. Only cities on a fixed list are kept, not districts or towns.'
         ),
         hits: [
           { text: '我住在苏州' },
           { text: '我上周搬到杭州了' },
+          { text: '我搬家了，现在住南京' },
+          { text: 'I moved to Hong Kong' },
           {
             text: '我家在成都',
             note: t('只在还没有现居地时记录，因为也可能是老家', 'Only fills a gap, since it can also mean a home town')
@@ -189,7 +191,8 @@ export const phraseGuide: Section[] = [
         ],
         misses: [
           { text: '我朋友住在苏州', note: someoneElse },
-          { text: '我打算搬到杭州', note: t('计划还没发生', 'A plan has not happened yet') }
+          { text: '我打算搬到杭州', note: t('计划还没发生', 'A plan has not happened yet') },
+          { text: '我搬到出租屋了', note: t('没有说是哪个城市', 'It does not say which city') }
         ]
       },
       {

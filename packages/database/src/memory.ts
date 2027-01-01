@@ -7,6 +7,7 @@ import {
   cues,
   descriptions,
   englishLabels,
+  cityInEnglish,
   englishPreference,
   factKeys,
   factRequest,
@@ -214,6 +215,9 @@ export async function memoryList(tx: Transaction, at: Date) {
   });
 }
 
+// A city is kept by its Chinese name. An earlier turn in English has the other one.
+const bothNames = (city: string) => [...new Set([city, cityInEnglish(city)])];
+
 type VisibleFact = Awaited<ReturnType<typeof memoryList>>[number];
 
 // Current facts that “你记住了吗” or “你还记得我吗” can be about: those this conversation stated, or all of them. Restating a
@@ -355,7 +359,7 @@ export async function buildContext(
   const move = found?.kind === 'value' && !(await knowsCity(tx, t, found.wrong)) ? undefined : found;
   // “说错了，我住在湖州不是杭州” puts the record right. A second one beside it would make it a move.
   const read = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches);
-  const proposed = read.filter(({ key }) => key !== 'city' || move?.kind !== 'value');
+  const proposed = read.filter(({ key }) => key !== 'city' || !move);
   const misstated: Misstated[] = !slipped
     ? []
     : [
@@ -385,9 +389,11 @@ export async function buildContext(
     const cities = facts.filter(f => f.fact_key === 'city');
     const latest = cities[0];
     const start = zonedMidnight(move.date, timezone);
+    // “我搬到国外了” ended the last one and left the place open.
+    const open = latest?.active || (latest?.value === null && !latest.overdue);
     if (
       latest?.value !== move.value &&
-      (!latest || (latest.active && latest.source_no < t.source_no && Date.parse(latest.valid_from) < start.getTime()))
+      (!latest || (open && latest.source_no < t.source_no && Date.parse(latest.valid_from) < start.getTime()))
     ) {
       proposed.push({ key: 'city', value: move.value, ends: null, validFrom: start });
     } else if (cities.some(f => f.value === move.value)) corrected.push(move);
@@ -406,7 +412,7 @@ export async function buildContext(
         )
       ).rows
     : [];
-  const retracted = revisions.flatMap(row => (row.key === 'city' && row.retracted ? [row.retracted] : []));
+  const retracted = revisions.flatMap(row => (row.key === 'city' && row.retracted ? bothNames(row.retracted) : []));
   // Said again after the correction, such a word means something else: “我买了条紫色的裙子”.
   const wrongUntil = [
     ...revisions.flatMap(row =>
@@ -423,7 +429,8 @@ export async function buildContext(
   const currentCity = facts.find(f => f.fact_key === 'city' && f.active);
   if (enabled && !currentCity) excludeFromHistory.add('city');
   for (const fact of facts)
-    if (fact.fact_key === 'city' && fact.value && fact.value !== currentCity?.value) retracted.push(fact.value);
+    if (fact.fact_key === 'city' && fact.value && fact.value !== currentCity?.value)
+      retracted.push(...bothNames(fact.value));
   // A historical question about one fact does not change the timeframe of the next question.
   const questions = subject.split(/[。！？!?.；;\n]/);
   const topics = preferenceQuestions(subject);
@@ -553,7 +560,10 @@ export async function buildContext(
         say(
           `You mentioned that you ${history ? 'used to like' : 'like'} ${key === 'color' ? englishPreference(value) : value}.`
         );
-      else say(`You said your ${englishLabels[key]} ${history ? 'was' : 'is'} ${value}.`);
+      else
+        say(
+          `You said your ${englishLabels[key]} ${history ? 'was' : 'is'} ${key === 'city' ? cityInEnglish(value) : value}.`
+        );
     } else if (key === 'color' && value) say(`你${history ? '以前' : ''}提过自己喜欢${value}。`);
     else if (key === 'color' && !current && topics.direct) say(`我还不确定你${history ? '以前' : ''}喜欢什么颜色。`);
     else if (value && key === 'preference' && !history) say(`你提过自己喜欢${value}。`);

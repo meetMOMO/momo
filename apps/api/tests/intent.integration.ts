@@ -517,5 +517,5 @@ test('304 · 转写文字沿用原有记忆授权，换英语问现居地只给�
   assert.ok(await run(moved.turn, 'memory'));
   const { prompt } = await send('Please reply in English. Where do I live now?', await a.create());
   assert.equal(prompt.language, 'en');
-  assert.deepEqual(prompt.context, ['You said your current city is 杭州.']);
+  assert.deepEqual(prompt.context, ['You said your current city is Hangzhou.']);
 });
