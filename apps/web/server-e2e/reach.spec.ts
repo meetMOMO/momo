@@ -13,11 +13,12 @@ async function chatting(page: Page) {
   return state;
 }
 const box = (page: Page) => page.getByLabel('消息', { exact: true });
-// What these browsers do not have: Safari before 17.4 and Firefox before 125.
+// What these browsers do not have: Safari before 17.4 and Firefox before 125, and before 120 for the last one.
 const older = (page: Page) =>
   page.addInitScript(() => {
     Reflect.deleteProperty(AbortSignal, 'any');
     Reflect.deleteProperty(Intl, 'Segmenter');
+    Reflect.deleteProperty(Navigator.prototype, 'userActivation');
   });
 
 test('103、001.15 · 旧一点的浏览器：能创建导出并拿到下载链接', async ({ page }) => {
@@ -408,24 +409,35 @@ async function step(page: Page, heading: string, title = heading) {
   await expect(page.getByRole('heading', { name: heading, exact: true })).toBeFocused();
   await expect(page).toHaveTitle(`${title} · Momo`);
 }
+for (const old of [false, true])
+  test(`404.12 · ${old ? '旧一点的' : '新的'}浏览器：刚打开页面，还没有人按过什么，焦点不动，登录没登录都一样`, async ({
+    page
+  }) => {
+    if (old) await older(page);
+    const state = await chatting(page);
+    // Whatever Playwright runs in the page may count as somebody's press, so the page itself tells how it opened.
+    await page.addInitScript(() => {
+      const look = () => {
+        if (!document.querySelector('.login-panel h1, .composer')) return requestAnimationFrame(look);
+        requestAnimationFrame(() => setTimeout(() => console.log(`focus: ${document.activeElement?.tagName}`), 50));
+      };
+      look();
+    });
+    for (const signedIn of [true, false]) {
+      state.signedIn = signedIn;
+      const opened = page.waitForEvent('console', message => message.text().startsWith('focus: '));
+      await page.goto('/');
+      expect((await opened).text()).toBe('focus: BODY');
+      await expect(page).toHaveTitle(signedIn ? '聊天 · Momo' : '登录 · Momo');
+    }
+  });
 const codeOnce = '请保存你的恢复码，它只显示这一次';
 test('404.12 · 只用键盘注册：每一步焦点都到新的标题，页面标题写明这一步，恢复码那一页写明只显示一次', async ({
   page
 }) => {
   const state = await mockServer(page);
   Object.assign(state, { signupOpen: 'anyone', recoveryCode: 'ABCD-EFGH-JKMN-PQRS' });
-  // Whatever Playwright runs in the page counts as somebody's press, so the page itself tells how it opened.
-  await page.addInitScript(() => {
-    const look = () => {
-      if (!document.querySelector('h1')) return requestAnimationFrame(look);
-      requestAnimationFrame(() => setTimeout(() => console.log(`focus: ${document.activeElement?.tagName}`), 50));
-    };
-    look();
-  });
-  const opened = page.waitForEvent('console', message => message.text().startsWith('focus: '));
   await page.goto('/');
-  // Nobody has pressed anything yet, so the focus is left alone.
-  expect((await opened).text()).toBe('focus: BODY');
   await expect(page).toHaveTitle('登录 · Momo');
   const signup = page.getByRole('button', { name: '没有账号，注册一个' });
   await signup.press('Enter');
@@ -439,7 +451,8 @@ test('404.12 · 只用键盘注册：每一步焦点都到新的标题，页面�
   await page.getByRole('checkbox').press('Space');
   await page.getByRole('button', { name: '注册', exact: true }).press('Enter');
   await step(page, codeOnce);
-  // The very next stop is the box below the code.
+  // The next stop is the box below the code, so the heading has to say the code itself.
+  await expect(page.getByRole('heading', { name: codeOnce })).toHaveAccessibleDescription('ABCD-EFGH-JKMN-PQRS');
   await page.keyboard.press('Tab');
   await expect(page.getByRole('checkbox', { name: '我已经保存好了' })).toBeFocused();
   await page.keyboard.press('Space');
@@ -466,6 +479,7 @@ test('509.2、404.12 · 只用键盘找回账号：每一步焦点都到新的�
   await page.getByLabel('再输一次新口令').fill('another-password');
   await page.keyboard.press('Enter');
   await step(page, codeOnce);
+  await expect(page.getByRole('heading', { name: codeOnce })).toHaveAccessibleDescription('NEXT-CODE');
   await page.getByRole('checkbox').press('Space');
   await page.getByRole('button', { name: '继续' }).press('Enter');
   await step(page, '与 Momo 聊聊', '登录');
@@ -493,6 +507,7 @@ test('509.1、404.12 · 登录以后换一个恢复码：新的码出现时，�
   await page.keyboard.press('Enter');
   await expect(dialog.locator('.recovery-code')).toHaveText('AGAIN-CODE');
   await step(page, codeOnce);
+  await expect(dialog.getByRole('heading', { name: codeOnce })).toHaveAccessibleDescription('AGAIN-CODE');
   await dialog.getByRole('checkbox').press('Space');
   await dialog.getByRole('button', { name: '继续' }).press('Enter');
   await expect(dialog).toHaveCount(0);
@@ -507,10 +522,11 @@ test('404.12 · 登录后说明更新了：焦点到说明的标题，同意以�
   await page.getByLabel('账号', { exact: true }).fill('xiaoyu');
   await page.getByLabel('口令', { exact: true }).fill('sample-password');
   await page.keyboard.press('Enter');
-  await step(page, '说明更新了，请先看一下', '聊天');
+  await step(page, '说明更新了，请先看一下');
   await page.getByRole('checkbox', { name: /同意/ }).press('Space');
   await page.getByRole('button', { name: '同意并继续聊天' }).press('Enter');
   await expect(page.getByRole('region', { name: '聊天' })).toBeFocused();
+  await expect(page).toHaveTitle('聊天 · Momo');
 });
 
 const starting = (page: Page) => page.getByText('正在打开 Momo…');

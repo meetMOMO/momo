@@ -8,11 +8,26 @@ import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
 
-// Nobody has pressed anything yet on a page that has just opened, and it leaves the focus alone.
-export const pressed = () => navigator.userActivation?.hasBeenActive !== false;
+// Nobody has pressed anything yet on a page that has just opened, and it leaves the focus alone. Not asked of the browser:
+// Firefox before 120 does not say. A screen reader may press a button with a click alone.
+let used = false;
+for (const kind of ['pointerdown', 'keydown', 'click'])
+  window.addEventListener(kind, () => (used = true), { capture: true, once: true });
+export const pressed = () => used;
 // A step of getting in replaces the one before it, and the button that was pressed goes with it. So the focus moves to the
-// new heading, or somebody who hears the page is left with nothing, and the title of the page names the step.
-export function StepHeading({ id, children, name = children }: { id?: string; children: string; name?: string }) {
+// new heading, or somebody who hears the page is left with nothing, and the title of the page names the step. `about` is the
+// id of what has to be heard with it.
+export function StepHeading({
+  id,
+  children,
+  name = children,
+  about
+}: {
+  id?: string;
+  children: string;
+  name?: string;
+  about?: string;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (pressed()) heading.current?.focus();
@@ -25,7 +40,7 @@ export function StepHeading({ id, children, name = children }: { id?: string; ch
     };
   }, [name]);
   return (
-    <h1 id={id} ref={heading} tabIndex={-1}>
+    <h1 id={id} ref={heading} tabIndex={-1} aria-describedby={about}>
       {children}
     </h1>
   );
@@ -316,9 +331,13 @@ export function RecoveryCodeCard({ language, code, done }: { language: UiLanguag
         done();
       }}
     >
-      <StepHeading id="code-title">{text.title}</StepHeading>
+      {/* Nothing says an <output> that is already filled when it appears, and the next stop is the box below it. */}
+      <StepHeading id="code-title" about="code-itself">
+        {text.title}
+      </StepHeading>
       <output className="recovery-code" aria-label={text.label}>
-        {code}
+        {/* Not the <output>, whose label would be read in place of the code. */}
+        <span id="code-itself">{code}</span>
       </output>
       <ul className="recovery-lines">
         {text.lines.map(line => (

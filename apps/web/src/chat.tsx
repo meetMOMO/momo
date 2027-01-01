@@ -1357,13 +1357,14 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
       page.lang = previous.lang;
     };
   }, []);
-  // Until somebody is in, each step of getting in names the page itself.
+  // Until somebody is in, each step of getting in names the page itself. A notice to agree to first is such a step too.
   const outside = account === null;
+  const title = account && !account.agreed ? accessCopy[language].agree.title : uiText(language, 'chat');
   useEffect(() => {
-    if (!outside) document.title = `${uiText(language, 'chat')} · Momo`;
+    if (!outside) document.title = `${title} · Momo`;
     // A screen reader picks its voice by this, and a browser what to translate.
     document.documentElement.lang = language;
-  }, [language, outside]);
+  }, [language, outside, title]);
   useEffect(() => {
     if (reveal) return revealElement(reveal.id);
   }, [reveal]);
