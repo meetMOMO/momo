@@ -95,9 +95,13 @@ export const client = apiClient({
   vault: { read: () => load<AppTokens>('tokens'), write: tokens => save('tokens', tokens) },
   ended(why) {
     if (why === 'app_outdated') set({ stage: 'outdated' });
+    // It was ended by logging out, so there is nothing to explain.
+    else if (leaving) signedOut(false);
     else if (!erasing) set({ stage: 'signed_out', expired: true });
   }
 });
+// Somebody is logging out, which can take long. From then on nothing of theirs is written to this phone any more.
+let leaving: object | undefined;
 
 // What was typed and not sent, the latest few. The user name says whose they are.
 type Drafts = { user: string; drafts: [id: string, draft: Draft][] };
@@ -112,6 +116,7 @@ export const drafts: DraftBox = {
     writing = writing
       .catch(() => {})
       .then(async () => {
+        if (leaving) return;
         const { user, drafts } = await kept();
         const others = drafts.filter(([key]) => key !== id).slice(0, 4);
         // The login may have ended while it was being sent. It is still the same person's.
@@ -231,6 +236,7 @@ type Body = { user?: string; [field: string]: unknown };
 async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest[] = [{}]) {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
   const name = await client.enter(way, { ...body, clientName, timezone: timeZone });
+  leaving = undefined;
   // Someone else's drafts are none of this account's business.
   await writing.catch(() => {});
   const same = (state.account?.user ?? (await kept()).user) === name;
@@ -319,24 +325,35 @@ export const hasPassword = ({ account }: State) => !!account && (account.signIn?
 export const usesApple = ({ account }: State) => !!account?.signIn?.includes('apple');
 export const codeKept = () => set({ recoveryCode: undefined, codeMissed: undefined });
 export async function signOut() {
-  // Before the server is told, which may take long and not outlive the app, and again for what was typed meanwhile.
-  await clear();
-  const heard = await client.logout();
-  await clear();
+  const mine = (leaving = {});
+  try {
+    // Before the server is told, which may take long and not outlive the app, and again for an export made meanwhile.
+    await clear();
+    const heard = await client.logout();
+    // Somebody has logged in meanwhile. What is here now is theirs.
+    if (leaving !== mine) return;
+    await clear();
+    signedOut(!heard);
+  } finally {
+    if (leaving === mine) leaving = undefined;
+  }
+}
+const signedOut = (untold: boolean) =>
   set({
     stage: 'signed_out',
     expired: false,
-    untold: !heard,
+    untold,
     account: undefined,
     last: undefined,
     rest: undefined,
     recoveryCode: undefined,
     codeMissed: undefined
   });
-}
 async function clear() {
   stretch = undefined;
   dropExports();
+  // What was typed just before is on its way there.
+  await writing.catch(() => {});
   for (const name of ['drafts', 'agreed', 'rest']) await save(name, undefined);
 }
 export async function reloadAccount() {
@@ -368,7 +385,10 @@ export const agreed = {
     const record = await load<{ user: string; receiver: string }>('agreed');
     return record && record.user === (await client.user()) ? record : undefined;
   },
-  write: async (receiver: string) => save('agreed', { user: await client.user(), receiver })
+  async write(receiver: string) {
+    const user = await client.user();
+    if (!leaving) await save('agreed', { user, receiver });
+  }
 };
 
 // The whole account is gone, and with it every login. Only the receipt stays, to see how far the deletion is.
@@ -403,6 +423,7 @@ export async function active() {
   const user = state.stage === 'signed_in' && state.account?.user;
   if (!user) return;
   stretch ??= await load<RestRecord>('rest');
+  if (leaving) return;
   const now = Date.now();
   const same = stretch?.user === user;
   const { record, hours } = check(stretch, user, now);

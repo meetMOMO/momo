@@ -58,6 +58,7 @@ const server = (path: string, body?: any) => {
   if (['/login', '/register', '/login/apple', '/register/apple'].includes(path))
     return Response.json({
       user: body.user ?? 'local:apple-abcdefghjk',
+      login: crypto.randomUUID(),
       access: 'access',
       accessExpires: later(15),
       refresh: 'refresh',
@@ -253,6 +254,72 @@ test('611.3 · 退出时一直没有答复，App 被关掉：下次打开已经�
   vi.resetModules();
   app = await start();
   expect(app.current().stage).toBe('signed_out');
+});
+
+test('611.3 · 退出时还在等答复，这时碰屏幕、打字、同意录音，都不会再写到手机上', async () => {
+  let app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  let asked = false;
+  phone.answer = (path, body) => {
+    if (path !== '/logout') return server(path, body);
+    asked = true;
+    return new Promise(() => {}) as unknown as Response;
+  };
+  // Typed just before the tap, and still on its way to the storage.
+  void app.drafts.write('conversation', draft);
+  void app.signOut();
+  await vi.waitFor(() => expect(asked).toBe(true));
+  expect([...phone.kept.keys()]).toEqual([]);
+  await app.active();
+  await app.drafts.write('conversation', { text: '写了一半的话' });
+  await app.agreed.write('momo');
+  expect([...phone.kept.keys()]).toEqual([]);
+  phone.answer = server;
+  vi.resetModules();
+  app = await start();
+  expect([app.current().stage, ...phone.kept.keys()]).toEqual(['signed_out']);
+});
+test('615 · 退出还在等答复时别人登录了：后来的人留着，登录页不说前一个人的退出，他写的字也照样保存', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  await app.reloadAccount();
+  app.visited('conversation');
+  const answer = Promise.withResolvers<Response>();
+  let over = false;
+  phone.answer = (path, body) => {
+    if (path === '/logout') over = true;
+    return path === '/logout' ? (answer.promise as unknown as Response) : over ? ended() : server(path, body);
+  };
+  const leaving = app.signOut();
+  await vi.waitFor(() => expect(over).toBe(true));
+  // The chat page is still there and asks again. The server says that the login is over.
+  await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+  expect(app.current()).toMatchObject({ stage: 'signed_out', expired: false, untold: false, last: undefined });
+  phone.answer = server;
+  await app.signIn('laowang', 'secret-two', '手机');
+  answer.reject(new TypeError('Network request failed'));
+  await leaving;
+  expect(app.current()).toMatchObject({ stage: 'signed_in', untold: undefined });
+  expect(await app.client.user()).toBe('laowang');
+  await app.drafts.write('conversation', draft);
+  expect([...phone.kept.keys()].sort()).toEqual(['drafts', 'tokens']);
+});
+test('615 · 退出没等到答复，但服务器已经说登录停了：不说「没有确认」', async () => {
+  const app = await start();
+  await app.signIn('xiaoyu', 'secret-one', '手机');
+  const answer = Promise.withResolvers<Response>();
+  let over = false;
+  phone.answer = path => {
+    if (path === '/logout') over = true;
+    return path === '/logout' ? (answer.promise as unknown as Response) : ended();
+  };
+  const leaving = app.signOut();
+  await vi.waitFor(() => expect(over).toBe(true));
+  await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+  answer.reject(new TypeError('Network request failed'));
+  await leaving;
+  expect(app.current()).toMatchObject({ stage: 'signed_out', untold: false });
 });
 
 test('604.5, 612.1 · 换一个人登录，不会沿用前一个人对录音的同意', async () => {
