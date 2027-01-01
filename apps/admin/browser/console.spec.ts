@@ -217,7 +217,7 @@ test('504.5 · 结束个案要选结果，也要选有没有联系上，列表�
     }
   );
   await page.getByRole('button', { name: '结束个案' }).click();
-  const dialog = page.getByRole('dialog', { name: '结束这个个案' });
+  const dialog = page.getByRole('dialog', { name: '结束个案 00000000' });
   const confirm = dialog.getByRole('button', { name: '结束个案' });
   const result = dialog.getByRole('group', { name: '处理结果' });
   await result.getByLabel('复核后不联系').check();
@@ -247,6 +247,69 @@ test('504.5 · 结束个案要选结果，也要选有没有联系上，列表�
   await expect(row).toContainText('紧急联系人：打了，没联系上 · lin');
   await page.getByRole('link', { name: '操作记录' }).click();
   await expect(page.getByRole('row').nth(1)).toContainText('结果：已交接，紧急联系人：打了，没联系上');
+});
+
+test('504.5 · 两个个案同时开着时，窗口和联系方式都写明是哪一个；开着另一个人的联系方式就要再核对一次', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
+  const first = { ...mine, case: 'bdc9e448-0000-4000-8000-000000000001', at: '2026-12-24T14:57:00Z' };
+  const second = { ...mine, case: 'f65f9e6b-0000-4000-8000-000000000002', at: '2026-12-24T15:08:00Z' };
+  const fresh = { ...item, case: '0a1b2c3d-0000-4000-8000-000000000003', at: '2026-12-24T15:20:00Z' };
+  const shown = { account: 'chen', deleted: false, contact: { name: '小林', phone: '13800000000' }, notices: [] };
+  const { sent, table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    {
+      'GET /cases': { body: [fresh, first, second] },
+      [`POST /cases/${fresh.case}/claim`]: { status: 204 },
+      [`POST /cases/${first.case}/contact`]: { body: shown },
+      [`POST /cases/${first.case}/close`]: { status: 204 },
+      [`POST /cases/${second.case}/close`]: { status: 204 }
+    }
+  );
+  const dialog = page.getByRole('dialog');
+  const card = page.getByRole('region', { name: '联系方式' });
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  const choose = async () => {
+    await dialog.getByLabel('已交接').check();
+    await dialog.getByLabel('联系上了', { exact: true }).check();
+  };
+  await row('0a1b2c3d').getByRole('button', { name: '认领' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('认领个案 0a1b2c3d');
+  await expect(dialog).toContainText('2026/12/24 23:20');
+  await dialog.getByRole('button', { name: '认领' }).click();
+  await expect(notice(page)).toContainText('认领了，个案 0a1b2c3d 由你处理。');
+
+  await row('bdc9e448').getByRole('button', { name: '看联系方式' }).click();
+  await expect(card.getByRole('heading', { level: 2 })).toHaveText('个案 bdc9e448');
+  await expect(card).toContainText('2026/12/24 22:57 · 账号：chen');
+  // The wrong row of two that look the same.
+  await row('f65f9e6b').getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('结束个案 f65f9e6b');
+  await expect(dialog).toContainText('你打开的联系方式是另一个个案的：bdc9e448，2026/12/24 22:57，账号 chen。');
+  await expect(page.locator('section.card')).toContainText('这不是正在结束的个案 f65f9e6b。');
+  sent.length = 0;
+  await choose();
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog).toBeVisible();
+  expect(sent).toEqual([]);
+  await dialog.getByLabel('核对过了，要结束的是 f65f9e6b').check();
+  table['GET /cases'] = { body: [first] };
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(notice(page)).toContainText('个案 f65f9e6b 已经结束，结果记下了。');
+  // The step for the person who was called starts from the card, and asks for nothing more.
+  await card.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('结束个案 bdc9e448');
+  await expect(dialog).toContainText('2026/12/24 22:57 · 用户的消息被判为危机 · 账号：chen');
+  await expect(dialog).toContainText('提交后不能改，也不能重新打开。');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await choose();
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(card).toHaveCount(0);
+  expect(sent.map(({ path }) => path)).toEqual([`POST /cases/${second.case}/close`, `POST /cases/${first.case}/close`]);
 });
 
 test('504.3 · 看着联系方式时打开手册里打电话的那一节，原来的页面还在', async ({ page, context }) => {

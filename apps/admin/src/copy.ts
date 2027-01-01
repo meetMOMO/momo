@@ -63,6 +63,8 @@ export const noticeOutcomes: Record<string, string> = {
   deferred: '不在班次，等下一班',
   no_plan: '没有值班表'
 };
+// How the list, the windows and the card name a case. In the same words, so that they can be compared.
+export const caseNo = (item: Case) => item.case.slice(0, 8);
 export function caseState(item: Case) {
   if (item.closed) return `已结束 · ${named(dispositions, item.disposition)}`;
   if (item.claimed_by) return `${item.claimed_by} 已认领`;

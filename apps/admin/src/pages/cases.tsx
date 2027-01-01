@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api, failure, useStep } from '../api';
-import { caseReason, caseState, dispositions, named, noticeOutcomes, reached, when } from '../copy';
+import { caseNo, caseReason, caseState, dispositions, named, noticeOutcomes, reached, when } from '../copy';
 import type { Case, Contact, Me } from '../types';
 import { Ask, Loaded, notify, Page, Table, Tag } from '../ui';
 
@@ -11,6 +11,12 @@ const Help = ({ about, children }: { about: string; children: string }) => (
   <Link to={`/handbook#${about}`} target="_blank">
     {children}
   </Link>
+);
+const Which = ({ item, account }: { item: Case; account?: string }) => (
+  <p>
+    {when(item.at)} · {caseReason(item.reason)}
+    {account && ` · 账号：${account}`}
+  </p>
 );
 const Choice = ({ legend, name, options }: { legend: string; name: string; options: Record<string, string> }) => (
   <fieldset>
@@ -27,15 +33,21 @@ const Choice = ({ legend, name, options }: { legend: string; name: string; optio
 // MOMO-US-504. Nobody is told by the list alone, so what has not reached anyone comes first.
 export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
   const [asking, setAsking] = useState<{ step: 'claim' | 'close'; item: Case }>();
-  const [contact, setContact] = useState<Contact>();
+  const [opened, setOpened] = useState<{ item: Case; contact: Contact }>();
   const card = useRef<HTMLElement>(null);
   // It stands below the list. On a phone nothing would seem to have happened, and looking again is one more record.
   useEffect(() => {
     card.current?.focus();
     card.current?.scrollIntoView();
-  }, [contact]);
-  const look = useStep(async (item: Case) => setContact(await api<Contact>(`/cases/${item.case}/contact`, {})));
+  }, [opened]);
+  const look = useStep(async (item: Case) =>
+    setOpened({ item, contact: await api<Contact>(`/cases/${item.case}/contact`, {}) })
+  );
   const close = () => setAsking(undefined);
+  const contact = opened?.contact;
+  const closing = asking?.step === 'close' ? asking.item : undefined;
+  // Two cases can look the same but for the number, and a closed one cannot be opened again.
+  const other = closing && opened && opened.item.case !== closing.case ? opened : undefined;
   return (
     <Page
       title="危机个案"
@@ -55,7 +67,7 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
                 <tr key={item.case} className={urgent ? 'urgent' : ''}>
                   <td>{when(item.at)}</td>
                   <td>
-                    <code title={item.case}>{item.case.slice(0, 8)}</code>
+                    <code title={item.case}>{caseNo(item)}</code>
                   </td>
                   <td>{caseReason(item.reason)}</td>
                   <td>
@@ -100,7 +112,11 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
       </Loaded>
       {contact && (
         <section ref={card} tabIndex={-1} aria-label="联系方式" className="card">
-          <h2>{contact.account}</h2>
+          <h2>个案 {caseNo(opened.item)}</h2>
+          <p>
+            {when(opened.item.at)} · 账号：{contact.account}
+          </p>
+          {other && <p className="alert">这不是正在结束的个案 {caseNo(closing!)}。</p>}
           <p>
             {contact.contact
               ? `紧急联系人：${contact.contact.name}，${contact.contact.phone}`
@@ -126,41 +142,71 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
             <p>还没有发过通知。</p>
           )}
           <p className="intro">这次查看已经写进操作记录。</p>
-          <button type="button" onClick={() => setContact(undefined)}>
-            收起
-          </button>
+          <div className="buttons">
+            {!opened.item.closed && (
+              <button type="button" onClick={() => setAsking({ step: 'close', item: opened.item })}>
+                结束个案
+              </button>
+            )}
+            <button type="button" onClick={() => setOpened(undefined)}>
+              收起
+            </button>
+          </div>
         </section>
       )}
       {asking?.step === 'claim' && (
         <Ask
-          title="认领这个个案"
-          says="现在就能处理才认领。认领后由你处理，不再通知别人，也不能退回。认领以后才能看账号名和紧急联系人。"
+          title={`认领个案 ${caseNo(asking.item)}`}
+          says={
+            <>
+              <Which item={asking.item} />
+              现在就能处理才认领。认领后由你处理，不再通知别人，也不能退回。认领以后才能看账号名和紧急联系人。
+            </>
+          }
           confirm="认领"
-          said="认领了，这个个案由你处理。"
+          said={`认领了，个案 ${caseNo(asking.item)} 由你处理。`}
           close={close}
           errors={{ 409: '别人已经认领了。' }}
           run={() => api(`/cases/${asking.item.case}/claim`, {})}
         />
       )}
-      {asking?.step === 'close' && (
+      {closing && (
         <Ask
-          title="结束这个个案"
+          title={`结束个案 ${caseNo(closing)}`}
           says={
             <>
-              会记下处理人和时间，提交后不能改。<Help about="结束个案">这两项怎么选</Help>
+              <Which item={closing} account={other ? undefined : contact?.account} />
+              会记下处理人和时间，提交后不能改，也不能重新打开。<Help about="结束个案">这两项怎么选</Help>
             </>
           }
           confirm="结束个案"
-          said="个案已经结束，结果记下了。"
+          said={`个案 ${caseNo(closing)} 已经结束，结果记下了。`}
+          done={() => {
+            close();
+            // Whoever is done with a case needs its number no more.
+            if (!other) setOpened(undefined);
+          }}
           close={close}
           errors={{
             409: '这个个案已经结束，或者由别人处理，原来的结果没有变。',
             contradiction: '选了「联系上了」，就不能选「复核后不联系」。没有提交，请改一项。'
           }}
           run={form =>
-            api(`/cases/${asking.item.case}/close`, { decision: form.get('decision'), contact: form.get('contact') })
+            api(`/cases/${closing.case}/close`, { decision: form.get('decision'), contact: form.get('contact') })
           }
         >
+          {other && (
+            <>
+              <p className="alert">
+                你打开的联系方式是另一个个案的：{caseNo(other.item)}，{when(other.item.at)}，账号{' '}
+                {other.contact.account}。
+              </p>
+              <label className="choice">
+                <input type="checkbox" required />
+                核对过了，要结束的是 {caseNo(closing)}
+              </label>
+            </>
+          )}
           <Choice legend="处理结果" name="decision" options={dispositions} />
           <Choice legend="联系上紧急联系人了吗？" name="contact" options={reached} />
         </Ask>
