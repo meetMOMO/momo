@@ -31,7 +31,7 @@ export function StatusPage({ me }: { me: Me }) {
   return (
     <Page title="服务状态" intro="只有次数和耗时，没有账号和聊天内容。每 15 秒更新一次。">
       <Loaded from={status}>
-        {({ at, alerts, queue, screening, intent, latency, jobs, incidents, notices }) => (
+        {({ at, alerts, unanswered, queue, screening, intent, latency, jobs, incidents, notices }) => (
           <>
             <p className="intro">更新于 {when(at)}</p>
             {alerts.length || incidents.length ? (
@@ -106,6 +106,11 @@ export function StatusPage({ me }: { me: Me }) {
             </Table>
             <h2>数字</h2>
             <dl className="numbers">
+              <dt>等回复的消息</dt>
+              <dd>
+                {count(unanswered.waiting)}
+                {unanswered.waiting > 0 && `，最久等了 ${ms(unanswered.oldest * 1000)}`}
+              </dd>
               <dt>排队中的任务</dt>
               <dd>
                 {count(queue.waiting)}

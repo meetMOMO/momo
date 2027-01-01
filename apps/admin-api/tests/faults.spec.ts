@@ -51,6 +51,7 @@ const quiet: Numbers = {
   steps: [],
   regions: 1,
   overdue: false,
+  unanswered: { waiting: 0, oldest: 0 },
   answers: 0
 };
 const step = (failures: number, more: Partial<StepHealth> = {}): StepHealth => ({
@@ -265,6 +266,28 @@ describe('412 · 从数字看出故障', () => {
     const open = follow([], found({ steps: [step(3)] }), start);
     expect(open).toHaveLength(1);
     expect(follow(answered(open, due(open, found({}), at(4)), true, at(4)), found({}), at(5))).toEqual([]);
+  });
+  it('412.9 · 消息等了两分钟还没有回复才算，写明几条、最久多久、去哪里看原因', () => {
+    const waiting = (oldest: number, waiting = 1) => found({ unanswered: { waiting, oldest } }).get('unanswered');
+    expect(found({}).get('unanswered')).toBe('fine');
+    expect(waiting(119.9, 30)).toBe('fine');
+    expect(waiting(120)).toEqual({ says: '有 1 条，最久的等了 2 分钟，用 ./momo.sh logs api 看原因' });
+    expect(waiting(93_700, 4)).toMatchObject({ says: expect.stringContaining('有 4 条，最久的等了 1 天 2 小时，') });
+  });
+  it('412.9 · 一条消息没人答，等满三分钟就通知，答完以后写恢复；大家轮着等一小会儿不通知', () => {
+    const since = (from: number, to: number) => (minute: number) =>
+      found(
+        minute >= from && minute < to ? { unanswered: { waiting: 1, oldest: (minute - from) * 60 } } : {},
+        at(minute)
+      );
+    expect(run(60, since(1, 20)).sent.map(({ minute, text }) => [minute, text.split('\n')[0]])).toEqual([
+      [4, 'Momo 故障通知'],
+      [23, 'Momo 恢复通知']
+    ]);
+    // Somebody always waits, and nobody for long.
+    expect(
+      run(60, minute => found({ unanswered: { waiting: 3, oldest: (minute % 2) * 60 } }, at(minute))).sent
+    ).toEqual([]);
   });
   it('412 · 过期的内容没有清掉，写明去哪里看原因；清掉了就好', () => {
     expect(found({}).get('retention')).toBe('fine');

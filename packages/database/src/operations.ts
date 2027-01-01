@@ -134,6 +134,12 @@ export type StepHealth = {
   at: string;
 };
 export const stepLimits = { windowSeconds: 900 };
+// Messages that were accepted and have no reply yet, and for how many seconds the oldest has waited (MOMO-US-412).
+export type Unanswered = { waiting: number; oldest: number };
+// Writing a reply and reviewing it may take a minute each. After that it is more than slow.
+export const unansweredLimits = { oldestSeconds: 120 };
+export const unansweredAlerts = ({ oldest }: Unanswered) =>
+  oldest >= unansweredLimits.oldestSeconds ? ['unanswered'] : [];
 // `used`: every service that does this step in this region now. Whatever else is written down for it is over.
 export const noteStep = (
   db: Database,

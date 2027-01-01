@@ -251,6 +251,8 @@ export const turns = pgTable(
     kind: text().notNull(),
     claimNo: integer('claim_no').notNull().default(0),
     leaseUntil: instant('lease_until'),
+    // Tries that ended in an error nobody expected (MOMO-US-412). claim_no also counts restarts and expired leases.
+    failures: integer().notNull().default(0),
     dataVersion: integer('data_version').notNull(),
     memoryVersion: integer('memory_version').notNull(),
     replyId: uuid('reply_id').unique(),

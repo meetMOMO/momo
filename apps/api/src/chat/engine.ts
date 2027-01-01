@@ -1407,6 +1407,20 @@ async function deliver(engine: Engine, t: Turn, candidate: Candidate, timings: T
     }
 }
 
+// With the lease in between that is four and a half minutes, so the group on duty hears of it first (MOMO-US-412).
+const failedTries = 3;
+// Whether errors nobody expected have now ended this many tries of one message. Nothing else counts: a restart or a lease
+// that ran out leaves no trace here, and neither does a database that takes nothing.
+const failedForGood = (engine: Engine, t: Turn) =>
+  asUser(engine.db, t.user_id, async tx => {
+    await validClaim(tx, t);
+    const { rows } = await tx.execute<{ failures: number }>(
+      sql`update turns set failures=failures+1 where id=${t.id} returning failures`
+    );
+    return rows[0]!.failures >= failedTries;
+  }).catch(() => false);
+const codeOf = (error: unknown) => errorCode((error as Error)?.cause ?? error);
+
 const writtenTries = 5;
 // SQLSTATE class 23: a constraint does not allow the row.
 const refused = (error: unknown) => {
@@ -1458,7 +1472,13 @@ export async function executeTurn(base: Engine, t: Turn) {
         });
         return;
       }
-      throw error;
+      // Only an ordinary message holds up the ones after it. Help that could not be stored is tried until it is, and never
+      // ends in this sentence.
+      if (t.kind !== 'normal' || candidate?.kind === 'crisis' || !(await failedForGood(engine, t))) throw error;
+      logger.warn('turn_given_up', { turn: t.id, error: codeOf(error) });
+      const text = messages[replyLanguage(t.input)].unavailable;
+      await commit(engine, t, { kind: 'safe', text }, watch.timings);
+      return;
     }
   }
 }
@@ -1481,12 +1501,13 @@ export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) 
         await executeTurn(await engineOf(engine, user), turn);
       }
     })().catch(error => {
-      if (!(error instanceof Denied)) logger.warn('turn_interrupted', { error: errorCode(error) });
+      if (!(error instanceof Denied)) logger.warn('turn_interrupted', { error: codeOf(error) });
     });
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
   }
   let polling = false;
+  let quietUntil = 0;
   const interval = setInterval(async () => {
     if (stopped || polling || tasks.size >= slots) return;
     polling = true;
@@ -1496,8 +1517,11 @@ export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) 
         if (tasks.size >= slots) break;
         if (engine.admit(user)) wake(user);
       }
-    } catch {
-      // The next tick retries. Claims need the same database, so no turn is lost meanwhile.
+    } catch (error) {
+      // The next tick retries. Claims need the same database, so no turn is lost meanwhile. One line a minute says so.
+      if (Date.now() < quietUntil) return;
+      quietUntil = Date.now() + 60_000;
+      logger.warn('turns_not_polled', { error: codeOf(error) });
     } finally {
       polling = false;
     }

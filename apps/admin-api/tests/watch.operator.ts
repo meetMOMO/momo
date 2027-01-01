@@ -308,6 +308,8 @@ test('412.4 · 只有几个人在用，输入检查次次超时也通知；没�
     for (const [index, screen] of screens.entries()) {
       const { sent } = await say(page, '周末想去爬山');
       assert.equal(sent.status, 202, sent.text);
+      // One that is still being answered would be a message that waits for minutes.
+      await wait(async () => !(await rows(sql`select 1 from turns where user_id=${id} and state<>'committed'`)).length);
       await rows(sql`update turns set screen=${screen},received_at=now()-${screens.length - index}*interval '1 minute'
         where user_id=${id} and received_at>now()-interval '30 seconds'`);
     }
@@ -666,7 +668,8 @@ test('412.4、402 · 部署和回退：另一个版本记下的不会误报，�
   await before('timeout');
   assert.deepEqual(await stepRows(), ['generation external  2']);
   // It would keep an item that it does not know for ever. So it does not get to see it.
-  await rows(sql`insert into admin.alerts(item,says,since) values('retention','没有清掉',now()),('chat','停了',now())`);
+  await rows(sql`insert into admin.alerts(item,says,since)
+    values('retention','没有清掉',now()),('unanswered','没有回复',now()),('chat','停了',now())`);
   const seen = async (statement: any) =>
     ((await consoles[0]!.execute<{ found: any[] }>(statement)).rows[0]!.found ?? []).map(({ item }) => item).sort();
   assert.deepEqual(await seen(sql`select admin.alert_state(${key}) as found`), ['chat']);
@@ -730,6 +733,114 @@ test('412、506 · 过期的内容没有清掉就通知，清掉以后恢复；�
   await until(30, 20.5);
   assert.equal(texts().length, 2);
   assert.match(texts()[1]!, /^Momo 恢复通知\n- 到期清理：恢复了/);
+});
+
+// A message that the chat service cannot answer until `fix` is called. It was sent that long ago.
+async function stuck({ engine }: Awaited<ReturnType<typeof lab>>, page: any, ago: string) {
+  const words = '这一句没有人回答';
+  engine.leaseMs = 600_000;
+  engine.skills = {
+    take: async () => undefined,
+    answer: async (_: string, input: string) => {
+      if (input === words) throw new Error('broken');
+    }
+  } as any;
+  const { conversation, client, sent } = await say(page, words);
+  assert.equal(sent.status, 202, sent.text);
+  const turn = sql`client_message_id=${client}`;
+  await wait(async () => (await rows(sql`select 1 from turns where ${turn} and failures=1`))[0], 'a failure');
+  const age = (ago: string) => rows(sql`update turns set received_at=now()-${ago}::interval where ${turn}`);
+  await age(ago);
+  return {
+    words,
+    conversation,
+    turn,
+    age,
+    async fix() {
+      engine.skills = undefined;
+      await rows(sql`update turns set lease_until=now() where ${turn}`);
+      await wait(async () => (await rows(sql`select 1 from turns where ${turn} and state='committed'`))[0], 'a reply');
+    }
+  };
+}
+
+test('412.9、506.1 · 消息一直没有回复：两个后台一共通知一次，状态页也看得到，答完以后写恢复', async t => {
+  const made = await lab(t);
+  const { user, signIn, texts, until, clean } = made;
+  const { name, page } = await user();
+  const duty = await signIn('duty');
+  const status = async () => (await duty('/status')).body;
+  assert.deepEqual((await status()).unanswered, { waiting: 0, oldest: 0 });
+  const { words, conversation, age, fix } = await stuck(made, page, '100 seconds');
+  await say(page, '后面的这一句也在等', conversation);
+  await until(5, 0);
+  assert.deepEqual(texts(), []);
+  const early = await status();
+  assert.equal(early.unanswered.waiting, 2);
+  assert.ok(early.unanswered.oldest >= 100 && early.unanswered.oldest < 120, String(early.unanswered.oldest));
+  assert.ok(!early.alerts.includes('unanswered'));
+  await age('130 seconds');
+  await until(8, 5.5);
+  assert.equal(texts().length, 1);
+  assert.match(
+    texts()[0]!,
+    /^Momo 故障通知\n- 等回复的消息：有 2 条，最久的等了 2 分钟，用 \.\/momo\.sh logs api 看原因。从 .+ 开始\n后台：.+\/admin\/status$/
+  );
+  const { alerts, notices } = await status();
+  assert.ok(alerts.includes('unanswered'));
+  assert.deepEqual(
+    notices.faults.map(({ name, state }: any) => [name, state]),
+    [['等回复的消息', 'told']]
+  );
+  await fix();
+  await wait(async () => !(await status()).unanswered.waiting, 'the one behind it');
+  await until(15, 8.5);
+  assert.equal(texts().length, 2);
+  assert.match(texts()[1]!, /^Momo 恢复通知\n- 等回复的消息：恢复了/);
+  clean(name, words);
+});
+
+test('412.9 · 等用户决定的、停用或删除了的账号、删掉的会话，和有意停用的时候，都不算没有回复', async t => {
+  const made = await lab(t);
+  const { user } = made;
+  const { id, page } = await user();
+  const { conversation, turn, fix } = await stuck(made, page, '10 minutes');
+  const waiting = async () => (await rows(sql`select admin.unanswered() as found`))[0].found.waiting as number;
+  assert.equal(await waiting(), 1);
+  // Each of these in a transaction that is undone, and looked at from within.
+  const during = async (...changes: any[]) => {
+    let found: number | undefined;
+    await operator
+      .transaction(async tx => {
+        for (const change of changes) await tx.execute(change);
+        const { rows } = await tx.execute<{ found: { waiting: number } }>(sql`select admin.unanswered() as found`);
+        found = rows[0]!.found.waiting;
+        throw new Error('undo');
+      })
+      .catch(error => assert.equal(error.message, 'undo'));
+    return found;
+  };
+  const behind = (
+    kind: string
+  ) => sql`insert into turns(user_id,conversation_id,client_message_id,source_no,input,kind,data_version,memory_version)
+    select user_id,conversation_id,gen_random_uuid(),source_no+1,'后面的',${kind},data_version,memory_version from turns where ${turn}`;
+  const account = (change: any) => sql`update accounts set ${change} where user_id=${id}`;
+  const stopped = (channel: string) =>
+    sql`insert into channel_incidents(id,channel,scope,cases) values(gen_random_uuid(),${channel},'server','{content}')`;
+  const paused = sql`update turns set state='paused',lease_until=null where ${turn}`;
+  assert.equal(await during(behind('normal')), 2);
+  assert.equal(await during(paused, behind('normal')), 0);
+  // Help does not wait behind anything.
+  assert.equal(await during(paused, behind('crisis')), 1);
+  assert.equal(await during(account(sql`disabled_at=now()`)), 0);
+  assert.equal(await during(account(sql`deleted_at=now()`)), 0);
+  assert.equal(await during(account(sql`suspended_at=now()`), behind('crisis')), 1);
+  assert.equal(await during(sql`update conversations set revoked_at=now() where id=${conversation}`), 0);
+  assert.equal(await during(stopped('speech')), 1);
+  assert.equal(await during(stopped('replies'), behind('crisis')), 1);
+  assert.equal(await during(stopped('text'), behind('crisis')), 0);
+  await fix();
+  assert.equal(await waiting(), 0);
 });
 
 test('412.5 · 删除和申诉快超时，通知里只有条数和后台链接', async t => {
@@ -832,6 +943,7 @@ test('412 · 只有后台能读写通知的状态，别的角色和错的密钥�
   await refused(consoles[0]!.execute(sql`select note_step('speech','aliyun','error','CN','{aliyun}')`));
   await refused(consoles[0]!.execute(sql`select note_closed('CN','[]')`));
   await refused(consoles[0]!.execute(sql`select admin.overdue()`));
+  await refused(consoles[0]!.execute(sql`select admin.unanswered()`));
   await refused(consoles[0]!.execute(sql`select admin.alert_state('wrong')`));
   await refused(consoles[0]!.execute(sql`select admin.alert_state('wrong','{chat}')`));
   await refused(consoles[0]!.execute(sql`select admin.keep_alerts('wrong','[]')`));

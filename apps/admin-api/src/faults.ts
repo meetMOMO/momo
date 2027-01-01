@@ -3,11 +3,13 @@ import {
   failingSteps,
   limitsFrom,
   screeningAlerts,
+  unansweredAlerts,
   watchedSteps,
   type QueueHealth,
   type ScreeningHealth,
   type StepFault,
-  type StepHealth
+  type StepHealth,
+  type Unanswered
 } from '@meetmomo/momo-database';
 import { z } from 'zod';
 import { time } from './notify.js';
@@ -46,6 +48,8 @@ const items: Record<string, Item> = {
   step_transcription: { name: '语音识别' },
   screen_timeouts: { name: '输入检查' },
   screen_errors: { name: '输入检查' },
+  // By then somebody has waited for two minutes. One more, and it is three like for all others.
+  unanswered: { name: '等回复的消息', lastsMs: minute },
   failed: { name: '失败的任务' },
   // The model that reads along after a chat can keep a few jobs waiting for minutes, and that is nothing to report. Nor is
   // a queue that was short in between.
@@ -75,6 +79,7 @@ export type Numbers = {
   regions: number;
   // Something that expired over an hour ago is still there.
   overdue: boolean;
+  unanswered: Unanswered;
   answers: number;
 };
 
@@ -91,13 +96,18 @@ export const databaseReading = (state: 'fine' | 'stuck' | 'away'): Reading =>
       };
 
 export function numberReadings(
-  { queue, screening, steps, regions, overdue, answers }: Numbers,
+  { queue, screening, steps, regions, overdue, unanswered, answers }: Numbers,
   now: number,
   limits = limitsFrom()
 ) {
   const found: Readings = new Map();
   const set = (item: string, bad: boolean, says: string) => found.set(item, bad ? { says } : 'fine');
   const active = alerts(queue);
+  set(
+    'unanswered',
+    unansweredAlerts(unanswered).length > 0,
+    `有 ${unanswered.waiting} 条，最久的等了 ${lasted(unanswered.oldest * 1000)}，用 ./momo.sh logs api 看原因`
+  );
   set('failed', active.includes('failed'), `有 ${queue.failed} 个，不会自己重试`);
   set('backlog', active.includes('backlog'), `有 ${queue.waiting} 个，一直没有减下来`);
   set('online', active.includes('online'), `有 ${queue.online} 条超过 24 小时还没有清完`);
