@@ -1113,8 +1113,10 @@ function Transcript({
               readOnly={sending || restoring}
               onChange={e => changeDraft(e.target.value)}
               onKeyDown={e => {
-                // The keyboard on a screen has no Shift + Enter, so there it is a new line and only the button sends.
-                if (e.key !== 'Enter' || e.shiftKey || onlyFingers()) return;
+                if (e.key !== 'Enter' || e.shiftKey) return;
+                // The keyboard on a screen has no Shift + Enter, so there it is a new line and the button sends. A real
+                // one at such a device looks the same from here, and has Ctrl or Cmd to send with.
+                if (onlyFingers() && !e.ctrlKey && !e.metaKey) return;
                 if (!e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                   e.preventDefault();
                   if (!e.repeat) e.currentTarget.form?.requestSubmit();

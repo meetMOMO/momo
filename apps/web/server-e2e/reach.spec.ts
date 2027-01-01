@@ -200,11 +200,13 @@ test('001.15、001.17 · 旧一点的浏览器，手机大小：求助的回复�
 });
 
 // What a keyboard says while the letters of a Chinese word are not chosen yet.
-const composing = (page: Page) =>
-  box(page).evaluate(field =>
-    field.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })
-    )
+const composing = (page: Page, held: { ctrlKey?: boolean } = {}) =>
+  box(page).evaluate(
+    (field, held) =>
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true, ...held })
+      ),
+    held
   );
 test('001.17 · 电脑上按回车还是发送，Shift 加回车换行；拼音还没选好时按回车不发送', async ({ page }) => {
   const state = await chatting(page);
@@ -238,6 +240,17 @@ test.describe('001.17 · 手机', () => {
     await page.getByRole('button', { name: '发送', exact: true }).tap();
     await expect.poll(() => state.turns.map(turn => turn.input)).toEqual(['第一行\n第二行']);
     await expect(box(page)).toHaveValue('');
+  });
+  test('001.17 · 只接了键盘的平板：按 Ctrl 或 Cmd 加回车发送，拼音还没选好时不发送', async ({ page }) => {
+    const state = await chatting(page);
+    await page.goto('/');
+    for (const key of ['Control', 'Meta']) {
+      await box(page).fill(`按 ${key} 发的`);
+      expect(await composing(page, { ctrlKey: true })).toBe(true);
+      await box(page).press(`${key}+Enter`);
+      await expect(box(page)).toHaveValue('');
+    }
+    expect(state.turns.map(turn => turn.input)).toEqual(['按 Control 发的', '按 Meta 发的']);
   });
   test('001.17 · 触屏手机：求助的回复整段看得到，号码没有被挡住', async ({ page }) => {
     await help(page, await chatting(page));
