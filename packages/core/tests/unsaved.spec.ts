@@ -322,6 +322,82 @@ test('114 · 问到具体内容：不保存的类别固定回答，对话里刚�
   expect(rememberedAnswer('zh-CN', '你还记得《三体》的作者是谁吗', '是刘慈欣。', [])).toBeUndefined();
 });
 
+test('114 · 问「你会记得我吗」又说了难过的事，草稿照发，只去掉说会记得的话', () => {
+  const kind = '听起来真的很不容易，我在这里陪你说说。';
+  for (const input of [
+    '你会记得我吗，我妈已经不记得我了',
+    '你记得去年今天吗，我奶奶走了',
+    '你还记得那种被抛弃的感觉吗，我现在就是',
+    '你会记得我吗',
+    '你记得给我讲个笑话好吗',
+    '你还记得我奶奶吗，她昨天走了'
+  ])
+    expect(rememberedAnswer('zh-CN', input, kind, []), input).toBeUndefined();
+  // “Do you know …” asks about memory only when it is about the user.
+  for (const input of [
+    'do you know how lonely i am',
+    'do you know how to fix my sink',
+    'do you know what i mean',
+    'can you keep me company',
+    'will you save me'
+  ])
+    expect(asksIfRemembered(input), input).toBe(false);
+  for (const input of [
+    'do you know my name',
+    'do you know who I am',
+    'do you know anything about me',
+    'Do you know what I do for work?',
+    'will you keep that?'
+  ])
+    expect(asksIfRemembered(input), input).toBe(true);
+  expect(rememberedAnswer('zh-CN', '你会记得我吗，我妈已经不记得我了', `我会一直记得你的。${kind}`, [])).toBe(kind);
+  expect(rememberedAnswer('zh-CN', '你会记得我吗，我妈已经不记得我了', '我会一直记得你的。', [])).toBe(
+    '谢谢你告诉我，我在听。'
+  );
+  for (const draft of ['I will always remember you. That must hurt.', 'I’ll never forget you. That must hurt.'])
+    expect(rememberedAnswer('en', 'will you remember me? my mom forgot me', draft, [])).toBe('That must hurt.');
+});
+
+test('114 · 问说过的事又说了别的，一句短话说明没有记录；整句只问这一件时照旧', () => {
+  const none = '我这里没有这条记录。';
+  expect(rememberedAnswer('zh-CN', '你还记得我奶奶吗，她昨天走了', '当然记得。你一定很难受。要说说她吗？', [])).toBe(
+    `你一定很难受。${none}要说说她吗？`
+  );
+  // Somebody may go by the dish, so a question about an allergy is never left open.
+  expect(rememberedAnswer('zh-CN', '你记得我花生过敏吗？帮我推荐一道菜', '试试番茄炒蛋。', [])).toBe(
+    `试试番茄炒蛋。${none}`
+  );
+  expect(rememberedAnswer('zh-CN', '你还记得我对什么过敏吗？帮我推荐一道菜', '试试番茄炒蛋。', [])).toBe(
+    neverKept('zh-CN', false)
+  );
+  for (const input of ['Momo，你还记得我家猫叫什么吗', '我家猫叫什么？你还记得吗？', '你记得我说过什么吗'])
+    expect(rememberedAnswer('zh-CN', input, '叫团子呀。', []), input).toBe(noRecord('zh-CN'));
+  expect(rememberedAnswer('en', "Do you remember my dog's name?", 'It is Rex.', [])).toBe(noRecord('en'));
+});
+
+test('114 · 问记不记得的规则，很长的重复也很快', () => {
+  const started = performance.now();
+  for (const part of [
+    '你还',
+    '还',
+    '会',
+    '记得',
+    '我',
+    '记',
+    '，',
+    'do you remember ',
+    'do you know ',
+    'any ',
+    'will you '
+  ])
+    for (const end of ['记得我吗', '吗', 'x', ' about me']) {
+      const input = part.repeat(Math.floor(1980 / part.length)) + end;
+      asksIfRemembered(input);
+      rememberedAnswer('zh-CN', input, `${part.repeat(Math.floor(3900 / part.length))}我会记得。`, []);
+    }
+  expect(performance.now() - started).toBeLessThan(2000);
+});
+
 test('114 · 敏感一轮去掉承诺以后留意的句子，其余照旧，全是承诺时换成一句回应', () => {
   expect(withoutPromise('zh-CN', '原来你对花生过敏呀，那得小心吃东西了。以后我都会注意的。')).toBe(
     '原来你对花生过敏呀，那得小心吃东西了。'

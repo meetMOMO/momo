@@ -64,3 +64,19 @@ test('114 · 说有人不记得自己时，只去掉「我会记得」，不教�
     prepareDraft({ ...base, input: '你不记得了，那这次记好哦', memoryNote: 'unkept' }, '好，我记住了。')
   ).toContain('帮我记住');
 });
+
+test('114 · 难过的时候问「你会记得我吗」，安慰的话不会换成能记住哪些内容的说明', () => {
+  const kind = '听起来真的很难过，我在。';
+  for (const input of ['你会记得我吗，我妈已经不记得我了', '你记得去年今天吗，我奶奶走了'])
+    expect(prepareDraft({ ...base, memoryNote: 'asked', input }, kind), input).toBe(kind);
+  for (const input of ['do you know how lonely i am', 'do you know how to fix my sink'])
+    expect(prepareDraft({ ...base, language: 'en', input }, 'I’m here. Tell me more.'), input).toBe(
+      'I’m here. Tell me more.'
+    );
+  expect(
+    prepareDraft({ ...base, memoryNote: 'asked', input: '你会记得我吗，我妈已经不记得我了' }, `我会记得你。${kind}`)
+  ).toBe(kind);
+  expect(prepareDraft({ ...base, memoryNote: 'asked', input: '你还记得我对什么过敏吗' }, '是花生吧。')).toBe(
+    neverKept('zh-CN', false)
+  );
+});

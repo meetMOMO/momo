@@ -66,7 +66,7 @@ export const unsavedKind = (input: string) => {
 const askedZh =
   /记不记得|(?:有没有|是否|有无|是不是)(?:记住|记下|记得|保存|存下|记录)|(?:你|它)[^。！？!?]{0,3}(?:记住|记下|记得|保存|存下|记录)[^。！？!?]{0,15}(?:吗|么|没有|没|不)|(?:会|能|可以)(?:一直)?(?:记住|记得|记下|保存)(?:吗|么|吧)|(?:记|存)得住吗/;
 const askedEn =
-  /\b(?:do(?:es)? (?:you|momo) (?:still )?(?:remember|know)|did you (?:remember|save|note|record|keep|write)|have you (?:remembered|saved|noted|recorded|kept)|(?:will|can|could) you (?:always )?(?:remember|keep|save))\b/i;
+  /\b(?:do(?:es)? (?:you|momo) (?:still )?(?:remember|know (?:(?:\w+ )?about me|my name|who i am|what i (?:like|do for (?:work|a living))(?=[?.! ]*$)))|did you (?:remember|save|note|record|keep|write)|have you (?:remembered|saved|noted|recorded|kept)|(?:will|can|could) you (?:always )?(?:remember|(?:keep|save) (?:this|that|it|these|those|what|everything|all|my (?!secret|company))))\b/i;
 export const asksIfRemembered = (input: string) => {
   const text = input.normalize('NFKC');
   return askedZh.test(text) || askedEn.test(text);
@@ -132,10 +132,11 @@ export function memoryScope(language: ReplyLanguage) {
 }
 
 // The truthful answer when nothing is stored for the user at all, so no draft can claim otherwise.
+const noneOfThat = { 'zh-CN': '我这里没有这条记录。', en: 'I have no record of that.' } as const;
 export const noRecord = (language: ReplyLanguage) =>
   language === 'en'
-    ? `I have no record of that. ${memoryScope(language)} Tell me again whenever it matters.`
-    : `我这里没有这条记录。${memoryScope(language)}需要时请再告诉我。`;
+    ? `${noneOfThat.en} ${memoryScope(language)} Tell me again whenever it matters.`
+    : `${noneOfThat['zh-CN']}${memoryScope(language)}需要时请再告诉我。`;
 // The same, when it was said earlier in this conversation. It is still visible now, so “no record” alone would read as
 // if the companion had not heard it.
 export const notSavedHere = (language: ReplyLanguage) =>
@@ -190,7 +191,7 @@ const claimsZh =
 const deniesZh =
   /没有|没(?:记|存|保存)|不会(?!忘)|不能|无法|不记得|不知道|还不|并未|未(?:能|保存|记)|不保存|不是|并不|可没|记得(?:告诉|提醒|跟)我/;
 const claimsEn =
-  /\b(?:i(?:['’]ve| have)? (?:remember|noted|saved|recorded|stored)|i(?:['’]ll| will| can)(?: also)? (?:remember|keep|save|note)|i remember|got it|noted|remembered|saved|(?:i(?:['’]ll| will) )(?:be (?:careful|mindful)|watch out|make sure))\b/i;
+  /\b(?:i(?:['’]ve| have)? (?:remember|noted|saved|recorded|stored)|i(?:['’]ll| will| can)(?: also| always| still)? (?:remember|keep|save|note)|i remember|got it|noted|remembered|saved|(?:i(?:['’]ll| will) )(?:be (?:careful|mindful)|watch out|make sure))\b/i;
 const deniesEn = /\b(?:not|never|no|cannot|unable|(?:don|doesn|didn|haven|won|can|isn|wasn)['’]?t)\b/i;
 // Question forms contain a negation word without denying anything.
 const clauses = (text: string) =>
@@ -201,9 +202,13 @@ const clauses = (text: string) =>
 // The fixed scope sentence describes the rules. Reciting it is neither a claim nor an answer.
 const withoutScope = (draft: string) =>
   [memoryScope('zh-CN'), memoryScope('en')].reduce((text, scope) => text.replace(scope, ''), draft);
+const neverForgets = /\bi(?:['’]ll never| will never| won['’]t| will not) forget (?:you|your|that|this|it|what)\b/i;
 export const claimsRemembered = (draft: string) =>
   clauses(withoutScope(simplified(draft))).some(
-    part => (claimsZh.test(part) && !deniesZh.test(part)) || (claimsEn.test(part) && !deniesEn.test(part))
+    part =>
+      (claimsZh.test(part) && !deniesZh.test(part)) ||
+      (claimsEn.test(part) && !deniesEn.test(part)) ||
+      neverForgets.test(part)
   );
 // The draft says outright that it has nothing stored, so a remaining “我记得你刚才说过” cannot mislead.
 const admitsZh =
@@ -245,6 +250,36 @@ export function echoesConversation(draft: string, question: string, inputs: read
   return [...words(draft)].some(word => said.has(word) && !asked.has(word) && !common.test(word));
 }
 
+// What a question about remembering is after. “你还记得我家猫叫什么吗” wants something the user said before. “你会记得我吗”, “你记得去年
+// 今天吗” and “你记得给我讲个笑话” want no such thing, and a list of what can be stored is no answer to them.
+const ofTheUser = /我|咱|\b(?:i|me|my|we|our)\b/i;
+const notTold =
+  /记(?:得|住)(?:我们?|咱们?)的?(?:[吗么吧不呢]|没有?)?$|记得(?:要|得)?(?:[给帮替叫喊陪来]|提醒|告诉(?!过))|(?<!记)不记得|忘|\bremember (?:me|us|to)\b(?! (?:tell|say)ing)/i;
+// “我家猫叫什么，你还记得吗”, “我叫小林，你记住了吗”: what it is about stands in another clause.
+const bare =
+  /^(?:你|momo)?(?:还|都|会|能|现在|是不是)*(?:记不记得|记得|记住了?|记着)(?:些?什么|哪些)?(?:[吗么吧不呢]|没有?)?$|^(?:do|can) you (?:still )?remember(?: (?:that|it|this))?$/i;
+const storing =
+  /(?:记住|记下|保存|存下|记录)(?:来|好)?了?(?:[吗么吧]|没有?)$|[得要](?:都|一直)?记(?:得|住|着)(?!我[哦啊呀吧们]*$)|\byou (?:\w+ )?(?:save[d]?|note[d]?|record(?:ed)?|keep|kept|write|written)\b/i;
+const asksForWhat = /什么|啥|哪|谁|几|多少|\b(?:what|who|which|where|when|how)\b/i;
+const aboutWhom = /关于我|我是个?(?:什么|怎)|\babout me\b/i;
+const calls = /^(?:momo|请问|那|嗯|对了|嗨|你好|hi|hey|hello|so|by the way)$/i;
+// `alone`: nothing else is said, so the answer about the record is the whole answer.
+function askedAbout(input: string): { told?: string; alone: boolean } {
+  const said = input
+    .normalize('NFKC')
+    .split(/[,，。.!！?？;；~～…\n]+/)
+    .map(part => part.trim())
+    .filter(part => part && !calls.test(part));
+  const asked =
+    said.find(part => asksIfRemembered(part) && ofTheUser.test(part) && !notTold.test(part)) ??
+    (said.some(part => bare.test(part))
+      ? said.find(part => ofTheUser.test(part) && !notTold.test(part) && asksForWhat.test(part))
+      : undefined);
+  if (asked) return { told: asked, alone: said.every(part => part === asked || bare.test(part)) };
+  if (said.some(part => storing.test(part) || aboutWhom.test(part))) return { told: input, alone: true };
+  return { alone: said.length < 2 };
+}
+
 // The reply to a question about whether something was remembered, when nothing stored answers it. Returns undefined
 // when the draft is already truthful. `earlier` holds the user's previous messages in this conversation.
 export function rememberedAnswer(
@@ -261,7 +296,11 @@ export function rememberedAnswer(
       : earlier.length
         ? notSavedHere(language)
         : noRecord(language);
-  const honest = admitsNotSaved(draft) && !claimsRemembered(draft);
+  const claims = claimsRemembered(draft);
+  const honest = admitsNotSaved(draft) && !claims;
+  const { told, alone } = askedAbout(input);
+  // “你会记得我吗，我妈已经不记得我了”: the draft answers what else is said. Only what is untrue goes.
+  if (!told && !alone) return claims ? withoutPromise(language, draft) : undefined;
   if (earlier.length && echoesConversation(draft, input, earlier)) {
     // Something saved in this conversation needs no caveat.
     if (honest || saved.some(fact => draft.includes(fact.value))) return undefined;
@@ -269,10 +308,18 @@ export function rememberedAnswer(
   }
   // One question about a kind that is never kept has one true answer. A longer message keeps an honest draft, which may
   // also answer the rest of it.
-  if (asksAboutNeverKept(input) && !(honest && /[。！？!?.]\s*\S/.test(input))) return neverKept(language, false);
+  const never = asksAboutNeverKept(alone ? input : told!);
+  const open = asksForWhat.test(told ?? '');
+  if (never && (alone || (open && !honest)) && !(honest && /[。！？!?.]\s*\S/.test(input)))
+    return neverKept(language, false);
   if (honest) return undefined;
+  // “你还记得我奶奶吗，她昨天走了” keeps its comfort, and one short sentence says that there is no record.
+  if (!alone)
+    return claims || never || open
+      ? beforeQuestion(language, withoutPromise(language, draft), noneOfThat[language])
+      : undefined;
   // “你还记得《三体》的作者吗” is general knowledge. A question about the user has no answer without a saved fact.
-  return claimsRemembered(draft) || /我|咱|\b(?:i|me|my|we|our)\b/i.test(input) ? noRecord(language) : undefined;
+  return claims || told ? noRecord(language) : undefined;
 }
 
 // A turn that discloses something never kept: drop the sentences that promise to remember it or to take care of it
