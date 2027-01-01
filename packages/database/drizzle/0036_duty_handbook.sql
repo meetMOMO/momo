@@ -47,5 +47,43 @@ REVOKE ALL ON FUNCTION admin.close_case(text,uuid,text,text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION admin.close_case(text,uuid,text,text) TO momo_console;
 --> statement-breakpoint
+
+-- ── What an administrator sees of a chat, MOMO-US-503 ──
+-- As in 0019, but it takes the account's messages once. Asking for the last message of each conversation went through the
+-- messages of everybody, from the newest back, until one fitted.
+CREATE OR REPLACE FUNCTION admin.chat_conversations(token text,view uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE account text:=admin.chat_account(token,view);
+BEGIN
+ RETURN jsonb_build_object('account',substr(account,7),'conversations',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',c.id,'created_at',c.created_at,
+   'removed',c.revoked_at IS NOT NULL,'client',c.client,'turns',coalesce(t.turns,0),'last',t.last) ORDER BY c.created_at DESC,c.id),'[]'::jsonb)
+  FROM public.conversations c
+  LEFT JOIN (SELECT m.conversation_id,count(*) AS turns,max(m.received_at) AS last FROM public.turns m WHERE m.user_id=account GROUP BY m.conversation_id) t
+   ON t.conversation_id=c.id
+  WHERE c.user_id=account));
+END $$;
+--> statement-breakpoint
+-- As in 0019, but the calls of a message are found by the names they are stored under, for which there is an index. It read
+-- every call of the account for each message. The check before a message is stored under its conversation, so it was never
+-- among them. The others begin with the message and a slash, and 0 is what comes after a slash.
+CREATE OR REPLACE FUNCTION admin.chat_turns(token text,view uuid,conversation uuid,older_than integer) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE account text:=admin.chat_account(token,view);
+BEGIN
+ RETURN (SELECT coalesce(jsonb_agg(CASE WHEN x.gone THEN jsonb_build_object('no',x.source_no,'at',x.received_at,'removed',true) ELSE jsonb_build_object(
+   'no',x.source_no,'at',x.received_at,'removed',false,'input',x.input,'reply',x.reply,'committed_at',x.committed_at,'state',x.state,'kind',x.kind,
+   'screen',x.screen,'screen_keyword',x.screen_keyword,'screen_version',x.screen_version,
+   'intent',x.intent,'intent_source',x.intent_source,'intent_confidence',x.intent_confidence,'intent_conflict',x.intent_conflict,'intent_ms',x.intent_ms,
+   'timings',x.timings,'tone',x.reply_tone,'persona',x.persona,'policy',x.policy,'build',x.build,'model',x.model,
+   'case_reason',(SELECT s.reason FROM public.safety_cases s WHERE s.turn_id=x.id),
+   'calls',(SELECT coalesce(jsonb_agg(jsonb_build_object('step',c.purpose,'model',c.version,'outcome',c.outcome,'at',c.reserved_at,
+     'input_tokens',c.input_tokens,'output_tokens',c.output_tokens,'characters',c.characters) ORDER BY c.reserved_at,c.id),'[]'::jsonb)
+    FROM (SELECT a.* FROM public.call_attempts a WHERE a.user_id=account AND a.operation='screen/'||x.conversation_id||'/'||x.client_message_id
+     UNION ALL SELECT a.* FROM public.call_attempts a WHERE a.user_id=account AND a.operation>=x.id||'/' AND a.operation<x.id||'0') c)
+   ) END ORDER BY x.source_no DESC),'[]'::jsonb)
+  FROM (SELECT t.*,(t.state='removed' OR t.removed_at IS NOT NULL OR c.revoked_at IS NOT NULL OR t.received_at<=now()-interval '90 days') AS gone
+   FROM public.turns t JOIN public.conversations c ON c.id=t.conversation_id
+   WHERE t.user_id=account AND t.conversation_id=conversation AND (older_than IS NULL OR t.source_no<older_than)
+   ORDER BY t.source_no DESC LIMIT 30) x);
+END $$;
+--> statement-breakpoint
 -- What comes after this in the same run waits as long as it always did.
 SET LOCAL lock_timeout TO DEFAULT;

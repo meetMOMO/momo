@@ -27,6 +27,14 @@ const plan = (receivers: string[]) => ({
   shifts: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59', chain: receivers }],
   offHours: { mode: 'receivers' as const, chain: receivers }
 });
+// A login for the functions themselves, without the API in between.
+async function enter(role: 'duty' | 'admin') {
+  const { salt, key } = await keep('operator-password');
+  const [name, token] = [newName('op'), randomUUID() + randomUUID()];
+  await rows(sql`select admin.save_operator(${name},${role},${salt},${key})`);
+  await rows(sql`select admin.login(${name},${key},${token})`);
+  return { name, token };
+}
 test('503 · 开着调试时看聊天先留记录；关掉、没同意、已撤回的都看不到', async t => {
   const { signIn, user } = site(t);
   await setSwitch('debug', true);
@@ -73,6 +81,84 @@ test('503 · 开着调试时看聊天先留记录；关掉、没同意、已撤�
   assert.notEqual((await turns()).status, 200);
   await setSwitch('debug', false);
   assert.ok(turn.id);
+});
+
+test('503.1 · 每一轮的调用都在，输入检查也在；消息和调用再多，也只读这一页用得到的', async t => {
+  const { signIn, user, engine } = site(t);
+  await setSwitch('debug', true);
+  // With a name, a model's calls are written down.
+  const localModel = 'qwen-test';
+  engine.unchecked = false;
+  engine.provider.localModel = localModel;
+  const safety = { localModel, screen: async () => ({ label: 'none' }), review: async () => ({ approved: true }) };
+  engine.safety = safety as any;
+  const someone = await user();
+  const other = await user();
+  const first = await say(someone.page, '我最近在学吉他');
+  const turn = await answered(someone.id);
+  // Read aloud, as speech.ts names it. Neither is the same words in another conversation one of this message.
+  await rows(sql`insert into call_attempts(id,user_id,operation,purpose,version,outcome,timezone,day,estimate,reserved_at)
+    select gen_random_uuid(),${someone.id},operation,'speech','minimax/speech-test/x','success','Asia/Shanghai','2026-12-24',1,now()
+    from unnest(array[${turn.id}::text||'/female/speech-test/1',gen_random_uuid()||'/female/speech-test/1','screen/'||gen_random_uuid()||'/'||${first.client}::text]) operation`);
+  const admin = await signIn('admin');
+  const { view } = (await admin('/chats', { body: { account: someone.name, reason: '回复慢' } })).body;
+  const [shown] = (await admin(`/chats/${view}/turns?conversation=${first.conversation}`)).body;
+  assert.deepEqual(
+    shown.calls.map(({ step, outcome }: any) => `${step} ${outcome}`),
+    ['screen success', 'generation success', 'review success', 'speech success']
+  );
+
+  // 40 more in this conversation, 500 in an older one, and then 4000 by somebody else, each with its three calls.
+  const older = (await someone.page('/conversations', { method: 'POST' })).body.id;
+  const foreign = (await other.page('/conversations', { method: 'POST' })).body.id;
+  await operator.transaction(async tx => {
+    await tx.execute(sql`set local session_replication_role=replica`);
+    for (const [who, conversation, count, from] of [
+      [someone.id, older, 500, 100],
+      [someone.id, first.conversation, 40, 5000],
+      [other.id, foreign, 4000, 9000]
+    ] as const)
+      await tx.execute(sql`with added as (insert into turns(user_id,conversation_id,client_message_id,source_no,state,kind,data_version,memory_version,received_at)
+        select ${who},${conversation}::uuid,gen_random_uuid(),${from}::integer+n,'cancelled','normal',0,0,now()+(${from}::integer+n)*interval '1 second'
+        from generate_series(1,${count}::integer) n returning *)
+        insert into call_attempts(id,user_id,operation,purpose,version,outcome,timezone,day,estimate,reserved_at)
+        select gen_random_uuid(),user_id,case step when 'screen' then 'screen/'||conversation_id||'/'||client_message_id else id||'/'||step end,
+          step,'own/qwen-test/x','success','Asia/Shanghai','2026-12-24',1,received_at
+        from added cross join unnest(array['screen','generation','review']) step`);
+  });
+  await rows(sql`analyze turns,call_attempts`);
+  const { token } = await enter('admin');
+  const [{ opened }] = await rows(sql`select admin.open_chat(${token},${someone.name},'核对速度') as opened`);
+  await operator.transaction(async tx => {
+    // As in the test for MOMO-US-506: with tables this small, reading everything would be the cheaper way.
+    await tx.execute(sql`set local enable_seqscan=off`);
+    await tx.execute(sql`discard plans`);
+    // Rows read from a table in this transaction, with or without an index.
+    const taken = async (name: string) =>
+      (
+        await tx.execute<{ n: number }>(
+          sql`select (seq_tup_read+idx_tup_fetch)::integer as n from pg_stat_xact_user_tables where relname=${name}`
+        )
+      ).rows[0]!.n;
+    const turns = await taken('turns');
+    const list = await tx.execute<{ r: any }>(sql`select admin.chat_conversations(${token},${opened}) as r`);
+    const counted = list.rows[0]!.r.conversations.map(({ id, turns }: any) => [id, turns]);
+    assert.deepEqual(Object.fromEntries(counted), { [older]: 500, [first.conversation]: 41 });
+    // Each of the account's own messages once, and nobody else's.
+    const walked = (await taken('turns')) - turns;
+    assert.ok(walked <= 541, `${walked} turns`);
+    const calls = await taken('call_attempts');
+    const page = await tx.execute<{ r: any[] }>(
+      sql`select admin.chat_turns(${token},${opened},${first.conversation},null) as r`
+    );
+    assert.deepEqual(
+      page.rows[0]!.r.map(({ calls }) => calls.length),
+      Array(30).fill(3)
+    );
+    const looked = (await taken('call_attempts')) - calls;
+    assert.ok(looked <= 90, `${looked} calls`);
+  });
+  await setSwitch('debug', false);
 });
 
 test('503.3、503.4 · 过期和删光的读不到原文；失败的一轮有原因；日志里没有聊天内容', async t => {
@@ -280,10 +366,7 @@ test('504 · 有没有联系上只留一个代号，删掉全部数据以后也�
 
   // The program from before asks without the answer, and nothing is made up for it (MOMO-US-402).
   const second = await open();
-  const { salt, key } = await keep('operator-password');
-  const [name, token] = [newName('op'), randomUUID() + randomUUID()];
-  await rows(sql`select admin.save_operator(${name},'duty',${salt},${key})`);
-  await consoleDb.execute(sql`select admin.login(${name},${key},${token})`);
+  const { name, token } = await enter('duty');
   await consoleDb.execute(sql`select admin.claim_case(${token},${second.id})`);
   await consoleDb.execute(sql`select admin.close_case(${token},${second.id},'false_positive')`);
   const before = await row(second.id);
