@@ -6,7 +6,7 @@
 
 ## 未完成需求
 
-共 91 条未完成故事 · ⬜ 未验收 64 项 AC · ⚠️ 待复核 441 项 AC · 两者中待具名签字 407 项
+共 91 条未完成故事 · ⬜ 未验收 63 项 AC · ⚠️ 待复核 442 项 AC · 两者中待具名签字 407 项
 
 | 阶段 | 条数 | 故事编号（括号内为尚未完成的直接前置） |
 | --- | --- | --- |
@@ -39,7 +39,7 @@
 | [MOMO-US-015 说「不聊了」就停下，不被挽留](stories/conversation/MOMO-US-015-leave-freely.md) | High | In Review | 0/6 | MOMO-US-013 | 2026-12-25 |
 | [MOMO-US-016 聊久了，它也记得开头说过什么](stories/conversation/MOMO-US-016-long-chat.md) | High | In Review | 2/7 | MOMO-US-103、MOMO-US-104 | 2026-12-24 |
 | [MOMO-US-017 问它怎么用、数据怎么删，得到准确的答案](stories/conversation/MOMO-US-017-product-answers.md) | High | In Review | 3/8 | MOMO-US-013 | 2026-12-24 |
-| [MOMO-US-018 打招呼和道谢时，它不追着问](stories/conversation/MOMO-US-018-fewer-follow-ups.md) | Medium | In Progress | 0/6 | MOMO-US-004 | 2026-12-24 |
+| [MOMO-US-018 打招呼和道谢时，它不追着问](stories/conversation/MOMO-US-018-fewer-follow-ups.md) | Medium | In Progress | 0/6 | MOMO-US-004 | 2026-12-31 |
 | [MOMO-US-019 换成外部登录服务后，原来的对话和记忆还跟着我](stories/conversation/MOMO-US-019-identity-migration.md) | Medium | Deferred | 0/1 | MOMO-US-014、第一批用不上，也还没有选外部登录服务。决定换登录服务时再恢复 | 2026-12-25 |
 | [MOMO-US-021 听出我说话时的情绪，回得更合适](stories/conversation/MOMO-US-021-voice-mood.md) | Medium | In Review | 3/7 | MOMO-US-005、MOMO-US-405 | 2026-12-31 |
 
@@ -172,7 +172,7 @@
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 | 更新 |
 | --- | --- | --- | --- | --- | --- |
 | [MOMO-US-611 在 iPhone 和安卓上登录、打字，看到和网页一样的对话](stories/platform/MOMO-US-611-mobile-chat.md) | High | In Review | 0/7 | MOMO-US-601、MOMO-US-602、MOMO-US-604 | 2026-12-31 |
-| [MOMO-US-612 用手机和 Momo 打电话，锁屏、来电和换耳机都不乱](stories/platform/MOMO-US-612-mobile-call.md) | High | In Review | 0/9 | MOMO-US-605、MOMO-US-611 | 2026-12-31 |
+| [MOMO-US-612 用手机和 Momo 打电话，锁屏、来电和换耳机都不乱](stories/platform/MOMO-US-612-mobile-call.md) | High | In Review | 0/9 | MOMO-US-605、MOMO-US-611 | 2027-01-01 |
 | [MOMO-US-613 在手机上决定它能记什么，也能导出和删掉全部数据](stories/platform/MOMO-US-613-mobile-data.md) | High | In Review | 0/6 | MOMO-US-103、MOMO-US-112、MOMO-US-611 | 2026-12-24 |
 | [MOMO-US-614 受邀的人能装上测试版，出问题时能让旧版停用](stories/platform/MOMO-US-614-mobile-release.md) | Medium | In Progress | 0/7 | MOMO-US-602、MOMO-US-611、MOMO-US-613 | 2026-12-24 |
 | [MOMO-US-615 在手机上注册账号，也能通过 Apple 登录](stories/platform/MOMO-US-615-mobile-accounts.md) | High | In Review | 0/9 | MOMO-US-404、MOMO-US-611、MOMO-US-613 | 2026-12-31 |

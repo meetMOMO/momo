@@ -10,7 +10,8 @@ import { opusPackets } from '../../api/tests/phone-call.ts';
 import { babble, join, silence } from '../../api/tests/voice-sound.ts';
 import { apiClient, type Fetch } from '../src/client.ts';
 import { openConversation, type DraftBox, type View } from '../src/conversation.ts';
-import { openLine, type CallView, type Dial } from '../src/line.ts';
+import { openLine, type CallView, type Dial, type Line } from '../src/line.ts';
+import { badNetwork } from './bad-network.ts';
 
 // The app's own code against the real server (MOMO-US-611, 612). Only the screen, the microphone and the loudspeaker
 // are missing.
@@ -22,8 +23,10 @@ async function until<T>(read: () => T | undefined | false, ms = 20_000): Promise
   }
   throw new Error('nothing came');
 }
-async function install(t: TestContext, options = {}) {
+async function install(t: TestContext, options = {}, loss?: { loss: number; seed: number }) {
   const lab = await deviceLab(t, options);
+  // Everything the app sends goes through it. The page of the same account does not.
+  const between = loss && (await badNetwork(t, lab.origin, loss));
   const mine = await lab.account();
   let tokens: AppTokens | undefined;
   const drafts = new Map<string, Draft>();
@@ -42,7 +45,7 @@ async function install(t: TestContext, options = {}) {
   const ended: string[] = [];
   const start = () =>
     apiClient({
-      server: lab.origin,
+      server: between?.origin ?? lab.origin,
       app: 'android/1.0.0',
       fetch: go,
       vault: { read: async () => tokens, write: async next => void (tokens = next) },
@@ -56,7 +59,7 @@ async function install(t: TestContext, options = {}) {
     t.after(() => conversation.leave());
     return conversation;
   };
-  return { ...lab, mine, client, start, id, open, network, drafts, ended };
+  return { ...lab, mine, client, start, id, open, network, drafts, ended, between };
 }
 const said = ({ replies }: View) => replies.map(({ input }) => input);
 
@@ -162,6 +165,7 @@ function speaker() {
     say(ms = 1200) {
       for (const packet of opusPackets(join(silence(300), babble(ms), silence(1100)))) if (!paused) hear?.(packet);
     },
+    hear: (packet: Uint8Array) => hear?.(packet),
     get on() {
       return !!hear;
     },
@@ -197,11 +201,14 @@ test('612 · 接通、说话、插话、断网接回、暂停、挂断', async t
   phone.say();
   await until(() => phone.flushes > before);
   await until(() => line.get().heard === '换一个');
-  await phase('speaking');
-  // 网络断了：自己接回来，接着听。
+  const { said: second } = await phase('speaking');
+  // 网络断了：自己接回来，接着听，刚才的文字一直在。
   sockets.at(-1)!.terminate();
   await phase('reconnecting');
   await phase('listening');
+  const back = seen.slice(seen.findIndex(({ phase }) => phase === 'reconnecting'));
+  const again = back.find(({ phase }) => phase === 'listening')!;
+  assert.deepEqual([again.heard, again.said], ['换一个', second]);
   assert.equal(sockets.length, 2);
   phone.say();
   await until(() => line.get().heard === '后来呢');
@@ -316,3 +323,107 @@ test('612 · 没同意录音、别处接通、断得太久，都说得清，不�
   assert.equal(two.line.get().problem, 'unsure');
   assert.equal(two.phone.on, false);
 });
+
+// Ten sentences in one conversation over a bad network. The next one is said when the app shows the answer, says what
+// went wrong, or listens again after the network was gone. It may not say then that nobody heard the sentence. When the
+// call has ended, the user connects again.
+async function tenSentences(t: TestContext, loss: number) {
+  const { client, id, mine, engine, between } = await install(t, { replyMs: 300 }, { loss, seed: 1 });
+  await mine.speechOn();
+  let spoken = 0;
+  engine.transcribe = async () => ({ text: `第 ${spoken} 句` });
+  // A microphone that is on hears 60 ms in 60 ms, also when nobody talks.
+  const phone = speaker();
+  const [quiet] = opusPackets(silence(60));
+  let words: Uint8Array[] = [];
+  const hearing = setInterval(() => phone.hear(words.shift() ?? quiet!), 60);
+  t.after(() => clearInterval(hearing));
+  const calls: CallView[][] = [];
+  const wiped: CallView[] = [];
+  let line!: Line;
+  const call = async () => {
+    const views: CallView[] = [];
+    calls.push(views);
+    // Text may go only when the server says, with a number, that the next sentence has begun.
+    let begins = false;
+    const dial: Dial = (url, headers) => {
+      const socket = new WebSocket(url, { headers });
+      socket.on('message', (data: Buffer, binary: boolean) => {
+        const { state, message } = binary ? {} : JSON.parse(String(data));
+        begins = state === 'thinking' && !!message;
+      });
+      return socket;
+    };
+    const next = openLine(client, dial, phone.sound, { conversation: id });
+    next.subscribe(() => {
+      const [before, now] = [views.at(-1), next.get()];
+      if (!begins && ((before?.heard && !now.heard) || (before?.said && !now.said))) wiped.push(now);
+      begins = false;
+      views.push(now);
+    });
+    line = next;
+    await next.start();
+  };
+  t.after(() => line.end());
+  await call();
+  const answered: string[] = [];
+  let silent = 0;
+  while (spoken < 10) {
+    // Nothing takes longer than this, or the app hangs.
+    await until(() => line.get().phase === 'listening' || line.get().ended, 40_000);
+    if (line.get().ended) {
+      await call();
+      continue;
+    }
+    const views = calls.at(-1)!;
+    const from = views.length;
+    const before = line.get().problem;
+    const text = `第 ${++spoken} 句`;
+    words = opusPackets(babble(600));
+    const wrong = () => views.slice(from).some(({ problem }) => problem && problem !== before);
+    await until(() => {
+      const { heard, said, phase, ended } = line.get();
+      if (heard === text && said) return answered.push(text);
+      return (
+        ended || wrong() || (phase === 'listening' && views.slice(from).some(({ phase }) => phase === 'reconnecting'))
+      );
+    }, 40_000);
+    if (!answered.includes(text) && !wrong()) silent++;
+  }
+  // What is still on its way.
+  await delay(3000);
+  const { replies } = await (await mine.request(`/conversations/${id}/turns`)).json();
+  const stored: string[] = replies.map(({ input }) => input);
+  const seen = calls.flat();
+  const warned = seen.filter(({ phase }) => phase === 'reconnecting').length;
+  // The answer and even the news that it was heard can get lost with the old connection. Then only the chat has it.
+  const unseen = stored.filter(text => !seen.some(({ heard }) => heard === text)).length;
+  const { lost, packets } = between!.count;
+  t.diagnostic(`${lost} of ${packets} packets lost, ${calls.length} call(s), ${warned} times 网络不好`);
+  t.diagnostic(`${answered.length} answered, ${stored.length} stored, ${unseen} of them never shown during the call`);
+  t.diagnostic(`${silent} not answered, and the app did not say so`);
+  assert.equal(new Set(stored).size, stored.length, stored.join());
+  assert.deepEqual(
+    answered.filter(text => !stored.includes(text)),
+    []
+  );
+  assert.deepEqual(wiped, []);
+  return { calls, answered, warned };
+}
+test(
+  '612.8 · 延迟 300 毫秒，丢包 5% 和 30% 各说十句',
+  { skip: !process.env.MOMO_BAD_NETWORK, concurrency: true },
+  async t => {
+    await Promise.all([
+      t.test('612.8 · 丢 5%：正常聊，通话不断', async t => {
+        const { calls, answered } = await tenSentences(t, 0.05);
+        assert.equal(calls.length, 1);
+        assert.ok(answered.length >= 9, answered.join());
+      }),
+      t.test('612.8 · 丢 30%：说明网络不好，文字还在，不卡死，也不重复发送', async t => {
+        const { warned } = await tenSentences(t, 0.3);
+        assert.ok(warned);
+      })
+    ]);
+  }
+);
