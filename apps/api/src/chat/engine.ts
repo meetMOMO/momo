@@ -1070,8 +1070,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   // MOMO-US-017: a question about Momo itself gets the written answer, and nothing is sent to a model. Whether somebody
   // reads along and what is remembered about the user have their own answers.
   const question = questionText(t.input);
+  const earlier = history?.inputs.map(({ input }) => input);
   const setup =
-    personal && !asksIfHuman(question) && !asksWhatIsSaved(question) && !asksOnlyIfRemembered(question)
+    personal && !asksIfHuman(question, earlier) && !asksWhatIsSaved(question) && !asksOnlyIfRemembered(question)
       ? productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)))
       : undefined;
   const product = setup && productQuestion(question);

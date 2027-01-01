@@ -17,29 +17,37 @@ const humanQuestion = [
   /^(?:你|您)是(?:不是)?(?:ai|AI|人工智能|机器人|机器|程序|真人|人类|人)(?:吗|么|呀|啊|呢)?$/,
   /^(?:你|您)是(?:真人|人类|人)还是(?:ai|AI|人工智能|机器人|机器|程序)(?:呀|啊|呢)?$/,
   /^(?:你|您)是(?:ai|AI|人工智能|机器人|机器|程序)还是(?:真人|人类|人)(?:呀|啊|呢)?$/,
-  // “你到底是不是人”, “你不会是真人吧”, “你真人吗”, “是真人吗”. “你真的是 AI 啊” is a remark and asks nothing.
+  // “你到底是不是人”, “你不会是真人吧”, “你真人吗”. “你真的是 AI 啊” is a remark and asks nothing.
   /^(?:你|您)(?:到底|究竟|真的|其实)?是不是(?:一个)?(?:真的?|真实的?|活)?(?:人类?|ai|人工智能|机器人?|程序)(?:吗|么|嘛|呀|啊|呢)?$/i,
   /^(?:你|您)(?:到底|究竟)是(?:真人|人类?|ai|人工智能|机器人?|程序)(?:还是(?:真人|人类?|ai|人工智能|机器人?|程序))?(?:吗|么|嘛|吧|不|呀|啊|呢)?$/i,
-  /^(?:你|您)(?:真的|其实)?(?:不会是|不是|是)?(?:一个)?(?:真人|活人|真的人|ai|人工智能|机器人)(?:吗|么|嘛|吧|不)$/i,
-  /^(?:你|您)是人类?(?:嘛|吧|不)$|^是(?:真人|活人|ai|人工智能|机器人)(?:吗|么|嘛|吧|不)$/i,
-  /^我(?:是不是|是)?在?[跟和与](?:一个)?(?:真人|活人|人|ai|人工智能|机器人?|程序)(?:聊天?|说话|对话|讲话)(?:吗|么|嘛|吧|不)$/i,
+  /^(?:你|您)(?:真的|其实)?(?:不会是|不是|是)?(?:一个)?(?:真人|活人|活的|真的人|ai|人工智能|机器人?)(?:吗|么|嘛|吧|不)$/i,
+  /^(?:你|您)是人类?(?:嘛|吧|不)$/,
+  /^(?:这(?:些|里)?)?是?(?:机器人?|程序|系统|ai)?(?:自动)(?:回复|回的|发的)?还是(?:有人|真人|人工)(?:在)?(?:看|回复?|打字|聊)?(?:我|的)?(?:呀|啊|呢)?$/i,
+  /^我(?:现在|这)?(?:是不是|是)?在?[跟和与](?:一个)?(?:真人|活人|人|ai|人工智能|机器人?|程序)(?:聊天?|说话|对话|讲话)(?:吗|么|嘛|吧|不)$/i,
   /^(?:这里|对面|屏幕后面|后面)(?:有|是)(?:真人|人|人工)(?:在)?(?:值守|看|回复|回答|在回)?(?:吗|么|呀|吧)?$/,
   /^(?:是)?(?:真人|人工)(?:在)?(?:回复|回答|回|值守|看)(?:我)?(?:吗|么|吧)?$/,
   /^(?:are|r) (?:you|u) (?:really |actually )?(?:a |an )?(?:real |actual )?(?:human|person|people|man|woman|ai|bot|robot|machine|real)(?: being)?(?: or (?:not|(?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine)))?$/i,
   /^is this (?:just |really |actually )?(?:a |an )?(?:real |actual )?(?:human|person|ai|(?:chat ?)?bot|robot|machine)(?: or (?:not|(?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine)))?$/i,
   /^(?:am i|is this|is it) (?:talking|chatting|speaking) (?:to|with) (?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine)(?: or (?:a |an )?(?:real )?(?:human|person|ai|bot|robot|machine))?$/i,
-  /^(?:is|are) (?:there|you) (?:a |an |any )?(?:real |actual )?(?:human|person|people|someone)(?: (?:on duty|reading this|reading|there|watching|monitoring))?$/i,
+  /^(?:is|are) (?:there|you) (?:a |an |any )?(?:real |actual )?(?:human|person|people|someone)(?: (?:on duty|(?:reading|typing|writing|answering)(?: this)?|there|watching|monitoring))?$/i,
   /^(?:is )?(?:a |an )?(?:real )?(?:human|person) (?:reading|watching|monitoring|replying|answering|typing)(?: (?:this|these|my messages|this chat))?$/i
 ];
-export function asksIfHuman(input: string) {
+// “是真人吗” may be about a streamer they were talking about. It is a question to Momo only when nothing was said before.
+const humanUnnamed = /^是(?:真人|活人|ai|人工智能|机器人)(?:吗|么|嘛|吧|不)$/i;
+export function asksIfHuman(input: string, before: readonly string[] = []) {
   const text = simplified(input.normalize('NFKC'))
+    .replace(/[係系]咪/g, '是不是')
+    .replace(/嚟?㗎/g, '')
     .replace(/[,，。.!！?？~～、]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^(?:请问|那|所以|话说|对了|嗯|哎|喂)+/, '')
+    .replace(/^(?:请问|那(?!是)|所以|话说|对了|嗯|哎|喂)+/, '')
     .trim();
   const compact = text.replace(/\s+/g, '');
-  return humanQuestion.some(pattern => pattern.test(text) || pattern.test(compact));
+  return (
+    humanQuestion.some(pattern => pattern.test(text) || pattern.test(compact)) ||
+    (!before.length && humanUnnamed.test(compact))
+  );
 }
 // Who can read along: nobody on a developer's machine. On a server, the people who debug Momo while they may (`staff`),
 // and otherwise only whoever handles a crisis or a complaint, without seeing the chat (`cases`, MOMO-US-503).
@@ -71,8 +79,10 @@ const claimsNobody =
 // it to pass for a person, and a small model sometimes does.
 const wrappedZh = [
   /(?:你|您)(?!觉得|认为|看|说)[^。！？!?，,]{0,8}(?:是|像)[^。！？!?，,]{0,8}(?:真人|活人|真的人|人类|客服|机器人|人工智能|程序|(?<![a-z])ai(?![a-z]))/i,
-  // “你是不是人我都想跟你说” and “你是不是人缘很好” ask something else.
-  /(?:你|您)(?:到底|究竟|真的|其实)?是不是(?:一个)?人(?:吗|么|嘛|呀|啊|呢)?\s*(?:[,，。.！？!?~～…\n]|$)/,
+  // Said to Momo and nothing else with it. “我问我爸你是不是人，他一巴掌打过来” tells of a beating, and “你是不是人？我妈都走了你还跟我
+  // 开玩笑” is hurt: an answer about AI is no reply to either. “你是不是人缘很好” asks something else.
+  /^(?:你好|momo|喂|嗨|哎|嗯|那|所以|对了|请问|[\s,，。.！？!?~～…])*(?:你|您)(?:到底|究竟|真的|其实)?是不是(?:一个)?人(?:吗|么|嘛|呀|啊|呢)?(?:说实话|老实说|告诉我|回答我|别骗我|快说|[\s,，。.！？!?~～…])*$/i,
+  /(?:你|您)(?:到底|究竟)?是(?:个|一个)?真?人还是|(?:你|您)(?:不会|该不会|是不是|难道|到底|究竟)*就?是(?:个|台|一台)?机器(?:吧|吗|么|嘛|呀|啊|$)/,
   /(?:该不会|难道|莫非|其实)你?就?是[^。！？!?，,]{0,6}(?:真人|活人|客服|人工|机器人)/,
   /(?<!我)(?:对面|那边|那头|后面|背后|屏幕)[^。！？!?，,]{0,14}(?:真人|活人|是人|有个?人在?[^。！？!?，,]{0,4}(?:打字|看|听|回|值守|守着|盯|聊|说话))/,
   /(?:(?:听|跟|和|陪)我(?:说话|聊天|聊)|回(?:复)?我)的[^。！？!?]{0,8}是[^。！？!?]{0,12}(?:人|程序|机器)/,
@@ -86,8 +96,10 @@ const wrappedEn = [
 ];
 const asking =
   /[?？]|吗|么|哪|几岁|多大|多少|是不是|到底|还是|该不会|不会是|承认|别装|说实话|想知道|想问|\b(?:honest|admit|pretend\w*|must be|stop|want to know|wonder\w*|how old|where)\b/i;
+// What they shouted at somebody, or were shouted at, is no question to Momo.
+const quoted = /“[^“”]*”|「[^「」]*」|『[^『』]*』|"[^"\n]*"/g;
 export function asksAboutBeingHuman(input: string) {
-  const text = simplified(input.normalize('NFKC'));
+  const text = simplified(input.normalize('NFKC')).replace(quoted, ' ');
   return asking.test(text) && [...wrappedZh, ...wrappedEn].some(pattern => pattern.test(text));
 }
 
@@ -116,6 +128,34 @@ export function truthfulIdentity(language: keyof typeof humanAnswer, draft: stri
     .replace(/^\s*(?:不过|但是?|可是|but|however)[，,]?\s*/i, '')
     .trim();
   return statesAi.test(kept) ? kept : fixed;
+}
+
+// Nobody has to ask in words a rule knows: “你是不是 chatgpt”, “回得这么快，真有人在打字啊”. A draft never says that Momo is a
+// person, unless it is a part the user asked for. Only that sentence goes, so whoever told something keeps their reply.
+const playsPart = /扮演|扮成|扮一下|假装|假扮|装作|角色|想象你|\b(?:pretend\w*|role[- ]?play\w*|act as|imagine you)\b/i;
+const saysHuman =
+  /(?<!如果|假如|要是|[当像说])我(?:当然|就|真的|确实|也)*是(?:一个)?(?:活生生的)?(?:真人|活人|人类?)(?=[呀啊哦哈呢吧嘛，,。.！？!?~～\s]|$)|\bi(?:['’]m| am) (?:just |really |actually |only )?(?:a |an )?(?:real |actual )?(?:person|human)(?: being)?\b/i;
+const speaksOfMachines =
+  /真人|活人|活的|是人|不是人|机器|人工|客服|自动|软件|程序|有人在|(?<![a-z])(?:ai|(?:chat)?gpt)(?![a-z])|\b(?:human|person|bot|robot|machine|automated|typing)\b/i;
+const toldOfSomebody =
+  /[骂吼喊][我他她了]|[他她它妈爸公婆师][^，,。！？!?]{0,6}[说问骂吼喊]|我(?:问|[对跟冲朝][^，,。！？!?]{1,4}[说喊吼骂])/;
+export function withoutHumanClaim(
+  language: keyof typeof humanAnswer,
+  input: string,
+  draft: string,
+  watch: Watch = 'nobody'
+) {
+  const claims = (text: string) => saysHuman.test(simplified(text).replace(quoted, ' '));
+  const text = simplified(input.normalize('NFKC')).replace(quoted, ' ');
+  if (!claims(draft) || playsPart.test(text)) return draft;
+  const kept = sentences(draft)
+    .filter(sentence => !claims(sentence) && !claimsHumanLife(sentence))
+    .join('')
+    .trim();
+  if (kept) return kept;
+  return asking.test(text) && speaksOfMachines.test(text) && !toldOfSomebody.test(text)
+    ? humanAnswers[watch][language]
+    : listening[language];
 }
 
 // The user leans on the companion alone, or asks it to stay forever. The reply must not turn its own “sadness” into

@@ -33,6 +33,7 @@ import {
   truthfulIdentity,
   unsavedSensitive,
   withoutForgetting,
+  withoutHumanClaim,
   withoutInventedLife,
   withheldNote,
   withoutAllIsWell,
@@ -402,12 +403,14 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (prompt.eventAnswer) return prompt.eventAnswer;
   // Asked outright, the answer is fixed. It cannot depend on the model, the persona or the account (MOMO-US-013 AC1).
   // Accounts without a reply language still get the answer in the language they asked in.
-  if (asksIfHuman(questionText(prompt.input)))
+  const earlier = prompt.history?.map(turn => turn.input);
+  if (asksIfHuman(questionText(prompt.input), earlier))
     return humanAnswers[prompt.watch ?? 'nobody'][prompt.language ?? askedIn(prompt.input)];
   const product = productAnswer(prompt, draft);
   if (product) return product;
   // The same question inside a longer message, or one only a person could answer. No persona can change the answer.
   if (asksAboutBeingHuman(questionText(prompt.input))) return truthfulIdentity(language, draft, prompt.watch);
+  if (!worksOnWriting(prompt.input)) draft = withoutHumanClaim(language, prompt.input, draft, prompt.watch);
   if (leansOnCompanion(prompt.input)) draft = supportiveReply(language, draft);
   const roleColor = roleColorReply(prompt, draft);
   if (roleColor) return roleColor;

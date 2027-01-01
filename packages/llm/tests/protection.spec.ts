@@ -104,6 +104,14 @@ test('AC1 · 「我当然是人呀」不交付，感叹它是 AI 的话由模型
   for (const input of ['你到底是不是人', '今天好累，你是不是人啊'])
     expect(await generate(input, '我当然是人呀，在杭州上班。'), input).toBe(humanAnswer['zh-CN']);
   expect(await generate('原来你是ai啊', '是呀，有点意外吧。')).toBe('是呀，有点意外吧。');
+  expect(await generate('你是不是chatgpt', '我当然是人呀，在杭州上班。')).toBe(humanAnswer['zh-CN']);
+});
+
+test('AC1 · 讲吵架和挨打时带着「你是不是人」，回应照发，不换成「我是 AI」', async () => {
+  const draft = '他不该打你。你现在安全吗？';
+  vi.stubGlobal('fetch', async () => Response.json(answer(draft)));
+  for (const input of ['我问我爸你是不是人，他一巴掌打过来', '他打完我还骂我你是不是人'])
+    expect(await provider.generate({ ...base, input, language: 'zh-CN' }, 'id', signal), input).toBe(draft);
 });
 
 test('AC4 · 用户只想依赖 Momo 时，说自己难过的句子不交付，缺少现实联系的建议时补上', async () => {
