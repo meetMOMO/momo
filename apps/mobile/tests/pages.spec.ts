@@ -113,9 +113,6 @@ const { default: Password } = await import('../app/settings/password.tsx');
 const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { default: Settings } = await import('../app/settings/index.tsx');
 const { default: LoginPage } = await import('../app/login.tsx');
-// By a name the compiler does not follow: the tests are checked less strictly, and there this page does not pass.
-const help: string = '../app/settings/help.tsx';
-const { default: Help } = await import(help);
 const { default: Momo } = await import('../app/settings/momo.tsx');
 const { default: DevicesPage, Link, Login } = await import('../app/settings/devices.tsx');
 const { default: VoicePage } = await import('../app/settings/voice.tsx');
