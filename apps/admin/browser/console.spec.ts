@@ -505,6 +505,90 @@ test('505.5 · 申诉已经撤回时，说明答复没有保存', async ({ page 
   await expect(alert(page)).toContainText('已经撤回，或者删除了那条消息，答复没有保存');
 });
 
+test('505 · 写到一半的答复不会丢：按 Esc、点取消、登录结束都还在，只留在内存里；换一个人登录就看不到', async ({
+  page
+}) => {
+  const id = '00000000-0000-4000-8000-000000000006';
+  const one = {
+    source: 'complaint',
+    id,
+    account: 'chen',
+    kind: 'complaint',
+    category: 'content',
+    text: '回复太慢了',
+    created_at: '2026-12-20T10:00:00Z',
+    due_at: '2026-12-27T10:00:00Z',
+    answer: null,
+    answered_at: null,
+    answered_by: null,
+    overdue: false,
+    stopped: false
+  };
+  const other = { ...one, id: id.replace(/6$/, '7'), account: 'zhou' };
+  const person = { name: 'lin', role: 'duty', debug: false, registration: false, anyone: false };
+  const answer = `POST /complaints/complaint/${id}/answer`;
+  const { sent, table } = await open(page, '/complaints', person, {
+    'GET /complaints': { body: [one, other] },
+    'POST /login': { body: {} }
+  });
+  const box = page.getByRole('textbox', { name: '答复' });
+  const reopen = (account = 'chen') =>
+    page.getByRole('row').filter({ hasText: account }).getByRole('button', { name: '答复' }).click();
+  const login = async (name: string) => {
+    await page.getByLabel('账号').fill(name);
+    table['GET /me'] = { body: { ...person, name } };
+    await page.getByLabel('口令').fill('sample-password');
+    await page.getByRole('button', { name: '登录' }).click();
+  };
+  const words = '查过了。';
+  await reopen();
+  await box.fill(words);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: 'chen' })).toContainText('写到一半，还没有提交');
+  await reopen();
+  await expect(box).toHaveValue(words);
+  await box.fill(`${words}那天服务停过。`);
+  await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
+  // Another complaint starts empty.
+  await reopen('zhou');
+  await expect(box).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await reopen();
+  await expect(box).toHaveValue(`${words}那天服务停过。`);
+
+  // The login ended while it was being written, and the button is the first to hear of it.
+  const ended = page.getByRole('status').filter({ hasText: '登录已经结束' });
+  table['GET /me'] = table[answer] = { status: 401 };
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(ended).toContainText('登录满 12 小时，或者 2 小时没有用，就会结束。');
+  await expect(ended).toContainText('写到一半的答复还在，用原来的账号登录就能接着写。');
+  await expect(page.getByText(words)).toHaveCount(0);
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, '']);
+  await login('lin');
+  await reopen();
+  await expect(box).toHaveValue(`${words}那天服务停过。`);
+
+  // Once it is sent nothing is left of it.
+  table[answer] = { status: 204 };
+  sent.length = 0;
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toEqual([{ path: answer, body: { answer: `${words}那天服务停过。` } }]);
+  await reopen();
+  await expect(box).toHaveValue('');
+
+  // Somebody else logs in, and then the first one again.
+  for (const name of ['mei', 'lin']) {
+    await box.fill(words);
+    table['GET /me'] = table[answer] = { status: 401 };
+    await page.getByRole('button', { name: '答复并结案' }).click();
+    await login(name);
+    await reopen();
+    await expect(box).toHaveValue('');
+  }
+});
+
 test('013.6 · 答复对未成年判断的申诉时，要先选恢复还是继续停止', async ({ page }) => {
   const id = '00000000-0000-4000-8000-000000000003';
   const { sent } = await open(
@@ -784,6 +868,8 @@ test('501 · 登录结束后，已经打开的内容跟着消失', async ({ page
   await page.getByRole('link', { name: '账号', exact: true }).click();
   await expect(page.getByRole('button', { name: '登录' })).toBeVisible();
   await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await expect(page.getByText('写到一半的答复还在')).toHaveCount(0);
 });
 
 const service = {

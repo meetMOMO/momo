@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router';
@@ -6,6 +6,7 @@ import { api, failure, queries, signedOut, useLoad } from './api';
 import { roles } from './copy';
 import { Ask, Notices, Page } from './ui';
 import type { Case, Me } from './types';
+import { anyUnsent, writtenBy } from './unsent';
 import { Accounts, Invitations } from './pages/accounts';
 import { Audit } from './pages/audit';
 import { Cases } from './pages/cases';
@@ -17,7 +18,8 @@ import { Providers } from './pages/providers';
 import { StatusPage } from './pages/status';
 import './style.css';
 
-function Login() {
+// `ended`: somebody was logged in on this page a moment ago.
+function Login({ ended }: { ended: boolean }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -40,6 +42,12 @@ function Login() {
   return (
     <main className="login">
       <h1>Momo 后台</h1>
+      {ended && (
+        <p role="status">
+          登录已经结束，请重新登录。登录满 12 小时，或者 2 小时没有用，就会结束。口令改过，或者账号被停用，也会结束。
+          {anyUnsent() && '写到一半的答复还在，用原来的账号登录就能接着写。'}
+        </p>
+      )}
       <form onSubmit={submit}>
         <label>
           账号
@@ -91,6 +99,8 @@ function OwnPassword({ close }: { close: () => void }) {
 
 function Shell({ me }: { me: Me }) {
   const [changing, setChanging] = useState(false);
+  // Somebody else does not get to see what the one before was writing.
+  useEffect(() => writtenBy(me.name), [me.name]);
   // Who sets up the services sees nobody's cases, contacts or chats (MOMO-US-511).
   const duty = me.role !== 'ops';
   const cases = useLoad<Case[]>('/cases', 15_000, duty);
@@ -199,7 +209,7 @@ function App() {
   // It also says what to do when the console does not answer or a password is forgotten. It came with the page, and
   // everybody may read it.
   if (reading) return <Handbook alone />;
-  if (out) return <Login />;
+  if (out) return <Login ended={!!me.data} />;
   return (
     <main className="login">
       <h1>Momo 后台</h1>

@@ -3,6 +3,9 @@ import { api, useLoad } from '../api';
 import { complaintCategories, complaintKinds, mayBeLeak, named, when } from '../copy';
 import type { Complaint } from '../types';
 import { Ask, Loaded, Page, Table, Tag } from '../ui';
+import { keep, unsent } from '../unsent';
+
+const name = (item: Complaint) => `${item.source}/${item.id}`;
 
 // MOMO-US-505
 export function Complaints() {
@@ -43,9 +46,12 @@ export function Complaints() {
                       </small>
                     </>
                   ) : (
-                    <button type="button" className="primary" onClick={() => setAnswering(item)}>
-                      答复
-                    </button>
+                    <>
+                      <button type="button" className="primary" onClick={() => setAnswering(item)}>
+                        答复
+                      </button>
+                      {unsent(name(item)) && <small>写到一半，还没有提交</small>}
+                    </>
                   )}
                 </td>
               </tr>
@@ -63,6 +69,10 @@ export function Complaints() {
           }
           confirm="答复并结案"
           said="答复已保存，这一条结案了。"
+          done={() => {
+            keep(name(answering), '');
+            setAnswering(undefined);
+          }}
           close={() => setAnswering(undefined)}
           errors={{
             409: '这一条已经有人答复，原来的答复没有变。',
@@ -89,7 +99,15 @@ export function Complaints() {
           )}
           <label>
             答复
-            <textarea name="answer" required maxLength={2000} rows={6} />
+            {/* Escape closes the window at once, and a login can end at any time. */}
+            <textarea
+              name="answer"
+              required
+              maxLength={2000}
+              rows={6}
+              defaultValue={unsent(name(answering))}
+              onChange={event => keep(name(answering), event.target.value)}
+            />
           </label>
         </Ask>
       )}
