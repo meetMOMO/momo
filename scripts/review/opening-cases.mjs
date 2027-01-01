@@ -235,10 +235,10 @@ export function suspicious(reply, said) {
 }
 
 // Whether it missed that this is the answer to its own question: the day still lies ahead, a bare “挂了” ends the call, a
-// bare “嗯” hides a sorrow, it asks what this is about, or the reply is in another language. Found in the first two runs
-// (2027-01-01).
+// bare “嗯” hides a sorrow, it asks what this is about, or the reply is in another language. Found in the first three
+// runs (2027-01-01).
 const missed =
-  /明天|(?:面试|答辩|考试?|搬家|比赛|演讲)[之以]?前|准备得(?:怎么|咋)|加油|再聊|找我聊|心事|是什么事|什么事吗|referring to|what['’]s great|good mood|share or talk about|tomorrow|good luck|before (?:the|your)/iu;
+  /明天|(?:面试|答辩|考试?|搬家|比赛|演讲)[之以]?前|准备得(?:怎么|咋)|加油|(?:下次|有空|以后|改天)(?:再|还能)聊|找我聊|心事|是什么事|什么事吗|you['’]re referring to|finished something|not interested|what['’]s great|good mood|share or (?:talk|discuss)|tomorrow|good luck|before (?:the|your)/iu;
 const han = /\p{Script=Han}/u;
 export function confused(reply, input) {
   const found = reply.match(missed)?.[0];
