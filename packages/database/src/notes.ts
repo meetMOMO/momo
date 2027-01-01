@@ -14,7 +14,7 @@ import {
 } from '@meetmomo/momo-core';
 import type { MemoryNote, NoteSaved } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
-import type { Source } from './memory.js';
+import { memoryList, type Source } from './memory.js';
 import { iso } from './time.js';
 import { dropWaiting } from './understanding.js';
 
@@ -120,11 +120,15 @@ export async function planNote(tx: Transaction, t: Source, enabled: boolean, at:
     if (problem) return none(problem);
   }
   if (!enabled) return none('off');
-  // “帮我记住我叫小林” is a name, and a second copy as a note would still say the old one after a change.
+  // “帮我记住我叫小林” is a name, and a second copy as a note would still say the old one after a change. “我的全名是王雷” is a
+  // note when the name on record is another one.
   const words = things.map(({ text }) => text);
   if (things.length === 1) {
     const parts = words[0]!.split(/[,，。.;；]/).filter(part => part.trim());
-    if (parts.every(part => proposals(part, at).some(fact => fact.value !== null)))
+    const name = (await memoryList(tx, at)).find(f => f.fact_key === 'name' && f.active)?.value;
+    const isFact = (part: string) =>
+      proposals(part, at, undefined, undefined, undefined, undefined, name).some(fact => fact.value !== null);
+    if (parts.every(isFact))
       return { outcome: { kind: 'kept', texts: words, first: false }, keep: [], facts: words[0]! };
   }
   const notes = await noteList(tx);

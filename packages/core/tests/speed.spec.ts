@@ -112,7 +112,20 @@ test('名字 · 「记住」后面跟着很多空格', () => {
   for (const space of [' ', '\t']) inTime(() => proposals(long('记住', space, '1', 100_000), now));
 });
 test('名字 · 称呼、改名和英文的说法重复到很长', () => {
-  for (const part of ['叫我', '你叫我', '我姓', '我改名了，', '~', '就行', 'call me ', 'hi my name is ', "i'm "])
+  for (const part of [
+    '叫我',
+    '你叫我',
+    '我姓',
+    '我改名了，',
+    '~',
+    '就行',
+    'call me ',
+    'hi my name is ',
+    "i'm ",
+    '平时',
+    '我全名',
+    'Ben '
+  ])
     for (const end of ['', '吧', 'x']) inTime(() => proposals(long('叫我', part, end, 20_000), now));
 });
 test('安排 · 日期、「要」和停顿重复到很长', () => {

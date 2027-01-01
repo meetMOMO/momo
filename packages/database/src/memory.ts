@@ -331,7 +331,8 @@ export async function buildContext(
       temporary.get('color'),
       temporaryHobbies,
       temporary.get('city'),
-      temporarySearches()
+      temporarySearches(),
+      temporary.get('name')
     )) {
       if (p.key !== 'preference') temporary.set(p.key, p.value);
       else if (p.value) temporaryHobbies.add(p.value);
@@ -346,10 +347,11 @@ export async function buildContext(
   const knownSearches = enabled
     ? new Set(searches.filter(key => facts.some(f => f.fact_key === key && f.active)))
     : temporarySearches();
+  const savedName = facts.find(f => f.fact_key === 'name' && f.active)?.value;
+  const knownName = enabled ? savedName : temporary.get('name');
   // “我喜欢的不是紫色，是蓝色” is a correction when 紫色 is what is saved. Said of anything else it is only a sentence, and after
   // “说错了” the color that is saved was still true before.
   const wrong = enabled && !options?.stated ? misstatement(t.input) : undefined;
-  const savedName = facts.find(f => f.fact_key === 'name' && f.active)?.value;
   const wasWrong = (value: string | null | undefined) => !!value && !!wrong && denies(wrong, value);
   const slipped = !!wrong && (wrong.slipped || [savedName, knownColor, ...knownHobbies].some(value => wasWrong(value)));
   const said = options?.stated ?? (slipped ? wrong.text : t.input);
@@ -358,7 +360,7 @@ export async function buildContext(
   const [found] = enabled ? corrections(t.input, received, timezone) : [];
   const move = found?.kind === 'value' && !(await knowsCity(tx, t, found.wrong)) ? undefined : found;
   // “说错了，我住在湖州不是杭州” puts the record right. A second one beside it would make it a move.
-  const read = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches);
+  const read = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches, knownName);
   const proposed = read.filter(({ key }) => key !== 'city' || !move);
   const misstated: Misstated[] = !slipped
     ? []

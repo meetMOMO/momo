@@ -7,7 +7,7 @@ import { simplified } from './language.js';
 const nickname =
   /^我是([小阿](?![白孩偷三弟妹姐编哥丑贩姨飘伯婆公妈爸爷叔学号组区时里队众厨工兵民受攻])\p{Script=Han})$/u;
 // “叫我小林就行” ends with permission, not with part of the name.
-const permission = /(?:[就也](?:行|好|可以|成|是)[了啦]?|即可|好[了啦]|都行|都可以|吧|啦)[哦噢喔哈]?$/;
+const permission = /(?:[就也](?:行|好|可以|成|是|得)[了啦]?|即可|好[了啦]|都行|都可以|吧|啦)[哦噢喔哈]?$/;
 
 // “我叫…” also orders food or a car, sends for somebody and shouts. What is longer than a full name is a sentence too.
 const person =
@@ -98,6 +98,7 @@ const knownChore = new RegExp(
     '[毕创开就停营结失转复歇作置敬]业|[说声证写查表问注]明|[加逞增变]强|[认较当写]真|[出回归离]国|[祝享祈送求惜]福|[感报谢]恩|[参从行]军|[导返续]航|[修描纹皱刮拔洗]眉|描红|放松|祭祖|磨墨',
     '[爬登上下进开]山|[下出赶]海|[赏坐]月|追星|[吹透通放兜避]风|做梦|[作写发看行码读语课]文|[更刷换上翻创尝]新|[摆放躺拉铺磨抹]平|[过越]冬|[到送下表传转抵直]达|踏青|[练舞]剑|励志',
     '[铲扫除看堆玩滑]雪|[避躲挡淋]雨|[请问报]安|[走跑躲离推看望]远|[吸除扫掸拂]尘|划船|舞龙|集中|过江|[打做试]?工|[学自复预练补]习|当然',
+    '跳[江河湖海桥楼崖井]|[去寻]死|干活|打杂|跑腿|背锅|滚蛋|走人|卷铺盖|辞职|赔钱',
     '[今明后昨每][天早晚年日]|[早晚][上点]|[上中下]午|半夜|[上下这本]周|周末|[月年][初底末后]|回头|待会|一会|稍[后等]|[准及]时|提前|两[次遍声]|自己|别的|都行',
     '外卖|快递|儿子|女儿|取消|[保删][存密除]|联网|叫车|[点投]票|表态|解释|说明|评论|回复|弯腰|掉头|低头|转身|止步|靠边|站好|起立|排队|集合|罚站|[左右]转|后退|[挺稳]住|道谢|感谢|[致祝][谢歉贺酒寿]|安[息眠]|[进出回过上下起][来去]|离[开婚职]|暂停|停止|结束|开始|完[成事]|[绕指带问让]路|[见做][人面事]|安静|冷静|清醒|振作|坚持|努力|成熟|独立|懂事|长大|争气|听话|原谅|忘[记掉]|认真|专[心注]|自[信律]',
     '盛饭|装修|配[镜药]|洁牙|艾灸|按摩|针灸|体检|产检|生娃|备[孕课份]|结婚|诵经|磕头|烧[香纸]|还愿|许愿|拜[年佛]|[清归]零|跟进|出[差摊诊]|述职|加班|相亲|举报|分[类手]|[休请放]假|活动|运动|锻炼|健身|减肥|跑步|散步|起床|睡觉|早[起睡]'
@@ -105,7 +106,8 @@ const knownChore = new RegExp(
 );
 
 // “我妈打电话来，叫我相亲”: whoever came before “叫我” told the user to do something. “叫我小林就行” is still for Momo.
-export const tellers = /老板|领导|老师|医生|公司|客户|房东|物业|人家|有人|别人|大家|电话|消息/;
+export const tellers =
+  /老板|领导|老师|医生|公司|客户|房东|物业|人家|有人|别人|大家|电话|消息|[前丈](?:夫|妻|任)|[婆公]婆|公公|岳[父母]|爷爷|奶奶|外[公婆]|姥[姥爷]|[姑姨舅叔伯婶][姑姨舅叔伯婶妈父]|亲戚|班里|[男女]生/;
 // “我是老师” is about the user, “老师好” is a greeting, and “别叫我老师” is for Momo.
 export const forMomo =
   /^我[是在](?!.*被)|^(?:请|你|以后|就)*(?:别|不要|不用)再?叫我|^我不(?:喜欢|想|习惯).{0,4}叫我|^(?:[你您]们?好|嗨|哈喽)|^.?(?:各位|大家|老师|同学|朋友|医生|领导|们|[早晚]上|[上下中]午|[你您])+好[呀啊哇]?$/;
@@ -114,19 +116,26 @@ export const forMomo =
 const own =
   `my name(?:['’]s| is)(?=\\s*(?::\\s*)?\\p{Script=Han})|` +
   '我(?:现在|改)?叫[做作]?|我(?:的)?(?:名字|姓名|昵称)就?(?:是|叫做?)|我(?:的)?(?:全名|大名|本名|真名)(?:就?是|就?叫做?)?|我名叫|(?:我|本人)姓\\p{Script=Han}{1,2}?(?:名叫?|叫)' +
-  '|我(?:已经|刚刚?|最近)?改名(?:字)?(?:叫做?|为|成(?!功))|我(?:把|的)名字改(?:叫|[成为])了?';
+  '|我(?:已经|刚刚?|最近)?改名(?:字)?(?:叫做?|为|成(?!功))|我(?:把|的)名字改(?:叫|[成为])了?|(?:请|帮我)把我?的?(?:名字|昵称|称呼)[改换](?:叫|[成为])';
+// The name in the papers. “叫我小雷就行，我全名王雷” does not ask to be called that.
+export const inPapers = /[全大本真]名|\b(?:full|real) name\b/i;
 // “你可以叫我…”, “还是叫我…”, “那就喊我…”.
 const asked =
-  '(?:请|以后|现在|就|也?可以|直接|还是|平时|[你您]们?|那|嗯|好的?|对|行|都可以){0,5}(?:[叫喊]我(?:的(?:小名|名字))?|称呼我为?)';
+  '(?:请|以后|从(?:今天|现在|今)(?:起|开始)|现在|就|也?可以|也|直接|还是|平时|[你您]们?|那|嗯|好的?|对|行|都可以){0,5}(?:[叫喊]我(?:的(?:小名|名字))?|称呼我为?)';
+export const wished = /[叫喊]我|称呼我|\bcall me\b/i;
+// “别叫我小雷了，我全名王雷” gives up the name on record.
+export const unwished = /(?:别|不要|不用|不想)再?[叫喊]我/;
 const declaration = new RegExp(
   `^((?:(?:请|帮我)?记住\\s*(?::\\s*)?)?(?:${own}|${asked})\\s*(?::\\s*)?)([\\p{Script=Han}a-zA-Z][\\p{Script=Han}·a-zA-Z]{0,11}|[a-zA-Z]{1,12}(?:[ '-][a-zA-Z]{1,12}){1,2})\\.?$`,
   'iu'
 );
-// “你叫我闭嘴” tells what somebody said. Without permission after it, this is no introduction.
-const reported = /(?:[嗯对好行那]|都可以)就?[叫喊]我|(?<!以后)[你您]们?[叫喊]我/;
+// “你叫我闭嘴” and “平时叫我胖子” tell what somebody said. Without permission after it, this is no introduction.
+const reported = /(?:[嗯对好行那也]|都可以|直接|还是|平时)就?[叫喊]我|(?<!以后)[你您]们?[叫喊]我/;
+// Somebody else came up before: “我爸喝多了，就叫我废物”. “以后叫我小林” and “请叫我小林” are still for Momo.
+const byOthers = /^(?:就|现在)*(?:[叫喊]我|称呼我)/;
 
 const declarationEnglish =
-  /^(?:(?:hi|hello|hey|so|well|and|oh|no|yes|yeah|ok|okay|actually|momo|by the way) ){0,3}(?:(my (?:(?:new|real|full|first) )?name(?:['’]s| is)(?: now| actually)?|i(?:['’]ve| have)? (?:(?:just|recently) )?changed my name to|i(?:['’]m| am) called)|the name(?:['’]s| is)|i go by|(?:you (?:can|may|could) )?(?:(?:please|just) )?call me|(i(?:['’]m| am)))(?=[ :])/i;
+  /^(?:(?:hi|hello|hey|so|well|and|but|oh|no|yes|yeah|ok|okay|actually|momo|by the way) ){0,3}(?:(my (?:(?:new|real|full|first) )?name(?:['’]s| is)(?: now| actually)?)|(i(?:['’]m| am)(?! called )|it['’]?s(?= [a-z]{1,12} here\b))|(?:you (?:can|may|could) )?(?:(?:please|just) )?call me|i(?:['’]ve| have)? (?:(?:just|recently) )?changed my name to|i(?:['’]m| am) called|i go by)(?=[ :])/i;
 // “Call me later”, “call me crazy”, “my name is on the list”.
 const notEnglishName =
   /^(?:an?|the|my|your|his|her|their|our|what\w*|who|how|when\w*|where|why|if|once|after|before|at|on|in|by|for|to|as|so|too|very|not|no|none|never|always|often|also|up|out|over|back|again|later|soon|now|today|tonight|tomorrow|sometimes?|anytime|any|asap|maybe|please|first|something|anything|nothing|names?|(?:mon|tues|wednes|thurs|fri|satur|sun)day|this|that|next|every|taxi|uber|cab|mom|mum|dad|crazy|mad|insane|old|stupid|dumb|silly|weird|strange|selfish|paranoid|naive|lazy|cheap|picky|spoiled|boring|fat|ugly|lucky|biased|jealous|romantic|sentimental|cynical|hard|difficult|easy|pronounced|spelled|spelt|written|misspelled|mentioned|missing|listed|ready|long|short|common|rare|unusual|unique|simple|beautiful|chinese|secret|private|wrong|right|still|just|really|there|here|taken|gone|(?:mrs?|ms|miss|dr|sir|madam)(?! ))\b/i;
@@ -143,20 +152,42 @@ const firstNames = new Set(
     'tim timothy tina todd tom tommy tony tracy tyler vanessa vicky victor victoria vincent vivian walter wendy william yvonne zoe'
   ).split(' ')
 );
-function declaredEnglish(input: string) {
+// What may follow a name. Anything else belongs to another sentence: “I'm called Bossy at work”, “I go by Costco after work”.
+const afterName =
+  /^(?:$|(?:so|for (?:short|now)|too|ok|okay|last|recently|legally|lol|haha|again|here|what|nice|from|by the way|btw|if|thanks?|now|please|instead|these days|today|remember|and (?!\w+['’]s\b))(?: |$))/i;
+// “I'm” also begins what somebody is or likes: “I'm Amy and Ben's mom”, “I'm Harry Potter fan”.
+const afterMe = /^(?:$|(?:again|here|what|nice|from|by the way|btw|but|and (?:i|i['’]m|my|this|we))(?: |$))/i;
+function declaredEnglish(input: string): string | undefined {
   const text = input.replaceAll(/\s+/g, ' ');
   const lead = declarationEnglish.exec(text);
   if (!lead) return;
-  const name = text
+  const [, mine, me] = lead;
+  // “My name is Katherine but call me Kate” without a comma.
+  const wish = mine || me ? text.search(/ (?:and|but|so) (?:you can )?(?:(?:please|just) )?call me /i) : -1;
+  if (wish > 0) return declaredEnglish(text.slice(wish + 1));
+  const said = text
     .slice(lead[0].length)
     .replace(/^ ?:? ?/, '')
-    .split(/ (?:and|but|what|nice|from|by the way|btw|if|thanks?|now|please|instead|these days)\b/i)[0]!
     .replace(/\.$/, '');
+  const words = said.split(' ', 5);
+  const common = firstNames.has(words[0]!.toLowerCase().split(/['’-]/)[0]!);
+  let name: string;
+  if (mine)
+    name = said.split(
+      / (?:and|but|what|nice|from|by the way|btw|if|thanks?|now|please|instead|these days|last name)\b/i
+    )[0]!;
+  else {
+    // A name is written with a capital. In lower case, or after “I'm”, only what is hardly anything else is one.
+    if (!common && (me || !/^[A-Z]/.test(words[0]!))) return;
+    const size = Math.min(3, [...words.slice(1), ''].findIndex(word => !/^[A-Z]/.test(word)) + 1);
+    name = words.slice(0, size).join(' ');
+    const rest = said.slice(name.length + 1);
+    const ends = me ? afterMe.test(rest) : afterName.test(rest) || (common && !/^or\b/i.test(rest));
+    if (!ends) return;
+  }
   if (!/^[a-z]{1,12}(?:[ '-][a-z]{1,12}){0,2}$/i.test(name) || notEnglishName.test(name) || /['’]s\b/.test(name))
     return;
-  const [first = ''] = name.toLowerCase().split(/[ '-]/);
-  const common = firstNames.has(first);
-  if (lead[2] ? common : lead[1] || common || /^[A-Z]/.test(name)) return name;
+  return name;
 }
 
 // Only an explicit introduction can set the name. A question mark is optional in chat.
@@ -165,15 +196,22 @@ export function declaredName(input: string, afterOthers = false) {
   if (short) return short;
   const english = declaredEnglish(input);
   if (english) return english;
-  // “我叫王磊～”, “我叫王磊，你呢” without the pause.
-  const said = input
+  // “我叫王磊～”, “我叫王磊，你呢” without the pause. “俺叫” and “我個名叫” are 我叫.
+  const whole = input
     .replace(/(?<![~])~{1,9}$/, '')
     .replace(/[你您]呢$/, '')
-    .replace(/^(?:(?:大家|[你您]们?)好[啊呀]?|嗨|哈喽|hi|hello) ?(?=我)/i, '');
+    .replace(
+      /^(?:(?:大家|[你您]们?)好[啊呀]?|嗨|哈喽|hi|hello|嗯|那[个個]|不[过過]|但是?){1,2} ?(?=[我俺你您叫喊])/i,
+      ''
+    )
+    .replace(/^(?:俺|我[个個](?=名))/, '我');
+  // “我叫王建国今年六十八了” without a pause: 今年 is in nobody's name.
+  const age = whole.search(/今年(?:才|刚|都|已经|快)?[\d一二三四五六七八九十]/);
+  const said = age > 0 ? whole.slice(0, age) : whole;
   const calls = /[叫喊]我|称呼我/.test(said);
-  if (afterOthers && /^(?:[叫喊]我|称呼我)/.test(said) && !permission.test(said)) return;
-  const text = calls ? said.replace(permission, '').trimEnd() : said;
-  const allowed = text !== said && !/[^行好以成是吧]啦[哦噢喔哈]?$/.test(said);
+  if (afterOthers && byOthers.test(said) && !permission.test(said)) return;
+  const text = calls || /^(?:请|帮我)把/.test(said) ? said.replace(permission, '').trimEnd() : said;
+  const allowed = text !== said && !/[^行好以成是得吧]啦[哦噢喔哈]?$/.test(said);
   const match = text.match(declaration);
   if (!match) return;
   const lead = match[1]!;
@@ -184,11 +222,11 @@ export function declaredName(input: string, afterOthers = false) {
   if (surnamed && !name.startsWith(surnamed)) name = surnamed + name;
   // “我现在叫老王了” is a change of name. “我叫外卖了” says that something was done.
   if (/现在|改|以后/.test(lead)) name = name.replace(/[了啦]$/, '');
-  if (!name || name.length > 24 || /^[了字]|[了·]$/.test(name)) return;
+  if (!name || name.length > 24 || /^[了字声法]|[了·]$/.test(name)) return;
   // The rules know simplified characters. The name stays as it was written.
   const read = simplified(name);
   if (
-    /秘密|保密|[起取改写念读]的$|什么|怎么|怎样|哪个|哪里|为啥|啥|谁|几岁|多少|是不是|对不对|记得|知道|名字|称呼|姓名|或|还是|^(?:你|他|她|它|我|不(?!凡)|没|别|让|请|要(?!强)|来(?![喜顺弟娣福])|去(?!病)|陪|帮|给|起床|起来|吃饭|睡觉|回家|回去|过去|出去|出门|上班|加班|一声|一下)|(?:吗|嘛|呢|么|吧|啊|呀|对吗|对吧|好不好)$|^(?:what|who|how)\b/i.test(
+    /秘密|保密|[起取改写念读]的$|什么|怎么|怎样|哪个|哪里|为啥|啥|谁|几岁|多少|是不是|对不对|记得|知道|名字|称呼|姓名|或|还是|很高兴|认识[你大]|^(?:你|他|她|它|我|不(?!凡)|没|别|让|请|要(?!强)|来(?![喜顺弟娣福])|去(?!病)|陪|帮|给|起床|起来|吃饭|睡觉|回家|回去|过去|出去|出门|上班|加班|一声|一下)|(?:吗|嘛|呢|么|吧|啊|呀|对吗|对吧|好不好)$|^(?:what|who|how)\b/i.test(
       read
     )
   )
@@ -196,9 +234,13 @@ export function declaredName(input: string, afterOthers = false) {
   // “我全名三个字” and “我大名鼎鼎” say no name.
   if (/[全大本真]名$/.test(lead) && !fullName.test(read)) return;
   if (calls) {
+    // “称呼我为夜雨” is never about something to do.
+    if (/称呼我/.test(lead)) return read.length > 4 && !called.test(read) ? undefined : name;
     if (knownChore.test(read) || (chore.test(read) && !(allowed && givenEnd.test(read)))) return;
     if (read.length > (allowed ? 4 : 3) && !called.test(read)) return;
   }
-  if (/我(?:现在|改)?叫/.test(lead) && sentFor.test(read)) return;
+  // “我的名字是” and “叫我” are followed by a name. After the others the rest of the sentence can come without a pause.
+  else if (!/^[^改换]*(?:名字|姓名|昵称)/.test(lead) && sentFor.test(read)) return;
+  if (/[改换]/.test(lead) && /^[中英日韩外][文语]$|^(?:拼音|繁体|简体|大写|小写)|名$/.test(read)) return;
   return name;
 }

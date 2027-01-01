@@ -9,7 +9,7 @@ import {
 import { localDate, valid } from './events.js';
 import { cityAt, cityNamed, englishCityNamed, isAway } from './cities.js';
 import { simplified, withoutGaps } from './language.js';
-import { declaredName, forMomo, tellers } from './names.js';
+import { declaredName, forMomo, inPapers, tellers, unwished, wished } from './names.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
@@ -246,9 +246,10 @@ const keepsLooking = {
 export const aboutOthers =
   /[他她]|朋友|同事|同学|室友|邻居|网友|闺蜜|兄弟|老公|老婆|丈夫|妻子|对象|孩子|儿子|女儿|[爸妈哥姐弟妹]|听说|[小老](?=[\p{Script=Han}]{1,2}(?:在|找|被|的))|\b(?:he|she|they|friend|colleague|roommate|brother|sister)\b/iu;
 
-// “我改名了，现在叫王雷” and “我姓王，叫王磊” give the name in the next clause.
+// “我改名了，现在叫王雷” and “我姓王，叫王磊” give the name in the next clause, or after the old one: “以前叫…，现在叫…”.
 const newName =
-  /^我(?:已经|刚刚?|最近|去年|上个?月)?[改换]了?(?:一?个)?新?名字?了?$|^我的名字(?:已经)?[改换]了$|^我姓\p{Script=Han}{1,2}$/u;
+  /^我(?:已经|刚刚?|最近|去年|上个?月)?[改换]了?(?:一?个)?新?名字?了?$|^我的(?:名字|昵称|称呼)(?:已经)?[改换](?:了|一下)$|^我姓\p{Script=Han}{1,2}$/u;
+const oldName = /^(?:以前|之前|原来|本来)(?:的名字)?[叫是]/;
 
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
 export function proposals(
@@ -257,7 +258,8 @@ export function proposals(
   currentColor?: string | null,
   currentHobbies?: ReadonlySet<string>,
   currentCity?: string | null,
-  searching?: ReadonlySet<string>
+  searching?: ReadonlySet<string>,
+  currentName?: string | null
 ) {
   const result = new Map<string, Proposal>();
   const hobby = (value: string, withdrawn = false) => {
@@ -296,7 +298,7 @@ export function proposals(
       renamed ? text.replace(/^(?:现在|以后|就|名|改){0,2}叫(?![我你您他她它])/, '我现在叫') : text,
       told
     );
-    renamed = newName.test(text);
+    renamed = newName.test(text) || (renamed && oldName.test(text));
     const mentions = aboutOthers.test(text);
     others ||= mentions;
     told ||= (mentions || tellers.test(text)) && !forMomo.test(text);
@@ -316,7 +318,12 @@ export function proposals(
     const place = family && cityNamed(text.slice(family.length));
     if (place && !currentCity && !result.has('city') && !elsewhere.test(input))
       result.set('city', { key: 'city', value: place, ends: null });
-    if (name) result.set('name', { key: 'name', value: name, ends: null });
+    // “叫我小雷就行，我全名王雷”: what somebody wants to be called comes before the name in their papers, now and later.
+    const wish = wished.test(text);
+    const known = !refused && (currentName || result.has('name') || called);
+    if (name && (wish || (!asked && !(known && inPapers.test(text)))))
+      result.set('name', { key: 'name', value: name, ends: null });
+    asked ||= !!name && wish;
     const liked: string[] = [...hobbyStatements(text), ...continued];
     for (const value of liked) hobby(value);
     for (const value of hobbyWithdrawal(text)) hobby(value, true);
@@ -330,6 +337,9 @@ export function proposals(
       /^(?:我)?(?:最近|现在|目前)?(?:正在|还在|仍在|在|继续)(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)(?:直到(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d\d:\d\d)))?$/
     );
     const ended = text.match(
+  let asked = false;
+  const called = wished.test(input);
+  const refused = unwished.test(input);
       /^(?:我)?(?:已经)?(?:不再|停止|结束了?)(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)了?$/
     );
     const rest = input.slice(input.indexOf(clause) + clause.length);

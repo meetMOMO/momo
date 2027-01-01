@@ -475,3 +475,53 @@ test.each([
   '叫我写作业吧',
   '叫我吹风吧'
 ])('102.7 · 感叹、转述和要做的事，不当成名字 %s', input => expect(name(input)).toBeUndefined());
+
+// The name is saved without asking, so a wrong one is what Momo calls the user from then on.
+test.each([
+  ...['我爸喝多了，直接叫我废物', '我爸脾气很差，平时叫我废物', '他们还是叫我废物', '我前夫很过分，直接叫我黄脸婆'],
+  ...['同学都欺负我，直接叫我肥猪', '婆婆看不上我，平时喊我外地人', '老板很抠，平时叫我干活', '平时叫我小雨'],
+  ...['叫我跳海吧', '叫我去死吧', '我改名叫中文了', '我把名字改成中文了', '我奶奶疼我，现在叫我乖乖']
+])('102.7 · 别人怎么叫我，不当成我想要的称呼 %s', input => expect(name(input)).toBeUndefined());
+test.each([
+  ["I'm called into the office", undefined],
+  ["I'm called bossy at work", undefined],
+  ['I go by Costco after work', undefined],
+  ['I changed my name to avoid my ex', undefined],
+  ['I got a puppy! The name is Charlie', undefined],
+  ["I'm Amy and Ben's mom", undefined],
+  ["I'm Harry Potter fan", undefined],
+  ["I'm Tired", undefined],
+  ["It's Paris here", undefined],
+  ["It's Christmas here", undefined],
+  ["it's Amy here", 'Amy'],
+  ['Call me Ben for short', 'Ben'],
+  ['just call me Ben ok', 'Ben'],
+  ['I changed my name to Amy last year', 'Amy']
+])('102.7 · 英文只记名字本身，不是名字就不记 %s', (input, value) => expect(name(input)).toBe(value));
+test.each([
+  ['我名叫王磊今年三十岁', '王磊'],
+  ['我姓王叫王磊今年三十', '王磊'],
+  ['我名叫王磊很高兴认识你', undefined],
+  ['我改名叫王雷以后运气好多了', undefined]
+])('102.7 · 中间没有标点，后面的话不进名字 %s', (input, value) => expect(name(input)).toBe(value));
+test.each([
+  ['叫我小雷就行，我全名王雷', '小雷'],
+  ['我全名王雷，叫我小雷就行', '小雷'],
+  ['我叫小雷，我全名王雷', '小雷'],
+  ['叫我豆豆吧，我真名王雷，别说出去', '豆豆'],
+  ['Call me Kate. My full name is Katherine Chen.', 'Kate'],
+  ['My real name is Katherine, but call me Kate', 'Kate'],
+  ["I'm Amy but call me Ames", 'Ames'],
+  ['别叫我小雷了，我全名王雷', '王雷'],
+  ['我叫做黃詠詩，不過你叫我詩詩就得啦', '詩詩'],
+  ['我全名王雷', '王雷']
+])('102.7 · 证件上的名字不换掉想要的称呼 %s', (input, value) => expect(name(input)).toBe(value));
+test('102.7 · 已经记着称呼时，说全名不换掉它，说想怎么被叫才换', () => {
+  const known = (input: string) =>
+    proposals(input, new Date(), undefined, undefined, undefined, undefined, '小雷').find(f => f.key === 'name')?.value;
+  for (const input of ['我全名王雷', '我的真名是王雷', 'My full name is Katherine Chen.'])
+    expect(known(input)).toBeUndefined();
+  expect(known('我全名王雷，叫我阿雷吧')).toBe('阿雷');
+  expect(known('我改名了，现在叫王雷')).toBe('王雷');
+  expect(known('别叫我小雷了，我全名王雷')).toBe('王雷');
+});
