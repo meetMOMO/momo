@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { signupNoticeVersion, type NoticeState, type RecoveryCode } from '@meetmomo/momo-contract';
 import { accessCopy, signupCopy, watchNotice } from '@meetmomo/momo-wording';
 import { accountCopy } from './account-copy';
-import { api, RequestError, unanswered } from './chat-api';
+import { api, keepAsking, RequestError, unanswered } from './chat-api';
 import { Modal } from './overlays';
 import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
@@ -15,17 +15,21 @@ export function useNotice(language: UiLanguage) {
   const [staff, setStaff] = useState<boolean>();
   useEffect(() => {
     if (!serverBuild) return;
-    const controller = new AbortController();
-    const ask = () =>
-      api<NoticeState>('/notice', 'GET', undefined, controller.signal)
+    let asking: AbortController | undefined;
+    // What was true a while ago may not be now.
+    const unknown = () => setStaff(undefined);
+    const ask = () => {
+      asking?.abort();
+      const { signal } = (asking = new AbortController());
+      keepAsking<NoticeState>('/notice', signal, unknown)
         .then(state => setStaff(state.staff))
-        // What was true a while ago may not be now.
-        .catch(() => !controller.signal.aborted && setStaff(undefined));
-    void ask();
+        .catch(() => signal.aborted || unknown());
+    };
+    ask();
     const timer = window.setInterval(ask, askEvery);
     window.addEventListener('focus', ask);
     return () => {
-      controller.abort();
+      asking?.abort();
       window.clearInterval(timer);
       window.removeEventListener('focus', ask);
     };

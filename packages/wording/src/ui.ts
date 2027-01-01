@@ -110,7 +110,7 @@ const table = {
     cancel: '取消',
     removed: '会话已移除。',
     logout: '退出 {user}',
-    createConversationFailed: '没能新建会话，请检查连接后重试。',
+    createConversationFailed: '没能确认新会话建好没有。请检查连接，没看到新会话再试一次。',
     removeConfirm: '撤销本会话访问并移除消息？所有窗口都将无法再读取这段会话。',
     removeFailed: '会话移除失败，请重试。',
     logoutFailed: '退出失败，请检查连接。',
@@ -215,7 +215,8 @@ const table = {
     cancel: 'Cancel',
     removed: 'Conversation removed.',
     logout: 'Log out {user}',
-    createConversationFailed: 'Could not start a new conversation. Check the connection and try again.',
+    createConversationFailed:
+      'Could not confirm the new conversation. Check the connection, and try again if you don’t see it.',
     removeConfirm:
       'Revoke access to this conversation and remove its messages? No window will be able to read it afterward.',
     removeFailed: 'Could not remove the conversation. Try again.',

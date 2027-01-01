@@ -56,3 +56,34 @@ test('001.11 · 网络一回来马上再问，只问一次；明确的拒绝不�
   await expect(keepAsking('/conversations', new AbortController().signal)).rejects.toMatchObject({ status: 401 });
   expect(asked).toHaveLength(before + 2);
 });
+
+test('001.11 · 一直没有答复也不报错时，网络一回来马上重新问，不用等到三十秒；没有 AbortSignal.any 的浏览器也一样', async () => {
+  const any = AbortSignal.any;
+  Reflect.deleteProperty(AbortSignal, 'any');
+  try {
+    const silent = vi.fn(
+      (_: string, { signal }: RequestInit) =>
+        new Promise<Response>((_, fail) => signal!.addEventListener('abort', () => fail(signal!.reason)))
+    );
+    vi.stubGlobal('fetch', silent);
+    let missed = 0;
+    const page = new AbortController();
+    const reply = keepAsking<{ user: string }>('/conversations', page.signal, () => missed++);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(silent).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(silent).toHaveBeenCalledTimes(2);
+    expect(missed).toBe(0);
+    // Without that it gives up by itself.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(missed).toBe(1);
+    silent.mockResolvedValue(Response.json({ user: 'local:xiaoyu' }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await reply).toEqual({ user: 'local:xiaoyu' });
+    expect(silent).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    Object.assign(AbortSignal, { any });
+  }
+});

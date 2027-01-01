@@ -800,7 +800,7 @@ const recovery = {
     message: '消息',
     signup: '有邀请码，注册新账号',
     create: '新建会话',
-    failed: '没能新建会话，请检查连接后重试。',
+    failed: '没能确认新会话建好没有。请检查连接，没看到新会话再试一次。',
     limited: '尝试次数过多，请稍后再试。',
     expired: /登录已过期或已在别处结束/,
     fresh: '请先设一个新口令'
@@ -810,7 +810,7 @@ const recovery = {
     message: 'Message',
     signup: 'I have an invitation code',
     create: 'New conversation',
-    failed: 'Could not start a new conversation. Check the connection and try again.',
+    failed: 'Could not confirm the new conversation. Check the connection, and try again if you don’t see it.',
     limited: 'Too many attempts. Try again later.',
     expired: /Your login has expired or ended elsewhere/,
     fresh: 'Choose a new password first'
@@ -955,6 +955,87 @@ test('001.11 · 登录失效后服务器正好在重启：等的时候不丢没�
   await page.locator('input[name="password"]').fill('sample-password');
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(box).toHaveValue('今天路过一片银杏林。');
+});
+
+test('001.11 · 连不上的那会儿登录失效了，再读账号时才发现：写明已过期，没发出去的字还在', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [{ ...conversation }] });
+  await page.goto('/');
+  const box = page.getByLabel('消息', { exact: true });
+  await box.fill('今天路过一片银杏林。');
+  // Nothing else finds out before.
+  let refusal: number | undefined = 503;
+  let asked = 0;
+  await page.route('**/api/local/conversations', route => {
+    if (route.request().method() !== 'GET' || !refusal) return route.fallback();
+    asked++;
+    return route.fulfill({ status: refusal, json: { error: 'unavailable' } });
+  });
+  // Opening these reads the account again.
+  await page.getByRole('button', { name: '智能体设置' }).click();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  refusal = 401;
+  await expect(status(page).filter({ hasText: '登录已过期或已在别处结束' })).toBeVisible(soon);
+  refusal = undefined;
+  await page.locator('input[name="user"]').fill('xiaoyu');
+  await page.locator('input[name="password"]').fill('sample-password');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(box).toHaveValue('今天路过一片银杏林。');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+for (const signedIn of [true, false])
+  test(`001.11 · 旧一点的浏览器没有 AbortSignal.any：${signedIn ? '直接进到对话' : '看得到注册入口，也能登录'}，能打字聊天`, async ({
+    page
+  }) => {
+    await page.addInitScript(() => void Reflect.deleteProperty(AbortSignal, 'any'));
+    const state = await mockServer(page);
+    Object.assign(state, {
+      signedIn,
+      signupOpen: true,
+      onboarding: 'done',
+      conversations: [{ ...conversation }]
+    });
+    await page.goto('/');
+    if (!signedIn) {
+      await expect(page.getByRole('button', { name: '有邀请码，注册新账号' })).toBeVisible();
+      await signIn(page);
+    }
+    await page.getByLabel('消息', { exact: true }).fill('你好');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('我在听。')).toBeVisible();
+  });
+
+test('001.11, 503.7 · 重启时打开的页面：恢复后马上写明工作人员能看到聊天', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, {
+    signedIn: true,
+    staff: true,
+    onboarding: 'done',
+    conversations: [{ ...conversation }]
+  });
+  let down = true;
+  await page.route('**/api/local/**', route =>
+    down ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.fallback()
+  );
+  await page.goto('/');
+  await expect(status(page)).toHaveText('暂时连不上 Momo，正在重试…');
+  down = false;
+  await expect(page.getByLabel('消息', { exact: true })).toBeVisible(soon);
+  await expect(page.getByText('调试期间工作人员可以看到聊天内容')).toBeVisible(soon);
+});
+
+test('001.12 · 会话其实建好了，只是答复丢了：不说没建好，它自己出现在列表里，不用再建一个', async ({ page }) => {
+  const state = await mockServer(page);
+  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [{ ...conversation }] });
+  await page.goto(`/c/${conversation.id}`);
+  const list = page.locator('.chat-menu nav button');
+  await expect(list).toHaveCount(1);
+  state.lost = ['POST /conversations'];
+  await page.getByRole('button', { name: '新建会话' }).click();
+  await expect(toast(page)).toHaveText(recovery['zh-CN'].failed);
+  await expect(list).toHaveCount(2, soon);
+  expect(state.conversations).toHaveLength(2);
 });
 
 const minimax = { speechReceiver: 'https://api.minimax.cn/v1', speechService: 'minimax' } as const;

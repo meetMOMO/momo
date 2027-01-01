@@ -1,6 +1,6 @@
 import { callSign, VoiceInput, type CallState, type StopVoice } from './voice-input';
 import { ChannelsPanel, announceChange, useSpeech, tabId, type SpeechMode, type SpeechState } from './channels';
-import { api, keepAsking, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
+import { api, keepAsking, post, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
 import { AgentPanel, type Agent } from './agent-panel';
@@ -1377,6 +1377,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
       .catch(e => {
         if (controller.signal.aborted) return;
         setUnreachable(false);
+        // The login of the account on the page ended, and this read was the first to hear of it.
+        if (accountUser.current !== undefined && e instanceof RequestError && e.status === 401) return refresh(401);
         stopVoice();
         setActiveThreads({});
         setCallThreads({});
@@ -1470,10 +1472,10 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     setMenuOpen(false);
     try {
       if (!settled && account?.onboarding === 'pending') {
-        await api('/onboarding', 'POST', { action: 'skip' });
+        await post('/onboarding', { action: 'skip' });
         announceChange('onboarding');
       }
-      const { id } = await api<{ id: string }>('/conversations', 'POST');
+      const { id } = await post<{ id: string }>('/conversations');
       // Without it in the list the page would show the welcome screen until the list has been read again.
       const made = { id, created_at: new Date().toISOString(), client: 'web' as const, name: null };
       setAccount(previous => previous && { ...previous, conversations: [made, ...previous.conversations] });
@@ -1484,7 +1486,11 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
       // What this login still needs shows once the account has been read again.
       else if (e instanceof RequestError && accessErrors.some(reason => reason === e.code)) bump(i => i + 1);
       else if (e instanceof RequestError && e.status === 429) notify.failed(accountCopy[language].limited);
-      else notify.failed(uiText(language, 'createConversationFailed'));
+      else {
+        // It may have been made all the same. Then it shows once the list has been read again.
+        bump(i => i + 1);
+        notify.failed(uiText(language, 'createConversationFailed'));
+      }
     } finally {
       setCreating(false);
     }
