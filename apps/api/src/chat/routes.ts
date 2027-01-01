@@ -199,11 +199,38 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const app = new Hono<{ Variables: { session: Session } }>();
   const voices = voiceRoom(engine);
   const attempts = loginLimiter(() => engine.clock().getTime());
+  // Wrong tries by where they come from, whatever the name (MOMO-US-404). Every name has a budget of its own, and every
+  // try costs a password hash. A family or an office shares an address, so there is room for more than one of them.
+  const sources = loginLimiter(() => engine.clock().getTime(), 60);
   const wrongCodes = loginLimiter(() => engine.clock().getTime());
   const passes = handoffs(() => engine.clock().getTime());
   const newcomers = loginLimiter(() => engine.clock().getTime(), 20, 60 * 60_000);
   // Only a server has a proxy in front that replaces the header. Elsewhere anyone could write it.
   const source = (c: Context) => (server ? sourceOf(c.req.header('X-Forwarded-For')) : 'local');
+  // One try at an account with a password or a recovery code. By the name the client typed and where it came from, so
+  // guesses against one account share a budget and nobody can lock the owner out from somewhere else, and by where it came
+  // from alone. Both are counted before any credential work.
+  const guess = (c: Context, user: unknown) => {
+    const from = source(c);
+    const name = `${from} ${typeof user === 'string' ? user.trim().toLowerCase().slice(0, 64) : ''}`;
+    attempts.take(name);
+    try {
+      sources.take(from);
+    } catch (error) {
+      attempts.release(name);
+      throw error;
+    }
+    return {
+      right() {
+        attempts.clear(name);
+        sources.release(from);
+      },
+      none() {
+        attempts.release(name);
+        sources.release(from);
+      }
+    };
+  };
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof Refused) return c.json({ error: error.reason }, 403);
@@ -247,11 +274,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     });
   app.post('/login', async c => {
     const { app: phone, ...body } = z.looseObject({ app: appClient.optional() }).parse(await c.req.json());
-    // Count by the name the client typed and where it came from, so guesses against one account share a budget and
-    // nobody can lock the owner out from somewhere else (MOMO-US-404).
-    const typed = typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : '';
-    const name = `${source(c)} ${typed}`;
-    attempts.take(name);
+    const tried = guess(c, body.user);
     let user: string;
     let timezone: string | undefined;
     let credential: number | undefined;
@@ -275,10 +298,10 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     } catch (error) {
       // A malformed request, an outage or asking to register where nobody can is not a password guess, and must not lock
       // the name for its owner.
-      if (!(error instanceof Denied) || error.status === 403) attempts.release(name);
+      if (!(error instanceof Denied) || error.status === 403) tried.none();
       throw error;
     }
-    attempts.clear(name);
+    tried.right();
     requireAdmission(engine, user);
     if (phone) return c.json((await keepPhone(phone, user, region, timezone, credential)) satisfies AppTokens);
     const { restricted } = await keepPage(c, user, region, timezone, credential);
@@ -334,16 +357,15 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   if (config.local)
     app.post('/recover', async c => {
       const body = z.looseObject({}).parse(await c.req.json());
-      const name = `${source(c)} ${typeof body.user === 'string' ? body.user.trim().toLowerCase().slice(0, 64) : ''}`;
-      attempts.take(name);
+      const tried = guess(c, body.user);
       let code: string;
       try {
         code = await recoverAccount(db, body);
       } catch (error) {
-        if (!(error instanceof Denied)) attempts.release(name);
+        if (!(error instanceof Denied)) tried.none();
         throw error;
       }
-      attempts.clear(name);
+      tried.right();
       return c.json({ code } satisfies RecoveryCode);
     });
   if (server) {

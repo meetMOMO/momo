@@ -45,6 +45,7 @@ async function local(t: TestContext) {
     asUser(db, `local:${user}`, async tx => (await tx.execute(statement)).rows as any[]);
   return {
     db,
+    engine,
     app,
     key,
     request,
@@ -462,4 +463,32 @@ test('401.2 · 过大的请求在核对账号之前就被拒绝，不占猜测�
     cookie
   );
   assert.equal(longest.status, 202);
+});
+
+test('014.4、404.9 · 一个来源换着账号名试，登录和恢复码合起来 60 次后被拒绝；成功的和格式不对的不算，别的来源不受影响', async t => {
+  const { db, engine, key, name, advance } = await local(t);
+  const server = chatRoutes(engine, { local: true, key, server: { idleMs: 3_600_000, maxMs: 3_600_000 } }, () => {});
+  const post = async (path: string, body: object, source = '203.0.113.1') =>
+    (
+      await server.request(path, {
+        method: 'POST',
+        headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', 'X-Forwarded-For': source },
+        body: JSON.stringify(body)
+      })
+    ).status;
+  const user = name();
+  const password = randomUUID();
+  await localLogin(db, { user, password, register: true });
+  const right = (source?: string) => post('/login', { user, password }, source);
+  const wrong = (source?: string) => post('/login', { user: name(), password: randomUUID() }, source);
+  const wrongCode = () => post('/recover', { user: name(), code: 'AAAA-AAAA-AAAA-AAAA-AAAA', next: randomUUID() });
+  // Every name is tried once, so none of them reaches a limit of its own.
+  for (let i = 0; i < 59; i++) assert.equal(await (i % 2 ? wrongCode() : wrong()), 401);
+  for (let i = 0; i < 3; i++) assert.equal(await right(), 200);
+  for (let i = 0; i < 3; i++) assert.equal(await post('/login', { user: name() }), 400);
+  assert.equal(await wrong(), 401);
+  assert.deepEqual([await wrong(), await wrongCode(), await right()], [429, 429, 429]);
+  assert.deepEqual([await right('203.0.113.2'), await wrong('203.0.113.2')], [200, 401]);
+  advance(15 * 60_000 + 1000);
+  assert.equal(await right(), 200);
 });
