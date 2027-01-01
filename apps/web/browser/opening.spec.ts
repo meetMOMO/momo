@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { button as named, released, setup, start } from './voice-fixture.ts';
 
 // MOMO-US-308 in the browser: the question waits for a quiet moment, takes neither focus nor draft, and every button does
 // what it says. Whether and when there is a question is the server's decision (openings.integration.ts).
@@ -120,6 +121,35 @@ test('308.9 · 等回复时不出现，回复到了才出现', async ({ page }) 
   await expect(card(page)).toHaveCount(0);
   server.pending = [];
   await page.reload();
+  await expect(card(page)).toBeVisible();
+});
+
+test('308.9 · 通话时不出现，挂断以后才出现', async ({ page }) => {
+  await setup(page);
+  let inbox: object[] = [];
+  let asked = 0;
+  await page.route('**/api/local/channels', route => {
+    if (inbox.length) asked++;
+    return route.fulfill({
+      json: {
+        user: 'local:demo',
+        available: { input: true, greeting: true, speech: false },
+        greeting: true,
+        speech: false,
+        paused: false,
+        plans: true,
+        timezone: 'Asia/Shanghai',
+        inbox
+      }
+    });
+  });
+  await start(page);
+  inbox = [opening];
+  // The page has heard of it, twice.
+  await expect.poll(() => asked, { timeout: 15000 }).toBeGreaterThan(1);
+  await expect(card(page)).toHaveCount(0);
+  await named(page, '挂断').click();
+  await released(page);
   await expect(card(page)).toBeVisible();
 });
 

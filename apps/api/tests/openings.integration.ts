@@ -442,6 +442,35 @@ test('308.6 · 撤回或关掉长期记忆后不再显示问句，结束和改�
   assert.equal(await shown(), undefined);
   assert.deepEqual((await s.file()).openings, []);
 });
+test('308.6 · 变化通知只说有变化，日志里没有问句', async t => {
+  const s = await setup(t);
+  const plan = await s.plan();
+  const notice = async () => {
+    const reader = (await s.a.request('/events')).body!.getReader();
+    const { value } = await reader.read();
+    await reader.cancel();
+    return new TextDecoder().decode(value);
+  };
+  const before = await notice();
+  s.at(nine);
+  const logged: string[] = [];
+  const write = process.stdout.write;
+  process.stdout.write = ((chunk, ...rest) => {
+    logged.push(String(chunk));
+    return (write as any).call(process.stdout, chunk, ...rest);
+  }) as typeof process.stdout.write;
+  t.after(() => (process.stdout.write = write));
+  assert.equal(await s.speak(), true);
+  process.stdout.write = write;
+  assert.ok(!logged.join('').includes('面试'));
+  const asked = await notice();
+  assert.match(asked, /event: account/);
+  assert.notEqual(asked, before);
+  await s.act(plan, 'end');
+  const ended = await notice();
+  assert.notEqual(ended, asked);
+  for (const text of [before, asked, ended]) assert.doesNotMatch(text, /面试|顺利/);
+});
 for (const name of ['改期', '结束', '撤回', '忘记'] as const)
   test(`308.6 · 还没回复的一句，安排${name}后消失，不能再回复`, async t => {
     const s = await setup(t);
