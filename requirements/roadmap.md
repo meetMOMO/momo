@@ -59,6 +59,8 @@
 - **故障告警和密钥管理。** [412](stories/server/MOMO-US-412-fault-alerts.md) 已写好，等验收，要先部署带它的版本，填值班群的地址，再定服务器外的检查放在哪里。[413](stories/server/MOMO-US-413-secret-care.md) 的提交检查和两条更换命令已写好，等验收，线上要先部署带它们的版本才能用。没有打开服务器外的检查，就不知道每周 99% 的可用性有没有达到。
 - **打开注册时自动核对。** 206 AC5 已实现。少了值班表、送到过值班群的测试通知、核对过的求助热线、36 小时内的异地备份或 409 的结论，新的注册就停下。
 
+从空服务器到发出邀请码要做的事，按顺序写在[开放清单](../docs/first-invitations.md)里，和[邀请文案](../docs/invitation.md)一样还是草稿，等负责人核对。
+
 邀请开始后，启动 [201 AC3 的连续 168 小时观测](stories/release/MOMO-US-201-evaluation.md#验收标准)，并按 [213](stories/release/MOMO-US-213-model-recheck.md) 定期重测外部模型。第一批只开放打字。要开放说话或朗读，按[渠道启用条件](verification-report.md#渠道启用条件)单独决定。
 
 ## 3 一个新入口

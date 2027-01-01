@@ -71,7 +71,10 @@ case "$all" in
     if [ -e databases ]; then grep -vx "$name" databases >left; mv left databases; fi ;;
   *'-d postgres -f -') cat >swap; if [ -e public-after ]; then mv public-after public; fi ;;
   *'from admin.invitations where used>0'*) cat public 2>/dev/null || echo f ;;
-  *"admin.switch_on('debug')"*) echo f ;;
+  *"admin.switch_on('"*) echo f ;;
+  *admin.issue_invitation*) echo 'AAAA-BBBB-CCCC-DDDD 00000000-0000-4000-8000-000000000001' ;;
+  *admin.revoke_invitation*) echo t ;;
+  *' ollama list') echo 'qwen3:8b 500a1f067a9f' ;;
   *signup-check.js*) cat missing 2>/dev/null || true ;;
   *'momo-server:v0 test -f apps/admin-api/dist/watch.js' | *'momo-server:v0 test -f apps/admin-api/dist/duty-test.js') exit 1 ;;
   *'admin node apps/admin-api/dist/duty-test.js'*)

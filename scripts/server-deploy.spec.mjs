@@ -603,6 +603,45 @@ test('206.5 · 值班表、值班群、后台网址、测试通知缺一样就�
   assert.doesNotMatch(it.run('signup', 'open').stdout, /从备份恢复/);
 });
 
+test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；写的公开镜像和部署用的一样', async t => {
+  const guide = readFileSync(join(root, 'docs/first-invitations.md'), 'utf8');
+  const images = [...guide.matchAll(/\b(?:postgres|ollama\/ollama):[\w.-]+/g)].map(([name]) => name);
+  const used = [...read('compose.yaml').matchAll(/image: ((?:postgres|ollama\/ollama):\S+)/g)].map(match => match[1]);
+  assert.deepEqual(new Set(images), new Set(used));
+  for (const [, file] of guide.matchAll(/^cp (\S+) \S+$/gm)) assert.ok(existsSync(join(folder, file)), file);
+  const known = new Set(
+    read('.env.example')
+      .match(/^(?:# ?)?(?:MOMO|COMPOSE)_[A-Z_]+(?==)/gm)
+      .map(name => name.replace(/^# ?/, ''))
+  );
+  for (const [name] of guide.matchAll(/\b(?:MOMO|COMPOSE)_[A-Z_]+/g)) assert.ok(known.has(name), name);
+  for (const [, name] of guide.matchAll(/^pnpm (\S+)$/gm))
+    assert.ok(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts[name], name);
+
+  const { server: robot, taken, port } = await fakeGroup();
+  t.after(() => robot.close());
+  const it = deployed(t);
+  const settings = {
+    MOMO_SESSION_KEY: '',
+    COMPOSE_PROFILES: 'gpu',
+    MOMO_SAFETY_MODEL: 'qwen3:8b',
+    MOMO_OLLAMA_DIGEST: '500a1f067a9f',
+    MOMO_ADMIN_NOTIFY_URL: `http://127.0.0.1:${port}/first`,
+    MOMO_ADMIN_NOTIFY_KIND: 'feishu'
+  };
+  const others = it.lines('.env').filter(line => !(line.split('=')[0] in settings));
+  it.write('.env', ...others, ...Object.entries(settings).map(pair => pair.join('=')));
+  const own = { '<版本>': 'v1', '<账号名>': 'first', '<编号>': '00000000-0000-4000-8000-000000000001' };
+  const commands = [...guide.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
+  for (const needed of ['duty test', 'signup open', 'invite 1 7']) assert.ok(commands.includes(needed), needed);
+  const run = waiting(it);
+  for (const command of commands) {
+    const { status, output } = await run(...command.split(' ').map(word => own[word] ?? word));
+    assert.equal(status, 0, `${command}\n${output}`);
+  }
+  assert.equal(taken.length, 1);
+});
+
 test('402 · 说明和提示里写的 Docker Compose 命令，在服务器上照着运行都带着版本，读不出设置时看得到 Docker 说的原因', t => {
   const it = deployed(t);
   const typed = command => {
