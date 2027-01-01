@@ -27,7 +27,7 @@ import {
 } from '@meetmomo/momo-core';
 import type { CorrectionProposal, PersonRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
-import { knowsCity, memoryList, savedFacts, type Source } from './memory.js';
+import { colorOf, knowsCity, memoryList, namingColor, savedFacts, type Source } from './memory.js';
 import { said } from './notes.js';
 import { allDates } from './understanding.js';
 
@@ -207,16 +207,17 @@ export async function planAmend(tx: Transaction, t: Source, a: Account, at: Date
 async function ownFact(tx: Transaction, t: Source, saidAt: Date, at: Date, timezone: string | null) {
   const city = corrections(t.input, saidAt, timezone).find(c => c.kind === 'value');
   if (city?.kind === 'value' && (await knowsCity(tx, t, city.wrong))) return true;
-  const wrong = misstatement(t.input);
+  const facts = await memoryList(tx, at);
+  const wrong = misstatement(await namingColor(tx, t, colorOf(facts), at));
   const stated = wrong ? proposals(wrong.text, at).filter(({ value }) => value !== null) : [];
   if (!stated.length) return false;
   // What is denied has to be what is on record, or something else was misstated: “我住在桂花园，不是梅花园” with 杭州 saved. Several
   // interests can be right at the same time, so the wrong one has to be named. There is one of each of the others.
-  return (await memoryList(tx, at)).some(
+  return facts.some(
     ({ fact_key: key, value, active }) =>
       active &&
       !!value &&
-      (wrong!.denied.length || key === 'preference'
+      ((wrong!.denied.length && !(wrong!.about && key === 'color')) || key === 'preference'
         ? denies(wrong!, value) && stated.some(fact => fact.key === key)
         : stated.some(fact => fact.key === key && fact.value !== value))
   );

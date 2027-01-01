@@ -68,6 +68,7 @@ nav a {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.4rem;
   padding: 0.4rem 0.6rem;
   border-radius: 0.5rem;
   color: inherit;
@@ -503,6 +504,12 @@ legend {
   }
   .stack td:empty {
     display: none;
+  }
+  dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  dd {
+    margin-bottom: 0.5rem;
   }
   .shell,
   .chat {

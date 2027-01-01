@@ -18,6 +18,23 @@ MOMO_APP_SERVER=http://10.0.2.2:4870 pnpm exec expo run:android
 
 开发版的名字是「Momo 开发版」，可以连没有加密的地址。它不能发给别人。
 
+没有 CocoaPods 也能在 iPhone 模拟器里看页面，让 GitHub 编一个。文件只留 3 天，里面没有手表 App，只连这台电脑上的 `http://localhost:4870`：
+
+```bash
+gh workflow run mobile.yml --ref <分支> -f simulator=true
+gh run download <运行编号> -n momo-simulator
+```
+
+解开以后把「Momo 开发版」拖进模拟器。以后只改了页面就不用再编：在 `apps/mobile` 里把页面代码打包成 `main.jsbundle`，换掉 App 里的同名文件，重新签名再装一次。
+
+```bash
+MOMO_APP_WATCH=0 pnpm exec expo export:embed --platform ios --dev false --entry-file node_modules/expo-router/entry.js --bundle-output <Momo.app 的位置>/main.jsbundle
+codesign --force --sign - --preserve-metadata=entitlements,identifier <Momo.app 的位置>
+xcrun simctl install booted <Momo.app 的位置>
+```
+
+改了原生模块、图标或 `app.config.ts`，还是要重新编。
+
 ## 构建要发出去的版本
 
 | 变量              | 填什么                                                              |
@@ -118,7 +135,7 @@ ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0 node scripts/check-app.mjs 
 
 它解开安装包，查有没有密钥、测试账号、开发地址、不加密的连接、多出来的系统权限和调试证书，也查安卓的蓝牙搜索有没有声明不用来定位、位置权限是不是到安卓 11 为止，还有 iPhone 包里的手表 App 在不在，编号、版本和服务器对不对得上。有一项不对就不要发。
 
-改到 App 的 PR 会在 GitHub 上[用同样的步骤编译两个安装包](../.github/workflows/mobile.yml)并做这项检查，用的是假地址和临时证书。它能提前发现编译不过和多出来的权限，不能代替对正式安装包的检查。
+改到 App 的 PR 会在 GitHub 上[用同样的步骤编译两个安装包](../.github/workflows/mobile.yml)并做这项检查，用的是假地址和临时证书。它能提前发现编译不过和多出来的权限，不能代替对正式安装包的检查。PR 里的安卓包只编译 arm64 这一种处理器，合进 main 以后四种都编译。
 
 ## 发给受邀的人
 

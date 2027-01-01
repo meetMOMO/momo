@@ -4,6 +4,7 @@ import { clean } from './clean';
 import type { Voices } from '@meetmomo/momo-contract';
 import { mockServer } from './mock';
 import { alert, status, toast } from '../browser/overlays.ts';
+import { microphone, released, signal, start } from '../browser/voice-fixture.ts';
 
 // MOMO-US-401 AC4, AC5 and MOMO-US-408 AC7 against the built server page.
 const dist = new URL('../dist-server/', import.meta.url);
@@ -957,6 +958,33 @@ test('013.6 · 停止回复后说明一直在，聊天、输入和其他入口�
   await page.getByRole('button', { name: '投诉与退出' }).click();
   await expect(panel.getByRole('combobox', { name: '涉及' })).toHaveValue('content');
   await expect(panel.locator('option[value="age"]')).toHaveCount(0);
+});
+
+test('002、611.4 · 求助提示里的电话点一下就能拨，重新打开也一样；普通回复里的号码还是文字', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = await mockServer(page);
+  state.onboarding = 'done';
+  state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
+  const help = '有眼前的危险时，请立即拨打 110 或 120，也可以拨打 12356（2026-12-24 核对过）。';
+  const kinds = ['normal', 'crisis', 'safe', 'fault'] as const;
+  kinds.forEach((kind, n) =>
+    state.replies.push({
+      reply_id: `10000000-0000-4000-8000-00000000000${n}`,
+      client_message_id: `20000000-0000-4000-8000-00000000000${n}`,
+      input: '你好',
+      reply: help,
+      kind
+    } as (typeof state.replies)[number])
+  );
+  await signIn(page);
+  for (const kind of kinds) {
+    const reply = page.locator(`[data-reply-kind="${kind}"] .reply-row p`);
+    await expect(reply).toHaveText(help);
+    const numbers = reply.getByRole('link');
+    await expect(numbers).toHaveText(kind === 'normal' ? [] : ['110', '120', '12356']);
+    if (kind !== 'normal') await expect(numbers.last()).toHaveAttribute('href', 'tel:12356');
+  }
+  await clean(page, 'numbers to call');
 });
 
 for (const reason of ['suspended', 'paused'] as const)
@@ -1996,4 +2024,51 @@ test('MOMO-US-411 AC2 · the picker fits a phone', async ({ page }) => {
   for (const part of [picker, services, list])
     expect(await part.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   await expect(picker.getByRole('button', { name: '使用这个音色' })).toBeInViewport();
+});
+
+test('405.3 · 识别失败、超时、同时太多和没有听清都写明，只问一次，什么都不发，已打的字还在，可以接着打', async ({
+  page,
+  browserName
+}) => {
+  // The made-up microphone was written for Chromium. The nightly run opens this page in WebKit and Firefox too.
+  test.skip(browserName !== 'chromium');
+  const state = await mockServer(page);
+  Object.assign(state, { signedIn: true, onboarding: 'done' });
+  state.available = { greeting: false, speech: false, input: true };
+  state.conversations.push({ id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' });
+  await microphone(page);
+  let asked = 0;
+  let answer: { status?: number; json: object } = { json: {} };
+  await page.route('**/api/local/transcribe', route => {
+    asked++;
+    return route.fulfill(answer);
+  });
+  await page.goto('/');
+  const box = page.getByLabel('消息', { exact: true });
+  await box.fill('打到一半');
+  for (const [reply, notice] of [
+    [{ status: 503, json: { error: 'unavailable' } }, '语音识别失败'],
+    [{ status: 504, json: { error: 'timeout' } }, '语音识别超时'],
+    [{ status: 429, json: { error: 'unavailable' } }, '语音识别失败'],
+    [{ json: { text: ' ' } }, '没有听清，请重新录音']
+  ] as const) {
+    answer = reply;
+    const before = asked;
+    await start(page, '录音');
+    await expect(page.getByText(notice)).toHaveCount(0);
+    await signal(page, 'segment');
+    await page.getByRole('button', { name: '结束录音', exact: true }).click();
+    await expect(page.getByText(notice)).toBeVisible();
+    await released(page);
+    await expect(box).toHaveValue('打到一半');
+    expect(asked).toBe(before + 1);
+  }
+  await clean(page, 'a failed recording');
+  expect(state.turns).toEqual([]);
+  await box.fill('打到一半，接着打完');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.mine')).toHaveText('打到一半，接着打完');
+  expect(state.turns).toHaveLength(1);
+  expect(asked).toBe(4);
+  expect(state.unexpected).toEqual([]);
 });

@@ -232,7 +232,7 @@ test('记忆日期、问候和智能体设置中的朗读选项跟随界面语�
 
   await expect(page.getByRole('heading', { name: /^Memory & data/ })).toBeVisible();
   await expect(page.getByText('Favorite color · purple', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Source message #7.*12\/17\/2026/)).toBeVisible();
+  await expect(page.getByText(/Source message #7.*Dec 17, 2026/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh memory', exact: true })).toBeVisible();
 
   await page.getByLabel('Interface language', { exact: true }).selectOption('zh-CN');

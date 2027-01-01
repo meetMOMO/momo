@@ -254,27 +254,30 @@ export const uiWording: Wording<typeof table> = {
 };
 export type UiKey = keyof (typeof table)['zh-CN'];
 const formats = new Map<string, Intl.DateTimeFormat>();
-// When something happened, as in “12/31 14:20”, with the year if it was another one. The lists of conversations call each one
-// by when it was started: a number would move on to another conversation as soon as one is removed.
-export const when = (language: UiLanguage, time: string) => {
+function written(language: UiLanguage, time: string, clock: boolean) {
   const date = new Date(time);
   // The format refuses what is not a date, and one bad line would take the whole page with it.
   if (Number.isNaN(date.getTime())) return String(date);
-  const year = date.getFullYear() !== new Date().getFullYear();
+  const year = !clock || date.getFullYear() !== new Date().getFullYear();
   // Making one of these takes longer than everything else a line of the list needs, and the list is drawn again with each
   // letter typed. One belongs to the time zone it was made in, and a page can stay open on a journey.
-  const key = `${language}${year}${date.getTimezoneOffset()}`;
+  const key = `${language}${clock}${year}${date.getTimezoneOffset()}`;
   let format = formats.get(key);
   if (!format)
     formats.set(
       key,
       (format = new Intl.DateTimeFormat(language, {
         ...(year ? { year: 'numeric' } : {}),
-        month: 'numeric',
+        // In English “1/2” is January to some readers and February to others.
+        month: language === 'en' ? 'short' : 'numeric',
         day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
+        ...(clock ? { hour: '2-digit', minute: '2-digit' } : {})
       }))
     );
   return format.format(date);
-};
+}
+// When something happened, as in “12/31 14:20”, with the year if it was another one. The lists of conversations call each one
+// by when it was started: a number would move on to another conversation as soon as one is removed.
+export const when = (language: UiLanguage, time: string) => written(language, time, true);
+// The day alone, always with its year.
+export const day = (language: UiLanguage, time: string) => written(language, time, false);

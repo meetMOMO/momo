@@ -67,7 +67,11 @@ const describe = (item: MemoryProposal) =>
 // server's. This page only shows them and asks first.
 export default function Memory() {
   const router = useRouter();
-  const { delete: wanted, note: opened } = useLocalSearchParams<{ delete?: string; note?: string }>();
+  const {
+    delete: wanted,
+    note: opened,
+    waiting: first
+  } = useLocalSearchParams<{ delete?: string; note?: string; waiting?: string }>();
   const { data, error, reload } = useLoaded<MemoryStatus>('/memory');
   const { busy, error: problem, run } = useWork();
   const [plan, setPlan] = useState<DeletionPlan>();
@@ -200,9 +204,23 @@ export default function Memory() {
   const traits = candidates.filter(
     (item): item is Trait => item.kind === 'trait' && item.state === 'confirmed' && !!item.proposal
   );
+  const proposals = (
+    <>
+      <Words kind="heading">
+        {text.proposals}
+        {waiting.length ? ` · ${waiting.length}` : ''}
+      </Words>
+      {!waiting.length && <Words kind="note">{text.noProposals}</Words>}
+      {waiting.map(item => (
+        <Proposal key={`${item.id}/${item.revision}`} item={item} act={act} busy={busy} />
+      ))}
+    </>
+  );
   return (
     <Page>
       <Stack.Screen options={{ title: text.title }} />
+      {/* Opened from the chat's line about them, they come first, as the note that was just kept does. */}
+      {first && settings?.enabled && proposals}
       <Words>{text.description}</Words>
       <Problem error={error} retry={reload} />
       <Problem error={problem} />
@@ -261,14 +279,7 @@ export default function Memory() {
       )}
       {settings?.enabled && (
         <>
-          <Words kind="heading">
-            {text.proposals}
-            {waiting.length ? ` · ${waiting.length}` : ''}
-          </Words>
-          {!waiting.length && <Words kind="note">{text.noProposals}</Words>}
-          {waiting.map(item => (
-            <Proposal key={`${item.id}/${item.revision}`} item={item} act={act} busy={busy} />
-          ))}
+          {!first && proposals}
           {decided.length > 0 && <Words kind="heading">{text.confirmed}</Words>}
           {decided.map(item => (
             <Card key={item.id}>

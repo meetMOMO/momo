@@ -8,6 +8,44 @@ import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
 
+// Nobody has pressed anything yet on a page that has just opened, and it leaves the focus alone. Not asked of the browser:
+// Firefox before 120 does not say. A screen reader may press a button with a click alone.
+let used = false;
+for (const kind of ['pointerdown', 'keydown', 'click'])
+  window.addEventListener(kind, () => (used = true), { capture: true, once: true });
+export const pressed = () => used;
+// A step of getting in replaces the one before it, and the button that was pressed goes with it. So the focus moves to the
+// new heading, or somebody who hears the page is left with nothing, and the title of the page names the step. `about` is the
+// id of what has to be heard with it.
+export function StepHeading({
+  id,
+  children,
+  name = children,
+  about
+}: {
+  id?: string;
+  children: string;
+  name?: string;
+  about?: string;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (pressed()) heading.current?.focus();
+  }, []);
+  useEffect(() => {
+    const before = document.title;
+    document.title = `${name} · Momo`;
+    return () => {
+      document.title = before;
+    };
+  }, [name]);
+  return (
+    <h1 id={id} ref={heading} tabIndex={-1} aria-describedby={about}>
+      {children}
+    </h1>
+  );
+}
+
 // Who can read along (MOMO-US-503), and the filing numbers of this server. Asked again now and then, because staff can be
 // shut out or let in while a page is open. Until the server has answered, and on a developer's machine, the fixed line stands.
 const askEvery = 5 * 60_000;
@@ -78,6 +116,11 @@ export function AgreeNotice({
 }) {
   const text = accessCopy[language].agree;
   const { notice, errors } = signupCopy[language];
+  const heading = useRef<HTMLHeadingElement>(null);
+  // It may also come while somebody writes, and then it leaves them where they are.
+  useEffect(() => {
+    if (pressed() && document.activeElement === document.body) heading.current?.focus();
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   async function submit(event: FormEvent) {
@@ -97,7 +140,9 @@ export function AgreeNotice({
   }
   return (
     <form className="signup-form access-panel" onSubmit={submit} aria-labelledby="agree-title">
-      <h2 id="agree-title">{text.title}</h2>
+      <h2 id="agree-title" ref={heading} tabIndex={-1}>
+        {text.title}
+      </h2>
       <p>{text.intro}</p>
       <section className="signup-notice">
         <ul>
@@ -189,7 +234,7 @@ export function NewPasswordForm({
   return (
     <form className="signup-form" onSubmit={submit} aria-labelledby="fresh-title">
       <div>
-        <h1 id="fresh-title">{text.title}</h1>
+        <StepHeading id="fresh-title">{text.title}</StepHeading>
         <p>{text.intro}</p>
       </div>
       <PasswordFields language={language} />
@@ -251,7 +296,7 @@ export function RecoverForm({
   return (
     <form className="signup-form" onSubmit={submit} aria-labelledby="recover-title">
       <div>
-        <h1 id="recover-title">{text.title}</h1>
+        <StepHeading id="recover-title">{text.title}</StepHeading>
         <p>{text.intro}</p>
       </div>
       <label>
@@ -286,9 +331,13 @@ export function RecoveryCodeCard({ language, code, done }: { language: UiLanguag
         done();
       }}
     >
-      <h1 id="code-title">{text.title}</h1>
+      {/* Nothing says an <output> that is already filled when it appears, and the next stop is the box below it. */}
+      <StepHeading id="code-title" about="code-itself">
+        {text.title}
+      </StepHeading>
       <output className="recovery-code" aria-label={text.label}>
-        {code}
+        {/* Not the <output>, whose label would be read in place of the code. */}
+        <span id="code-itself">{code}</span>
       </output>
       <ul className="recovery-lines">
         {text.lines.map(line => (

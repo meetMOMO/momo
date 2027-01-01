@@ -117,7 +117,7 @@ export const devicesCopy: Record<UiLanguage, Copy> = {
     open: 'Devices & logins',
     title: 'Devices and logins',
     intro:
-      'Every page, phone and xiaozhi device logged in to this account. Stop any you don’t recognize; it ends within seconds.',
+      'Every page, phone and Xiaozhi device logged in to this account. Stop any you don’t recognize; it ends within seconds.',
     close: 'Close',
     loading: 'Loading…',
     clients: { web: 'Web page', ios: 'iPhone', android: 'Android phone', device: 'Xiaozhi device' },
@@ -144,9 +144,9 @@ export const devicesCopy: Record<UiLanguage, Copy> = {
       `Recordings would now go to ${receiver}, which is not what you agreed to. It does not listen until you agree again.`,
     agree: 'Agree and keep using it',
     link: {
-      title: 'Link a xiaozhi device',
+      title: 'Link a Xiaozhi device',
       trial: 'Trial: invented accounts only. Please don’t say anything real about yourself.',
-      closed: 'This server does not take xiaozhi devices yet.',
+      closed: 'This server does not take Xiaozhi devices yet.',
       steps: [
         'Connect the device to Wi-Fi. While setting it up, open “Advanced” and change the OTA address to the one below.',
         'After it restarts, the device shows and reads out six digits.',

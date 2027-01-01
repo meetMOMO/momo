@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, accountChannel, apiSound, chatApi, localChat } from './chat-api';
+import { api, accountChannel, apiSound, chatApi, limit, localChat } from './chat-api';
 import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { notify } from './overlays';
 import { localSpeakerEmbedding } from './voice-input';
-import { openingCopy } from '@meetmomo/momo-wording';
+import { openingCopy, when } from '@meetmomo/momo-wording';
 import type { Opening } from './opening';
 import type { Channels, MemoryStatus, RelationType, SpeakerModel, VoiceService } from '@meetmomo/momo-contract';
 import { usableSpeakerAudio, SpeakerVerifier } from './speaker-verification';
@@ -246,10 +246,10 @@ export function ChannelsPanel({
     async function load() {
       if (reading) return;
       reading = true;
+      // A stalled status check must not keep the previous microphone permission alive indefinitely.
+      const answer = limit(5000, guard.signal);
       try {
-        // A stalled status check must not keep the previous microphone permission alive indefinitely.
-        const signal = AbortSignal.any([guard.signal, AbortSignal.timeout(5000)]);
-        const next = await api<Channels>('/channels', 'GET', undefined, signal);
+        const next = await api<Channels>('/channels', 'GET', undefined, answer.signal);
         if (guard.signal.aborted) return;
         if (next.user !== user) {
           reset();
@@ -283,6 +283,7 @@ export function ChannelsPanel({
           setStatus(undefined);
         }
       } finally {
+        answer.end();
         reading = false;
       }
     }
@@ -511,13 +512,9 @@ function SpeakerVerificationPanel({
     const loadPeople = async () => {
       if (reading) return;
       reading = true;
+      const answer = limit(5000, abort.signal);
       try {
-        const result = await api<Partial<MemoryStatus>>(
-          '/memory',
-          'GET',
-          undefined,
-          AbortSignal.any([abort.signal, AbortSignal.timeout(5000)])
-        );
+        const result = await api<Partial<MemoryStatus>>('/memory', 'GET', undefined, answer.signal);
         if (abort.signal.aborted) return;
         const current = confirmedPeople(result);
         setAllowed(!!current);
@@ -541,6 +538,7 @@ function SpeakerVerificationPanel({
           void suspend();
         }
       } finally {
+        answer.end();
         reading = false;
       }
     };
@@ -590,14 +588,10 @@ function SpeakerVerificationPanel({
       speaker.restoreIdentityState({ ...account.state, known, enabled: true });
       speaker.identityCurrent = async () => {
         if (signal.aborted) return false;
+        const answer = limit(5000, signal);
         try {
           // A participant or a graph node may have been withdrawn since the last panel refresh.
-          const settings = await api<Partial<MemoryStatus>>(
-            '/memory',
-            'GET',
-            undefined,
-            AbortSignal.any([signal, AbortSignal.timeout(5000)])
-          );
+          const settings = await api<Partial<MemoryStatus>>('/memory', 'GET', undefined, answer.signal);
           if (signal.aborted) return false;
           const graph = confirmedPeople(settings);
           if (!graph) {
@@ -611,6 +605,8 @@ function SpeakerVerificationPanel({
           if ((await account.current()) && !signal.aborted) return true;
         } catch {
           /* Unavailable storage cannot authorize a stale binding. */
+        } finally {
+          answer.end();
         }
         invalid();
         return false;
@@ -925,7 +921,7 @@ function SpeakerVerificationPanel({
                     {text.speakerCandidate(candidate.count)} ·{' '}
                     {candidate.expiresAt === 0
                       ? text.speakerAfterHangup
-                      : `${text.speakerExpiry} ${new Date(candidate.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-CN')}`}
+                      : `${text.speakerExpiry} ${when(language, new Date(candidate.expiresAt).toISOString())}`}
                   </span>
                   {!later.includes(candidate.id) && <strong>{text.speakerNew}</strong>}
                   <button

@@ -187,6 +187,27 @@ export async function hear(
   }
 }
 
+// A recording is in memory from its first byte until it was heard. 90 seconds are 5.8 MB, the same again while the parts
+// are joined, and 14.4 MB more when it goes to an outside service (a WAV file, its Base64, the request and its bytes). The
+// API needs up to 180 MB without any and may use 512 MB (deploy/server/compose.yaml): 180 + 8 × 26 = 388 MB, and the rest
+// is for calls. An account has two, because the page sends the next words of a call while the last ones are being heard.
+const places = { account: 2, all: 8 };
+const taken = new Map<string, number>();
+function takePlace(user: string) {
+  const own = taken.get(user) ?? 0;
+  const all = [...taken.values()].reduce((sum, count) => sum + count, 0);
+  if (own >= places.account || all >= places.all) {
+    logger.warn('transcription_refused', { reason: own >= places.account ? 'account_busy' : 'all_busy' });
+    return;
+  }
+  taken.set(user, own + 1);
+  return () => {
+    const left = taken.get(user)! - 1;
+    if (left) taken.set(user, left);
+    else taken.delete(user);
+  };
+}
+
 type PcmProcessor = (pcm: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<Transcript | SpeakerResult>;
 
 async function processPcm(
@@ -208,6 +229,10 @@ async function processPcm(
     if (model && (!engine.transcribe || !engine.speakerEmbedding || model !== engine.speakerModel))
       throw new Denied(404);
   };
+  const leave = takePlace(session.user);
+  // Free again in seconds, unlike the 429 of a daily limit, so the phone API can tell an app to try again.
+  if (!leave)
+    return Response.json({ error: 'busy' }, { status: 429, headers: { 'Cache-Control': 'private, no-store' } });
   const timeout = AbortSignal.timeout(model ? 5_000 : 30_000);
   const until = AbortSignal.any([request.signal, timeout]);
   const watch = watchClaim(verify, until, engine.recheckMs);
@@ -251,6 +276,7 @@ async function processPcm(
     if (watch.revoked.aborted) throw new Denied(401);
     throw error;
   } finally {
+    leave();
     watch.stop();
     signal.removeEventListener('abort', cancelRead);
     cancelRead();

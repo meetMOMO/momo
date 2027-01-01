@@ -29,6 +29,17 @@ test('308.8 · 用英文回答时，连着问句一起用英文写', () => {
     `You asked me: ${asked}\nMy answer: Great!`
   );
 });
+test('308.8 · 隔了一天才回答时，间隔标记在这句回答前面，日期写在规则前面', () => {
+  const gaps = ['', '〔系统附注：和上面的对话隔了 1 天〕'];
+  const prompt = { ...base, asked: question, history: [{ input: '我明天要面试', reply: '加油哦。' }], gaps };
+  expect(conversation(prompt).at(-1)!.content).toBe(`${gaps[1]}\n${answer}`);
+  const [system] = conversation({
+    ...prompt,
+    now: '当地是 2027-01-07。',
+    opening: { title: '面试', fact: '问过。', rule: '这句话就是回答。' }
+  });
+  expect(system!.content.endsWith('当地是 2027-01-07。\n这句话就是回答。')).toBe(true);
+});
 test('308.8 · 再聊下去，问句还在当时的位置，没问过的照旧', () => {
   const history = [
     { input: '还行吧', reply: '辛苦了。', asked: question },

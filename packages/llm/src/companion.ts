@@ -12,6 +12,7 @@ import {
   defaultManner,
   defaultVoice,
   englishPreference,
+  gapRule,
   hearsOut,
   leansOnCompanion,
   memoryNoteRule,
@@ -34,6 +35,7 @@ import {
   truthfulIdentity,
   unsavedSensitive,
   withoutForgetting,
+  withoutGapMarks,
   withoutHumanClaim,
   withoutInventedLife,
   withheldNote,
@@ -334,6 +336,9 @@ export function conversation(prompt: Prompt): Message[] {
   if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN', troubled(prompt)));
   if (prompt.mood && prompt.mood !== 'neutral') guidance.push(moodRule(prompt.mood, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
+  // These change with every message, so they come last: everything before them stays the same and a service can go on using it.
+  if (prompt.gaps) guidance.push(gapRule[english ? 'en' : 'zh-CN']);
+  if (prompt.now) guidance.push(prompt.now);
   if (prompt.opening) guidance.push(prompt.opening.rule);
   const messages: Message[] = [{ role: 'system', content: guidance.join('\n') }];
   // A question of its own goes where Momo said it. Without it “还行吧” answers nothing. Some services take no two messages
@@ -355,6 +360,8 @@ export function conversation(prompt: Prompt): Message[] {
     messages.at(-1)!.content = english
       ? `You asked me: ${prompt.asked}\nMy answer: ${prompt.input}`
       : `你问我：${prompt.asked}\n我的回答：${prompt.input}`;
+  for (const [i, message] of messages.filter(({ role }) => role === 'user').entries())
+    if (prompt.gaps?.[i]) message.content = `${prompt.gaps[i]}\n${message.content}`;
   return messages;
 }
 
@@ -388,7 +395,7 @@ const askedIn = (input: string) => (!/\p{Script=Han}/u.test(input) && /[a-z]/i.t
 export function prepareDraft(prompt: Prompt, original: string) {
   const { input, history } = prompt;
   const language = prompt.language ?? askedIn(input);
-  let draft = shapeDraft(prompt, original);
+  let draft = shapeDraft(prompt, prompt.gaps ? withoutGapMarks(original) : original);
   // Last, so that nothing below can cut these sentences off again. “我已经忘掉了” is never true here, because nothing is
   // deleted from the chat (MOMO-US-114). A written answer that explains how to delete things is left as it is.
   const asked = prompt.memoryNote === 'undeleted';
@@ -514,7 +521,7 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (
     !en &&
     facts.length === 1 &&
-    /^(?:我?(?:最早|最初|一开始|上一次|上次|搬家前|以前|之前|现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})我?|我)(?:居)?住在?哪(?:儿|里|个城市)?(?:吗|呢|来着)?$/.test(
+    /^(?:我?(?:最早|最初|一开始|上一次|上次|搬家前|以前|之前|现在|目前|昨天|昨日|前天|明天|后天|(?:(?:\d{4}|[去今前])年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})我?|我)(?:居)?住在?哪(?:儿|里|个城市)?(?:吗|呢|来着)?$/.test(
       question
     )
   )

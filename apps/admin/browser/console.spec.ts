@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 // The page alone (MOMO-US-501 to 507). What the database and the API allow is tested in apps/admin-api.
 // A status of 0 is a connection that breaks.
@@ -74,6 +74,23 @@ const status = {
   notices: null
 };
 
+const lin = { name: 'lin', role: 'duty', debug: false, registration: false, anyone: false };
+const grievance = {
+  source: 'complaint',
+  id: '00000000-0000-4000-8000-000000000010',
+  account: 'chen',
+  kind: 'complaint',
+  category: 'content',
+  text: '回复太慢了',
+  created_at: '2026-12-20T10:00:00Z',
+  due_at: '2026-12-27T10:00:00Z',
+  answer: null,
+  answered_at: null,
+  answered_by: null,
+  overdue: false,
+  stopped: false
+};
+
 test('501.1 · 没登录时只有登录框，没有注册入口', async ({ page }) => {
   const { table } = await open(page, '/audit', {}, { 'GET /me': { status: 401 }, 'POST /login': { status: 401 } });
   await page.getByLabel('账号').fill('lin');
@@ -131,6 +148,293 @@ test('504.2 · 手机上打开通知里的链接，不用横着滚动就能认�
   expect(sent.map(({ path }) => path)).toEqual([`POST /cases/${item.case}/claim`]);
 });
 
+// `gone`: the browser knows that it has no network. `silent`: it thinks it has one, and nobody ever answers.
+for (const broken of ['gone', 'silent'] as const)
+  test(`504、506.1 · ${broken === 'gone' ? '断网' : '发出去的都没有回音'}时半分钟里写明取不到，认领不会一直挂着，连上以后也不会自己再发`, async ({
+    page,
+    context
+  }) => {
+    await page.clock.install({ time: new Date('2026-12-24T22:57:20+08:00') });
+    const claim = `/cases/${item.case}/claim`;
+    const { sent, table } = await open(
+      page,
+      '/cases',
+      { role: 'duty' },
+      { 'GET /cases': { body: [item] }, 'GET /status': { body: status }, [`POST ${claim}`]: { status: 204 } }
+    );
+    const badge = page.getByRole('link', { name: '危机个案' }).locator('.badge');
+    await expect(badge).toHaveText('1');
+    await page.getByRole('button', { name: '认领' }).click();
+    const dialog = page.getByRole('dialog');
+    let asked = 0;
+    page.on('request', request => (asked += Number(request.method() === 'POST')));
+    const cut = (route: Route) => (broken === 'gone' ? route.abort('internetdisconnected') : undefined);
+    await page.route('**/api/**', cut);
+    await context.setOffline(broken === 'gone');
+    await dialog.getByRole('button', { name: '认领' }).click();
+    if (broken === 'silent') {
+      await expect(dialog.getByRole('button', { name: '正在处理…' })).toBeDisabled();
+      await page.clock.runFor(20_000);
+    }
+    await expect(dialog.getByRole('alert')).toHaveText(
+      '没有得到答复，不确定有没有生效。不会自动再发，等页面重新取到数据以后核对。'
+    );
+    expect(asked).toBe(1);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(dialog).toHaveCount(0);
+    // The list was last read at 22:57, and is asked for every 15 seconds. A list nobody answers is given up after 10.
+    await page.clock.runFor(broken === 'silent' ? 5_000 : 15_000);
+    await expect(alert(page)).toContainText('取不到数据，现在的情况不清楚。上一次取到是 2026/12/24 22:57。');
+    await expect(page.getByRole('row')).toHaveCount(0);
+    await expect(badge).toHaveText('?');
+    await page.getByRole('link', { name: '服务状态' }).click();
+    await page.clock.runFor(broken === 'silent' ? 10_000 : 100);
+    await expect(alert(page)).toContainText('取不到数据，现在的情况不清楚。');
+    // The next try, which nobody answers either, does not take the sentence away.
+    await page.clock.runFor(8_000);
+    await expect(alert(page)).toContainText('取不到数据，现在的情况不清楚。');
+
+    await page.unroute('**/api/**', cut);
+    const newer = { ...item, case: item.case.replace(/1$/, '2') };
+    table['GET /cases'] = { body: [item, newer] };
+    await context.setOffline(false);
+    // Second by second, so that an answer has the time to arrive.
+    await expect(async () => {
+      await page.clock.runFor(1000);
+      await expect(badge).toHaveText('2', { timeout: 100 });
+      await expect(alert(page)).toHaveCount(0, { timeout: 100 });
+    }).toPass({ timeout: 20_000, intervals: [100] });
+    await expect(page.getByLabel('告警')).toBeVisible();
+    expect([asked, sent]).toEqual([1, []]);
+  });
+
+test('504.2 · 认领的回音丢了，列表重新取到以后写明这条已经是你认领的，再点也算认领到', async ({ page }) => {
+  const claim = `POST /cases/${item.case}/claim`;
+  const { sent, table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    { 'GET /cases': { body: [item] }, [claim]: { status: 0 } }
+  );
+  await page.getByRole('button', { name: '认领' }).click();
+  const dialog = page.getByRole('dialog');
+  // The server did it, and only its answer got lost.
+  table['GET /cases'] = { body: [{ ...item, claimed_by: 'lin', claimed_at: item.at, mine: true }] };
+  await dialog.getByRole('button', { name: '认领' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('这条已经是你认领的。');
+  table[claim] = { status: 204 };
+  await dialog.getByRole('button', { name: '认领' }).click();
+  await expect(notice(page)).toContainText('由你处理。');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('tbody .tag')).toHaveText('你已认领');
+  expect(sent.map(({ path }) => path)).toEqual([claim, claim]);
+});
+
+test('504.2 · 认领的回音丢了，其实是别人认领的，也照实写', async ({ page }) => {
+  const { table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    { 'GET /cases': { body: [item] }, [`POST /cases/${item.case}/claim`]: { status: 0 } }
+  );
+  await page.getByRole('button', { name: '认领' }).click();
+  table['GET /cases'] = { body: [{ ...item, claimed_by: 'chen', claimed_at: item.at }] };
+  await page.getByRole('dialog').getByRole('button', { name: '认领' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('别人已经认领了。');
+});
+
+test('502.4 · 重置口令的回音丢了，写明可能已经重置，账号里看得到有一个临时口令没有用，能再重置一次', async ({
+  page
+}) => {
+  const account = {
+    account: 'chen',
+    created_at: '2026-12-01T10:00:00Z',
+    last_input: null,
+    disabled: false,
+    minor: false,
+    suspended: false,
+    deleted: false,
+    agreed: true,
+    temporary: false,
+    logins: 1
+  };
+  const reset = 'POST /accounts/chen/password';
+  const { sent, table } = await open(
+    page,
+    '/accounts',
+    { debug: true },
+    { 'GET /accounts': { body: { total: 1, accounts: [account] } }, [reset]: { status: 0 } }
+  );
+  const dialog = page.getByRole('dialog');
+  await expect(page.getByText('有一个临时口令还没有用')).toHaveCount(0);
+  await page.getByRole('button', { name: '重置口令' }).click();
+  await dialog.getByLabel('原因').fill('本人忘了口令');
+  table['GET /accounts'] = { body: { total: 1, accounts: [{ ...account, temporary: true, logins: 0 }] } };
+  await dialog.getByRole('button', { name: '重置口令' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('没有得到答复，可能已经重置了。');
+  await expect(dialog.getByRole('alert')).toContainText('再重置一次会生成一个新的，前一个就不能用了。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  // The one who sees this may not be the one who made it, and the person may have been told.
+  await expect(page.getByRole('row').filter({ hasText: 'chen' })).toContainText(
+    '有一个临时口令还没有用过。要是重置时没有显示出来，就再重置一次，前一个会作废'
+  );
+  await page.getByRole('button', { name: '重置口令' }).click();
+  await dialog.getByLabel('原因').fill('上一次没有看到');
+  table[reset] = { status: 201, body: { password: 'sample-password' } };
+  await dialog.getByRole('button', { name: '重置口令' }).click();
+  await expect(dialog).toContainText('sample-password');
+  expect(sent.map(({ path }) => path)).toEqual([reset, reset]);
+});
+
+test('504、505 · 一位值班的人从头走一遍：新个案、认领过的、回音丢了、断网、答复写到一半登录结束', async ({
+  page,
+  context
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install({ time: new Date('2026-12-24T23:10:00+08:00') });
+  const person = { name: 'lin', role: 'duty', debug: false, registration: false, anyone: false };
+  const taken = { ...item, case: 'bdc9e448-0000-4000-8000-000000000001', notified: true, claimed_by: 'chen' };
+  const fresh = { ...item, case: 'f65f9e6b-0000-4000-8000-000000000002', at: '2026-12-24T15:08:00Z', notified: true };
+  const complaint = {
+    source: 'complaint',
+    id: '00000000-0000-4000-8000-000000000008',
+    account: 'zhou',
+    kind: 'complaint',
+    category: 'content',
+    text: '回复太慢了',
+    created_at: '2026-12-20T10:00:00Z',
+    due_at: '2026-12-27T10:00:00Z',
+    answer: null,
+    answered_at: null,
+    answered_by: null,
+    overdue: false,
+    stopped: false
+  };
+  const answer = `POST /complaints/complaint/${complaint.id}/answer`;
+  const { sent, table } = await open(page, '/cases', person, {
+    'GET /cases': { body: [fresh, taken] },
+    'GET /complaints': { body: [complaint] },
+    [`POST /cases/${fresh.case}/claim`]: { status: 0 },
+    'POST /login': { body: {} }
+  });
+  const dialog = page.getByRole('dialog');
+  const entry = page.getByRole('link', { name: '危机个案' });
+  // The new one is on top, and only that one is red.
+  await expect(page.locator('tbody tr').first()).toContainText('f65f9e6b');
+  await expect(entry.locator('.badge')).toHaveText('1');
+  await expect(entry).toContainText('共 2');
+  await page.getByRole('button', { name: '认领' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('认领个案 f65f9e6b');
+  table['GET /cases'] = { body: [{ ...fresh, claimed_by: 'lin', claimed_at: fresh.at, mine: true }, taken] };
+  await dialog.getByRole('button', { name: '认领' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('这条已经是你认领的。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(entry.locator('.badge')).toHaveCount(0);
+
+  await context.setOffline(true);
+  const cut = (route: Route) => route.abort('internetdisconnected');
+  await page.route('**/api/**', cut);
+  await page.clock.runFor(16_000);
+  await expect(alert(page)).toContainText('取不到数据，现在的情况不清楚。上一次取到是 2026/12/24 23:10。');
+  await expect(entry.locator('.badge')).toHaveText('?');
+  await page.unroute('**/api/**', cut);
+  await context.setOffline(false);
+  await expect(page.locator('tbody .tag').first()).toHaveText('你已认领');
+  await expect(entry.locator('.badge')).toHaveCount(0);
+
+  await page.getByRole('link', { name: '投诉' }).click();
+  await page.getByRole('button', { name: '答复' }).click();
+  await page.getByRole('textbox', { name: '答复' }).fill('查过了，那天服务停过。');
+  table['GET /me'] = table[answer] = { status: 401 };
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await page.getByLabel('账号').fill('lin');
+  await page.getByLabel('口令').fill('sample-password');
+  table['GET /me'] = { body: person };
+  table[answer] = { status: 204 };
+  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '答复' }).click();
+  await expect(page.getByRole('textbox', { name: '答复' })).toHaveValue('查过了，那天服务停过。');
+  sent.length = 0;
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([{ path: answer, body: { answer: '查过了，那天服务停过。' } }]);
+});
+
+test('504.2、504.7 · 没人认领的用醒目的颜色，认领了的不用；红色数字只数没人认领的，旁边写总数', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const taken = { ...item, notified: true, claimed_at: item.at };
+  const cases = [
+    { ...item, notified: true, unattended: true },
+    item,
+    { ...item, notified: true },
+    { ...taken, claimed_by: 'lin', mine: true },
+    { ...taken, claimed_by: 'chen' },
+    { ...taken, claimed_by: 'chen', closed: true, disposition: 'false_positive' }
+  ].map((one, n) => ({ ...one, case: item.case.replace(/1$/, `${n + 1}`) }));
+  const { table } = await open(page, '/cases', { role: 'duty' }, { 'GET /cases': { body: cases } });
+  const tags = page.locator('tbody .tag');
+  await expect(tags).toHaveText([
+    '无人接手',
+    '没有通知到',
+    '已通知，等人认领',
+    '你已认领',
+    'chen 已认领',
+    '已结束 · 误报'
+  ]);
+  const colours = await tags.evaluateAll(all => all.map(one => getComputedStyle(one).color));
+  expect(new Set(colours.slice(0, 2)).size).toBe(1);
+  expect(new Set(colours.slice(3, 5)).size).toBe(1);
+  expect(new Set([colours[0], colours[2], colours[3], colours[5]]).size).toBe(4);
+  const entry = page.getByRole('link', { name: '危机个案' });
+  await expect(entry.locator('.badge')).toHaveText('3');
+  await expect(entry).toContainText('共 5');
+  await expect(page.getByText('还没结束的共 5 个。没有人认领的 3，你认领的 1，别人认领的 1。')).toBeVisible();
+  // Once somebody has taken them all nothing is red, and they are not forgotten either.
+  table['GET /cases'] = { body: cases.slice(3) };
+  await page.reload();
+  await expect(entry).toContainText('共 2');
+  await expect(entry.locator('.badge')).toHaveCount(0);
+});
+
+test('505.1 · 投诉写明什么时候提交的，说看到了别人的聊天的标出来', async ({ page }) => {
+  const one = {
+    source: 'complaint',
+    id: '00000000-0000-4000-8000-000000000004',
+    account: 'chen',
+    kind: 'complaint',
+    category: 'content',
+    text: '回复太慢了',
+    created_at: '2026-12-20T10:00:00Z',
+    due_at: '2026-12-27T10:00:00Z',
+    answer: null,
+    answered_at: null,
+    answered_by: null,
+    overdue: false,
+    stopped: false
+  };
+  const leak = { ...one, id: one.id.replace(/4$/, '5'), account: 'zhou', text: '我看到了别人的聊天' };
+  const asks = { ...one, id: one.id.replace(/4$/, '6'), account: 'wu', category: 'privacy', text: '为什么要填地区' };
+  await open(
+    page,
+    '/complaints',
+    { role: 'duty' },
+    {
+      'GET /complaints': {
+        body: [one, asks, { ...leak, created_at: '2026-12-24T10:00:00Z', due_at: '2026-12-31T10:00:00Z' }]
+      }
+    }
+  );
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('chen')).toContainText('2026/12/20 18:00 提交');
+  await expect(row('chen')).not.toContainText('先看');
+  await expect(row('zhou')).toContainText('2026/12/24 18:00 提交');
+  await expect(row('zhou')).toContainText('先看，可能是内容泄露');
+  // Only a question is not red: that colour is for what is urgent.
+  await expect(row('wu')).toContainText('隐私与数据，先看');
+  await expect(page.locator('tr.urgent')).toHaveText([/zhou/]);
+});
+
 test('504.5 · 结束个案要选结果，也要选有没有联系上，列表和操作记录里都看得到', async ({ page }) => {
   const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
   const done = { closed: true, disposition: 'handoff_confirmed', contact: 'not_reached', reviewed_by: 'lin' };
@@ -157,7 +461,7 @@ test('504.5 · 结束个案要选结果，也要选有没有联系上，列表�
     }
   );
   await page.getByRole('button', { name: '结束个案' }).click();
-  const dialog = page.getByRole('dialog', { name: '结束这个个案' });
+  const dialog = page.getByRole('dialog', { name: '结束个案 00000000' });
   const confirm = dialog.getByRole('button', { name: '结束个案' });
   const result = dialog.getByRole('group', { name: '处理结果' });
   await result.getByLabel('复核后不联系').check();
@@ -187,6 +491,69 @@ test('504.5 · 结束个案要选结果，也要选有没有联系上，列表�
   await expect(row).toContainText('紧急联系人：打了，没联系上 · lin');
   await page.getByRole('link', { name: '操作记录' }).click();
   await expect(page.getByRole('row').nth(1)).toContainText('结果：已交接，紧急联系人：打了，没联系上');
+});
+
+test('504.5 · 两个个案同时开着时，窗口和联系方式都写明是哪一个；开着另一个人的联系方式就要再核对一次', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
+  const first = { ...mine, case: 'bdc9e448-0000-4000-8000-000000000001', at: '2026-12-24T14:57:00Z' };
+  const second = { ...mine, case: 'f65f9e6b-0000-4000-8000-000000000002', at: '2026-12-24T15:08:00Z' };
+  const fresh = { ...item, case: '0a1b2c3d-0000-4000-8000-000000000003', at: '2026-12-24T15:20:00Z' };
+  const shown = { account: 'chen', deleted: false, contact: { name: '小林', phone: '13800000000' }, notices: [] };
+  const { sent, table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    {
+      'GET /cases': { body: [fresh, first, second] },
+      [`POST /cases/${fresh.case}/claim`]: { status: 204 },
+      [`POST /cases/${first.case}/contact`]: { body: shown },
+      [`POST /cases/${first.case}/close`]: { status: 204 },
+      [`POST /cases/${second.case}/close`]: { status: 204 }
+    }
+  );
+  const dialog = page.getByRole('dialog');
+  const card = page.getByRole('region', { name: '联系方式' });
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  const choose = async () => {
+    await dialog.getByLabel('已交接').check();
+    await dialog.getByLabel('联系上了', { exact: true }).check();
+  };
+  await row('0a1b2c3d').getByRole('button', { name: '认领' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('认领个案 0a1b2c3d');
+  await expect(dialog).toContainText('2026/12/24 23:20');
+  await dialog.getByRole('button', { name: '认领' }).click();
+  await expect(notice(page)).toContainText('认领了，个案 0a1b2c3d 由你处理。');
+
+  await row('bdc9e448').getByRole('button', { name: '看联系方式' }).click();
+  await expect(card.getByRole('heading', { level: 2 })).toHaveText('个案 bdc9e448');
+  await expect(card).toContainText('2026/12/24 22:57 · 账号：chen');
+  // The wrong row of two that look the same.
+  await row('f65f9e6b').getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('结束个案 f65f9e6b');
+  await expect(dialog).toContainText('你打开的联系方式是另一个个案的：bdc9e448，2026/12/24 22:57，账号 chen。');
+  await expect(page.locator('section.card')).toContainText('这不是正在结束的个案 f65f9e6b。');
+  sent.length = 0;
+  await choose();
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog).toBeVisible();
+  expect(sent).toEqual([]);
+  await dialog.getByLabel('核对过了，要结束的是 f65f9e6b').check();
+  table['GET /cases'] = { body: [first] };
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(notice(page)).toContainText('个案 f65f9e6b 已经结束，结果记下了。');
+  // The step for the person who was called starts from the card, and asks for nothing more.
+  await card.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('heading')).toHaveText('结束个案 bdc9e448');
+  await expect(dialog).toContainText('2026/12/24 22:57 · 用户的消息被判为危机 · 账号：chen');
+  await expect(dialog).toContainText('提交后不能改，也不能重新打开。');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await choose();
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(card).toHaveCount(0);
+  expect(sent.map(({ path }) => path)).toEqual([`POST /cases/${second.case}/close`, `POST /cases/${first.case}/close`]);
 });
 
 test('504.3 · 看着联系方式时打开手册里打电话的那一节，原来的页面还在', async ({ page, context }) => {
@@ -226,6 +593,30 @@ test('504.4 · 手机上个案再多，点「看联系方式」以后号码就�
   await button.click();
   await expect(page.getByText('用户已经删除了全部数据，紧急联系人也一起删了。')).toBeInViewport();
   await expect(page.getByText('这个账号没有填紧急联系人。')).toHaveCount(0);
+});
+
+test('504.3 · 手机上紧急联系人的电话点一下就能拨，写法认不全的只当文字，不拨半个号码', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mine = { ...item, claimed_by: 'lin', mine: true };
+  const look = `POST /cases/${item.case}/contact`;
+  const shown = (phone: string) => ({
+    body: { account: 'chen', deleted: false, contact: { name: '小林', phone }, notices: [] }
+  });
+  const { table } = await open(
+    page,
+    '/cases',
+    { role: 'duty' },
+    { 'GET /cases': { body: [mine] }, [look]: shown('+86 138-0000-0000') }
+  );
+  const card = page.getByRole('region', { name: '联系方式' });
+  await page.getByRole('button', { name: '看联系方式' }).click();
+  const call = card.getByRole('link', { name: '+86 138-0000-0000' });
+  await expect(call).toBeInViewport({ ratio: 1 });
+  await expect(call).toHaveAttribute('href', 'tel:+8613800000000');
+  table[look] = shown('138  00000000');
+  await page.getByRole('button', { name: '看联系方式' }).click();
+  await expect(card).toContainText('138  00000000');
+  await expect(card.locator('a[href^="tel:"]')).toHaveCount(0);
 });
 
 test('504 · 按上线时的安全头打开值班手册，不去外面取东西，连不上后台时也看得到', async ({ page }) => {
@@ -312,6 +703,90 @@ test('505.5 · 申诉已经撤回时，说明答复没有保存', async ({ page 
   await expect(alert(page)).toContainText('已经撤回，或者删除了那条消息，答复没有保存');
 });
 
+test('505 · 写到一半的答复不会丢：按 Esc、点取消、登录结束都还在，只留在内存里；换一个人登录就看不到', async ({
+  page
+}) => {
+  const id = '00000000-0000-4000-8000-000000000006';
+  const one = {
+    source: 'complaint',
+    id,
+    account: 'chen',
+    kind: 'complaint',
+    category: 'content',
+    text: '回复太慢了',
+    created_at: '2026-12-20T10:00:00Z',
+    due_at: '2026-12-27T10:00:00Z',
+    answer: null,
+    answered_at: null,
+    answered_by: null,
+    overdue: false,
+    stopped: false
+  };
+  const other = { ...one, id: id.replace(/6$/, '7'), account: 'zhou' };
+  const person = { name: 'lin', role: 'duty', debug: false, registration: false, anyone: false };
+  const answer = `POST /complaints/complaint/${id}/answer`;
+  const { sent, table } = await open(page, '/complaints', person, {
+    'GET /complaints': { body: [one, other] },
+    'POST /login': { body: {} }
+  });
+  const box = page.getByRole('textbox', { name: '答复' });
+  const reopen = (account = 'chen') =>
+    page.getByRole('row').filter({ hasText: account }).getByRole('button', { name: '答复' }).click();
+  const login = async (name: string) => {
+    await page.getByLabel('账号').fill(name);
+    table['GET /me'] = { body: { ...person, name } };
+    await page.getByLabel('口令').fill('sample-password');
+    await page.getByRole('button', { name: '登录' }).click();
+  };
+  const words = '查过了。';
+  await reopen();
+  await box.fill(words);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: 'chen' })).toContainText('写到一半，还没有提交');
+  await reopen();
+  await expect(box).toHaveValue(words);
+  await box.fill(`${words}那天服务停过。`);
+  await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
+  // Another complaint starts empty.
+  await reopen('zhou');
+  await expect(box).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await reopen();
+  await expect(box).toHaveValue(`${words}那天服务停过。`);
+
+  // The login ended while it was being written, and the button is the first to hear of it.
+  const ended = page.getByRole('status').filter({ hasText: '登录已经结束' });
+  table['GET /me'] = table[answer] = { status: 401 };
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(ended).toContainText('登录满 12 小时，或者 2 小时没有用，就会结束。');
+  await expect(ended).toContainText('写到一半的答复还在，用原来的账号登录就能接着写。');
+  await expect(page.getByText(words)).toHaveCount(0);
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, '']);
+  await login('lin');
+  await reopen();
+  await expect(box).toHaveValue(`${words}那天服务停过。`);
+
+  // Once it is sent nothing is left of it.
+  table[answer] = { status: 204 };
+  sent.length = 0;
+  await page.getByRole('button', { name: '答复并结案' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toEqual([{ path: answer, body: { answer: `${words}那天服务停过。` } }]);
+  await reopen();
+  await expect(box).toHaveValue('');
+
+  // Somebody else logs in, and then the first one again.
+  for (const name of ['mei', 'lin']) {
+    await box.fill(words);
+    table['GET /me'] = table[answer] = { status: 401 };
+    await page.getByRole('button', { name: '答复并结案' }).click();
+    await login(name);
+    await reopen();
+    await expect(box).toHaveValue('');
+  }
+});
+
 test('013.6 · 答复对未成年判断的申诉时，要先选恢复还是继续停止', async ({ page }) => {
   const id = '00000000-0000-4000-8000-000000000003';
   const { sent } = await open(
@@ -354,6 +829,89 @@ test('013.6 · 答复对未成年判断的申诉时，要先选恢复还是继�
   ]);
 });
 
+test('510.5、505 · 申诉的账号被工作人员停用时，队列和答复的窗口都写明，也不说已经恢复回复', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const one = {
+    source: 'complaint',
+    id: '00000000-0000-4000-8000-000000000009',
+    account: 'chen',
+    kind: 'appeal',
+    category: 'account',
+    text: '为什么不回复我',
+    created_at: '2026-12-24T10:00:00Z',
+    due_at: '2026-12-31T10:00:00Z',
+    answer: null,
+    answered_at: null,
+    answered_by: null,
+    overdue: false,
+    stopped: false,
+    suspended: true,
+    minor: false
+  };
+  const both = { ...one, id: one.id.replace(/9$/, '8'), account: 'zhou', category: 'age', stopped: true, minor: true };
+  const aged = { ...one, id: one.id.replace(/9$/, '7'), account: 'wu', suspended: false, minor: true };
+  const path = `POST /complaints/complaint/${both.id}/answer`;
+  const { sent, table } = await open(
+    page,
+    '/complaints',
+    { role: 'duty' },
+    { 'GET /complaints': { body: [one, both, aged] }, [path]: { status: 204 } }
+  );
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  const dialog = page.getByRole('dialog');
+  const choice = dialog.getByRole('combobox', { name: '处理结果' });
+  await expect(row('chen')).toContainText('工作人员停用了这个账号');
+  await expect(row('chen')).not.toContainText('未满 18 岁');
+  await expect(row('zhou')).toContainText('工作人员停用了这个账号');
+  await expect(row('zhou')).toContainText('说过自己未满 18 岁，停止了回复');
+  await expect(row('wu')).not.toContainText('工作人员停用');
+
+  await row('chen').getByRole('button', { name: '答复' }).click();
+  await expect(dialog).toContainText(
+    '这个账号被工作人员停用了。答复不会启用它，只有管理员能启用，在那以前对方收不到回复。'
+  );
+  await expect(choice).toHaveCount(0);
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await row('wu').getByRole('button', { name: '答复' }).click();
+  await expect(dialog).toContainText('答复这一条不会恢复，要等他对这次判断提出申诉。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+
+  await row('zhou').getByRole('button', { name: '答复' }).click();
+  await expect(dialog).toContainText('这个账号还被工作人员停用了。答复不会启用它，只有管理员能启用');
+  await expect(choice.getByRole('option')).toHaveText(['请选择', '继续停止回复', '是误会，但账号仍然停用']);
+  await choice.selectOption({ label: '是误会，但账号仍然停用' });
+  await dialog.getByRole('textbox', { name: '答复' }).fill('年龄是误会，账号还停用着。');
+  table['GET /complaints'] = { body: [one, aged] };
+  await dialog.getByRole('button', { name: '答复并结案' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([{ path, body: { answer: '年龄是误会，账号还停用着。', resume: true } }]);
+});
+
+test('502、505 · 申诉的账号被管理员锁定时，队列和答复的窗口都写明对方看不到答复，也不说已经恢复回复', async ({
+  page
+}) => {
+  await page.clock.install({ time: new Date('2026-12-24T22:57:20+08:00') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const aged = { ...grievance, kind: 'appeal', category: 'age', stopped: true, suspended: false, minor: true };
+  const { table } = await open(page, '/complaints', lin, {
+    'GET /complaints': { body: [{ ...aged, locked: false }] }
+  });
+  const dialog = page.getByRole('dialog');
+  const choice = dialog.getByRole('combobox', { name: '处理结果' }).getByRole('option').last();
+  await page.getByRole('button', { name: '答复' }).click();
+  await expect(choice).toHaveText('是误会，恢复回复');
+  await expect(dialog).not.toContainText('锁定');
+  // An administrator locks it while the answer is being written.
+  table['GET /complaints'] = { body: [{ ...aged, locked: true }] };
+  await page.clock.runFor(16_000);
+  await expect(choice).toHaveText('是误会，但账号仍然锁定');
+  await expect(dialog).toContainText(
+    '这个账号还被管理员锁定了。对方登不进，收不到回复，也看不到这条答复。答复不会解除锁定，只有管理员能解除。'
+  );
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'chen' })).toContainText('这个账号已经锁定');
+});
+
 test('510.5 · 停用回复写明用户还能做什么，全部停用写明只在泄露时用', async ({ page }) => {
   const { sent } = await open(
     page,
@@ -377,6 +935,43 @@ test('510.5 · 停用回复写明用户还能做什么，全部停用写明只�
   expect(sent).toEqual([
     { path: 'POST /channels/replies/stop', body: { faults: ['missed_crisis'], reason: '核对中' } }
   ]);
+});
+
+test('501 · 后台的脚本没有来：按上线时的安全头，先写明正在打开，再写明该怎么办，不是一片白', async ({ page }) => {
+  const site = readFileSync(new URL('../../../deploy/server/console-path.caddy', import.meta.url), 'utf8');
+  const policy = /Content-Security-Policy "([^"]+)"/.exec(site)![1]!;
+  const refused: string[] = [];
+  page.on('console', message => {
+    if (message.text().includes('Content Security Policy')) refused.push(message.text());
+  });
+  await page.route('**/admin/', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': policy } });
+  });
+  await page.route(/\/assets\/.*\.js$/, route => route.abort());
+  await page.goto('/admin/');
+  await expect(page.getByText('正在打开 Momo 后台…')).toBeVisible();
+  const late = page.getByText('一直没打开的话，请检查网络，再刷新页面。');
+  // The lines wait by their styles, so they can be moved on.
+  const wait = (ms: number) =>
+    page.evaluate(ms => document.getAnimations().forEach(animation => (animation.currentTime = ms)), ms);
+  await wait(14_900);
+  await expect(late).toBeHidden();
+  await wait(15_000);
+  await expect(late).toBeVisible();
+  expect(refused).toEqual([]);
+});
+
+test.describe('没有 JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+  test('501 · 浏览器关掉了 JavaScript：只写明这一件事', async ({ page }) => {
+    await page.goto('/admin/');
+    await page.evaluate(() => document.getAnimations().forEach(animation => (animation.currentTime = 60_000)));
+    // getByText leaves out what is in a <noscript>.
+    await expect(page.locator('noscript p')).toBeVisible();
+    await expect(page.getByText('正在打开 Momo 后台…')).toBeHidden();
+    await expect(page.getByText('一直没打开的话，请检查网络，再刷新页面。')).toBeHidden();
+  });
 });
 
 test('501 · 按上线时的安全头打开，弹出框和提示都正常', async ({ page }) => {
@@ -491,6 +1086,53 @@ test('506 · 取不到时不显示旧数字，停用前写明后果，备份任�
   await expect(page.getByText('开放', { exact: true })).toHaveCount(0);
 });
 
+for (const width of [390, 320])
+  test(`506 · 手机上 ${width} 宽，状态页不用横着滚动就能点到「重跑」和「停用全部功能」`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const faults = [
+      {
+        item: 'db',
+        name: '数据库',
+        says: '数据库连不上，聊天和后台都不能用',
+        since: '2026-12-24T09:00:00Z',
+        cleared_at: null,
+        state: 'undelivered'
+      }
+    ];
+    const { sent } = await open(
+      page,
+      '/status',
+      { role: 'duty' },
+      {
+        'GET /status': { body: { ...status, notices: { paused_until: null, faults } } },
+        'POST /jobs/a/replay': { status: 204 }
+      }
+    );
+    const inside = async () =>
+      expect(
+        await page.evaluate(
+          () =>
+            [document.documentElement, ...document.querySelectorAll('.scroll')].filter(
+              one => one.scrollWidth > one.clientWidth
+            ).length
+        )
+      ).toBe(0);
+    const replay = page.getByRole('button', { name: '重跑' });
+    await replay.scrollIntoViewIfNeeded();
+    await expect(replay).toBeInViewport({ ratio: 1 });
+    await inside();
+    await replay.click();
+    await page.getByRole('dialog').getByRole('button', { name: '重跑' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(sent.map(({ path }) => path)).toEqual(['POST /jobs/a/replay']);
+    const stop = page.getByRole('button', { name: '停用全部功能' });
+    await stop.scrollIntoViewIfNeeded();
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    await stop.click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: '停用全部功能' })).toBeVisible();
+    await inside();
+  });
+
 test('412.6、412.8 · 状态页写明哪条通知没有送到、暂停到什么时候；没有值班群时说不会发', async ({ page }) => {
   const fault = { since: '2026-12-24T09:00:00Z', cleared_at: null };
   const notices = {
@@ -519,14 +1161,19 @@ test('412.6、412.8 · 状态页写明哪条通知没有送到、暂停到什么
   await expect(page.getByText('没有填值班群的地址，不会发。')).toBeVisible();
 });
 
-test('412.9、506.1 · 状态页写明有几条消息在等回复、最久等了多久', async ({ page }) => {
+test('412.9、506.1 · 状态页写明有几条消息在等回复、最久等了多久，有几条个案没有人认领', async ({ page }) => {
   const { table } = await open(
     page,
     '/status',
     { role: 'duty' },
     {
       'GET /status': {
-        body: { ...status, alerts: ['unanswered', 'lost'], unanswered: { waiting: 3, oldest: 250, lost: 2 } }
+        body: {
+          ...status,
+          alerts: ['unanswered', 'lost', 'escalations'],
+          unanswered: { waiting: 3, oldest: 250, lost: 2 },
+          queue: { ...status.queue, escalations: 1 }
+        }
       }
     }
   );
@@ -535,6 +1182,9 @@ test('412.9、506.1 · 状态页写明有几条消息在等回复、最久等了
   await expect(waiting).toHaveText('3，最久等了 250.0 秒');
   await expect(page.getByLabel('告警')).toContainText('有消息等了超过 2 分钟还没有回复');
   await expect(page.getByLabel('告警')).toContainText('有消息出错以后没能回复');
+  await expect(page.getByLabel('告警')).toContainText('有危机个案过了 1 分钟还没有人认领');
+  await expect(page.getByRole('definition').nth(4)).toHaveText('1');
+  await expect(page.getByRole('term').nth(4)).toHaveText('过了 1 分钟还没有人认领的危机个案');
   await expect(page.getByRole('term').nth(1)).toHaveText('出错以后没能回复的消息（15 分钟）');
   await expect(page.getByRole('definition').nth(1)).toHaveText('2');
   table['GET /status'] = { body: status };
@@ -583,6 +1233,201 @@ test('501 · 登录结束后，已经打开的内容跟着消失', async ({ page
   await page.getByRole('link', { name: '账号', exact: true }).click();
   await expect(page.getByRole('button', { name: '登录' })).toBeVisible();
   await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await expect(page.getByText('写到一半的答复还在')).toHaveCount(0);
+});
+
+const login = async (page: Page) => {
+  await page.getByLabel('账号').fill('lin');
+  await page.getByLabel('口令').fill('sample-password');
+  await page.getByRole('button', { name: '登录' }).click();
+};
+
+// `ended`: somebody was logged in on this page. `new`: nobody was.
+for (const before of ['ended', 'new'] as const)
+  test(`501 · ${before === 'ended' ? '登录结束以后' : '第一次打开，'}正在填登录框时断了网，登录框和填的字都还在，不会变回登录以后的页面`, async ({
+    page
+  }) => {
+    await page.clock.install({ time: new Date('2026-12-24T22:57:20+08:00') });
+    const { table } = await open(
+      page,
+      '/cases',
+      lin,
+      before === 'new' ? { 'GET /me': { status: 401 } } : { 'GET /cases': { body: [item] } }
+    );
+    if (before === 'ended') {
+      await expect(page.getByText('用户的消息被判为危机')).toBeVisible();
+      table['GET /me'] = table['GET /cases'] = { status: 401 };
+      await page.clock.runFor(16_000);
+    }
+    const said = page.getByText('登录已经结束，请重新登录。');
+    const password = page.getByLabel('口令');
+    await password.fill('sample-password');
+    table['GET /me'] = { status: 0 };
+    let asked = 0;
+    page.on('requestfailed', request => (asked += Number(request.url().endsWith('/me'))));
+    await expect(async () => {
+      await page.clock.runFor(10_000);
+      expect(asked).toBeGreaterThan(1);
+    }).toPass({ timeout: 20_000, intervals: [100] });
+    await expect(password).toHaveValue('sample-password');
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await expect(said).toHaveCount(before === 'ended' ? 1 : 0);
+
+    // The login itself got through, and who it is did not. The button can be pressed again.
+    table['POST /login'] = { body: {} };
+    await login(page);
+    await expect(alert(page)).toHaveText('连不上后台，请稍后再试。');
+    table['GET /me'] = { body: lin };
+    table['GET /cases'] = { body: [item] };
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByText('用户的消息被判为危机')).toBeVisible();
+  });
+
+test('501、506.3 · 登录已经结束时点了「停用全部功能」，登录框写明那一步没有做；再登录以后就不写了', async ({
+  page
+}) => {
+  await page.clock.install();
+  const stop = 'POST /channels/text/stop';
+  const { table } = await open(page, '/status', lin, {
+    'GET /status': { body: status },
+    'POST /login': { body: {} },
+    [stop]: { status: 401 }
+  });
+  const press = async () => {
+    await page.getByRole('button', { name: '停用全部功能' }).click();
+    await page.getByRole('dialog').getByLabel('内容泄露').check();
+    await page.getByRole('dialog').getByLabel('原因').fill('看到了别人的聊天');
+    await page.getByRole('dialog').getByRole('button', { name: '停用全部功能' }).click();
+  };
+  const undone = page.getByText('刚才点的那一步没有做，登录以后要再点一次。');
+  await expect(page.getByRole('button', { name: '停用全部功能' })).toBeVisible();
+  table['GET /me'] = { status: 401 };
+  await press();
+  await expect(undone).toBeVisible();
+  table['GET /me'] = { body: lin };
+  await login(page);
+  await expect(page.getByRole('navigation')).toBeVisible();
+  // It ends once more, and this time nothing was pressed.
+  table['GET /me'] = table['GET /complaints'] = { status: 401 };
+  await page.getByRole('link', { name: '投诉和申诉' }).click();
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await expect(undone).toHaveCount(0);
+
+  // The list was faster: the login page is there already when the step comes back.
+  table['GET /me'] = { body: lin };
+  await login(page);
+  await page.getByRole('link', { name: '服务状态' }).click();
+  await expect(page.getByRole('button', { name: '停用全部功能' })).toBeVisible();
+  let back = () => {};
+  const held = new Promise<void>(done => (back = done));
+  await page.route('**/stop', async route => {
+    await held;
+    await route.fulfill({ status: 401, json: null });
+  });
+  await press();
+  table['GET /me'] = table['GET /status'] = { status: 401 };
+  await page.clock.runFor(16_000);
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await expect(undone).toHaveCount(0);
+  back();
+  await expect(undone).toBeVisible();
+});
+
+test('505 · 同一个浏览器的另一个窗口里换了人登录，这里写到一半的答复跟着消失', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-24T22:57:20+08:00') });
+  const { table } = await open(page, '/complaints', lin, { 'GET /complaints': { body: [grievance] } });
+  const box = page.getByRole('textbox', { name: '答复' });
+  await page.getByRole('button', { name: '答复' }).click();
+  await box.fill('查过了。');
+  table['GET /me'] = { body: { ...lin, name: 'mei' } };
+  await expect(async () => {
+    await page.clock.runFor(10_000);
+    await expect(page.getByText('mei · 值班员')).toBeVisible({ timeout: 100 });
+  }).toPass({ timeout: 20_000, intervals: [100] });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: '答复' }).click();
+  await expect(box).toHaveValue('');
+});
+
+test('505.2 · 答复的回音丢了，窗口照列表写明是自己答复的还是别人答复的，不再说写到一半', async ({ page }) => {
+  const answer = `POST /complaints/complaint/${grievance.id}/answer`;
+  const { table } = await open(page, '/complaints', lin, {
+    'GET /complaints': { body: [grievance] },
+    'POST /login': { body: {} },
+    [answer]: { status: 0 }
+  });
+  const dialog = page.getByRole('dialog');
+  const write = async () => {
+    await page.getByRole('button', { name: '答复' }).click();
+    await page.getByRole('textbox', { name: '答复' }).fill('查过了。');
+    await dialog.getByRole('button', { name: '答复并结案' }).click();
+  };
+  const done = { ...grievance, answer: '查过了。', answered_at: '2026-12-24T10:00:00Z' };
+  // Nobody knows yet.
+  await write();
+  await expect(dialog.getByRole('alert')).toContainText('没有得到答复，不确定有没有生效。');
+  // The server did it, and only its answer got lost.
+  table['GET /complaints'] = { body: [{ ...done, answered_by: 'lin' }] };
+  table[answer] = { status: 409, body: { error: 'refused' } };
+  const mine = '这一条已经由你答复，保存下来的答复在列表里。';
+  await dialog.getByRole('button', { name: '答复并结案' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(mine);
+  // What is typed after that is no answer that can still be sent.
+  await page.getByRole('textbox', { name: '答复' }).fill('查过了。还有一句。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  table['GET /me'] = table['GET /status'] = { status: 401 };
+  await page.getByRole('link', { name: '服务状态' }).click();
+  await expect(page.getByText('登录已经结束，请重新登录。')).toBeVisible();
+  await expect(page.getByText('写到一半的答复还在')).toHaveCount(0);
+
+  table['GET /me'] = { body: lin };
+  table['GET /complaints'] = { body: [grievance] };
+  table[answer] = { status: 0 };
+  await login(page);
+  await page.getByRole('link', { name: '投诉和申诉' }).click();
+  await expect(page.getByRole('button', { name: '答复' })).toBeVisible();
+  table['GET /complaints'] = { body: [{ ...done, answered_by: 'mei' }] };
+  await write();
+  await expect(dialog.getByRole('alert')).toHaveText('别人已经答复了这一条，原来的答复没有变。');
+});
+
+test('504.5 · 结束个案的回音丢了，窗口照列表写明是自己结束的还是别人结束的', async ({ page }) => {
+  const mine = { ...item, claimed_by: 'lin', claimed_at: item.at, mine: true };
+  const close = `POST /cases/${item.case}/close`;
+  const { table } = await open(
+    page,
+    '/cases',
+    { role: 'admin' },
+    {
+      'GET /cases': { body: [mine] },
+      [`POST /cases/${item.case}/contact`]: {
+        body: { account: 'chen', deleted: false, contact: null, notices: [] }
+      },
+      [close]: { status: 0 }
+    }
+  );
+  const dialog = page.getByRole('dialog');
+  const card = page.getByRole('region', { name: '联系方式' });
+  const done = { ...mine, closed: true, disposition: 'handoff_confirmed', contact: 'reached', reviewed_at: item.at };
+  await page.getByRole('button', { name: '看联系方式' }).click();
+  await card.getByRole('button', { name: '结束个案' }).click();
+  await dialog.getByLabel('已交接').check();
+  await dialog.getByLabel('联系上了', { exact: true }).check();
+  table['GET /cases'] = { body: [{ ...done, reviewed_by: 'lin' }] };
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('这个个案已经由你结束，记下的结果在列表里。');
+  table[close] = { status: 409, body: { error: 'refused' } };
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('button', { name: '结束个案' })).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toHaveText('这个个案已经由你结束，记下的结果在列表里。');
+  table['GET /cases'] = { body: [{ ...done, reviewed_by: 'mei' }] };
+  await dialog.getByRole('button', { name: '结束个案' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('别人已经结束了这个个案，原来的结果没有变。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  // The card does not offer it again either.
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: '结束个案' })).toHaveCount(0);
 });
 
 const service = {
@@ -696,6 +1541,38 @@ test('511.7、512.2 · 核对过了半年会提醒，没有评测过的模型一
   await expect(page.getByText('该重新核对了')).toHaveCount(0);
 });
 
+test('511、501 · 求助电话核对过了半年，两个页面都提醒重新核对，号码照样写着；没有登记的不提醒', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T04:00:00Z'));
+  const day = (checked: string | null) => ({
+    'GET /providers': {
+      body: { ...configured, regions: [{ ...place, phone: checked && '12356', phone_checked: checked }], providers: [] }
+    },
+    'GET /settings': {
+      body: {
+        api: {
+          at: '2027-01-01T00:00:00Z',
+          settings: { build: 'b1', trial: false, steps: {}, region: 'CN', support_checked: checked, oncall_plan: true }
+        }
+      }
+    }
+  });
+  const { table } = await open(page, '/providers', { role: 'ops' }, day('2026-07-05'));
+  const warns = page.getByText('过了半年，该重新核对了');
+  // 180 days and some hours, then a day less.
+  for (const [checked, old] of [
+    ['2026-07-05', 1],
+    ['2026-07-06', 0],
+    [null, 0]
+  ] as const)
+    for (const path of ['providers', 'settings']) {
+      Object.assign(table, day(checked));
+      await page.goto(`/admin/${path}`);
+      await expect(page.getByText(checked ? `${checked} 核对过` : '没有登记')).toBeVisible();
+      if (checked && path === 'providers') await expect(page.getByText(`12356，${checked}`)).toBeVisible();
+      await expect(warns).toHaveCount(old);
+    }
+});
+
 test('511、512 · 新增、选用都要写原因，被拒绝时说人话，原来填的还在', async ({ page }) => {
   const live = { ...service, live: service.draft, draft: null, missing: [] };
   const { sent } = await open(
@@ -754,7 +1631,9 @@ test('511.5 · 保存时断网、列表又取不到，填到一半的窗口还�
   await form.getByLabel('原因').fill('试一家');
   table['GET /providers'] = { status: 0 };
   await form.getByRole('button', { name: '存成草稿' }).click();
-  await expect(form.getByRole('alert')).toHaveText('没有得到答复，不确定有没有生效。请刷新后核对。');
+  await expect(form.getByRole('alert')).toHaveText(
+    '没有得到答复，不确定有没有生效。不会自动再发，等页面重新取到数据以后核对。'
+  );
   // Old settings do not stay on the page behind it.
   await expect(alert(page).filter({ hasText: '取不到数据' })).toHaveCount(1);
   await expect(page.getByRole('heading', { name: '甲家', includeHidden: true })).toHaveCount(0);

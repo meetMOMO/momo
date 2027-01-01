@@ -1,0 +1,32 @@
+/* What index.html shows until the app is there. By styles alone: the script may be what is missing, and the server allows
+   none inside the page. If this file is lost too, every line is simply in view. */
+.starting {
+  max-width: 32em;
+  margin: 16px auto 0;
+  padding: 0 24px;
+  line-height: 1.6;
+  text-align: center;
+  /* Not for a moment on every quick start. */
+  visibility: hidden;
+  animation: starting 0s 0.5s forwards;
+}
+#root > .starting:first-child,
+noscript > .starting {
+  margin-top: 30vh;
+}
+/* Without JavaScript only the line about that is true. With it, what is in <noscript> is a text and no <p>. */
+#root:has(noscript > p) > .starting {
+  display: none;
+}
+.starting span {
+  display: block;
+}
+/* Longer than a slow line needs for the script. */
+.starting-late {
+  animation-delay: 15s;
+}
+@keyframes starting {
+  to {
+    visibility: visible;
+  }
+}

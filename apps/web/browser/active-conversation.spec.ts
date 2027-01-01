@@ -180,9 +180,9 @@ for (const [locale, list, names, remove, question, confirm] of [
   [
     'en',
     'Conversations',
-    ['12/31, 09:05 AM', '12/30, 09:40 PM', '12/2, 08:00 AM', '12/31/2025, 09:05 AM'],
+    ['Dec 31, 09:05 AM', 'Dec 30, 09:40 PM', 'Dec 2, 08:00 AM', 'Dec 31, 2025, 09:05 AM'],
     'Remove conversation',
-    'Delete the conversation started on 12/30, 09:40 PM, its messages and anything remembered from them? This cannot be undone.',
+    'Delete the conversation started on Dec 30, 09:40 PM, its messages and anything remembered from them? This cannot be undone.',
     'Remove'
   ]
 ] as const)

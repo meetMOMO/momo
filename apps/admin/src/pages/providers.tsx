@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, useLoad, useStep } from '../api';
 import { named, refusals, when } from '../copy';
 import type { Provider, ProviderSettings, Region, Setup, Way } from '../types';
-import { Ask, Loaded, notify, Page, Reason, reasonIn, Table, Tag } from '../ui';
+import { Ask, Loaded, notify, Page, Reason, reasonIn, Recheck, Table, Tag } from '../ui';
 
 // MOMO-US-414, 511, 512. The database decides what is allowed. This page only says why not.
 const ways: Record<Way, string> = { reply: '生成回复', speech: '朗读', hearing: '语音识别' };
@@ -39,8 +39,8 @@ const statuses: Record<number, string> = {
   429: '对方限流，或者额度用完'
 };
 
-// A guess to start with. The laws and the offers changed faster than that in 2026.
-const recheckAfterMs = 180 * 86_400_000;
+// Changing who answers may take the database 20 seconds, and after that the group is told, which may take 10 more.
+const switchMs = 45_000;
 const names = new Intl.DisplayNames('zh-CN', { type: 'region' });
 const country = (code: string) => {
   try {
@@ -330,12 +330,16 @@ function Choose({ region, step, setup, close }: { region: Region; step: Way; set
       close={close}
       errors={refusals}
       run={form =>
-        api<{ told: boolean } | undefined>(`/regions/${region.code}/${step}`, {
-          providers:
-            read(form, 'first') === 'env' ? null : ['first', 'second'].map(name => read(form, name)).filter(Boolean),
-          shown: now,
-          reason: reasonIn(form)
-        })
+        api<{ told: boolean } | undefined>(
+          `/regions/${region.code}/${step}`,
+          {
+            providers:
+              read(form, 'first') === 'env' ? null : ['first', 'second'].map(name => read(form, name)).filter(Boolean),
+            shown: now,
+            reason: reasonIn(form)
+          },
+          switchMs
+        )
       }
     >
       {select(
@@ -471,7 +475,10 @@ export function Providers() {
                     <dt>可以在哪里处理</dt>
                     <dd>{countries(region.computed_in)}</dd>
                     <dt>求助电话</dt>
-                    <dd>{region.phone ? `${region.phone}，${region.phone_checked} 核对过` : '没有登记'}</dd>
+                    <dd>
+                      {region.phone ? `${region.phone}，${region.phone_checked} 核对过` : '没有登记'}{' '}
+                      {region.phone && <Recheck checked={region.phone_checked} />}
+                    </dd>
                   </dl>
                   <Table head={['步骤', '现在用', '']} empty="" stack>
                     {(Object.keys(ways) as Way[]).map(step => {
@@ -545,10 +552,7 @@ export function Providers() {
                       <dd>{used.map(({ name }) => name).join('、') || '还没有区域用它'}</dd>
                       <dt>核对日期</dt>
                       <dd>
-                        {settings.checked ?? '没填'}{' '}
-                        {settings.checked && Date.now() - Date.parse(settings.checked) > recheckAfterMs && (
-                          <Tag tone="warn">过了半年，该重新核对了</Tag>
-                        )}
+                        {settings.checked ?? '没填'} <Recheck checked={settings.checked} />
                       </dd>
                       <dt>试一句</dt>
                       <dd>{checked(provider)}</dd>
@@ -613,11 +617,15 @@ export function Providers() {
               close={close}
               errors={refusals}
               run={form =>
-                api<{ told: boolean } | undefined>(`/regions/${asking.region.code}/${asking.step}`, {
-                  providers: asking.previous,
-                  shown: asking.region.routes[asking.step]!.providers,
-                  reason: reasonIn(form)
-                })
+                api<{ told: boolean } | undefined>(
+                  `/regions/${asking.region.code}/${asking.step}`,
+                  {
+                    providers: asking.previous,
+                    shown: asking.region.routes[asking.step]!.providers,
+                    reason: reasonIn(form)
+                  },
+                  switchMs
+                )
               }
             >
               <Reason />
@@ -655,9 +663,11 @@ export function Providers() {
               close={close}
               errors={refusals}
               run={form =>
-                api<{ told: boolean } | undefined>(`/providers/${asking.provider.id}/${asking.kind}`, {
-                  reason: reasonIn(form)
-                })
+                api<{ told: boolean } | undefined>(
+                  `/providers/${asking.provider.id}/${asking.kind}`,
+                  { reason: reasonIn(form) },
+                  switchMs
+                )
               }
             >
               <Reason />

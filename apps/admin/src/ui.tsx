@@ -3,6 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogTitle } from '@ui-sdk/react/dialog';
 import { Toast, ToastClose, ToastRegion, ToastTitle, toast } from '@ui-sdk/react/toast';
 import { failure, useStep } from './api';
+import { when } from './copy';
 
 export function Page({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   useEffect(() => {
@@ -18,11 +19,14 @@ export function Page({ title, intro, children }: { title: string; intro?: ReactN
 }
 
 // What could not be fetched is said, and the last answer is taken off the page: old numbers would pass for good ones.
+// Trying again after the first try failed says nothing new, so the page does not change back to reading.
 export function Loaded<T>({ from, children }: { from: UseQueryResult<T>; children: (data: T) => ReactNode }) {
-  if (from.error)
+  if (from.error || (from.data === undefined && from.errorUpdateCount > 0))
     return (
       <p className="alert" role="alert">
-        取不到数据，现在的情况不清楚。{failure(from.error, { 0: '', 503: '' })}{' '}
+        取不到数据，现在的情况不清楚。
+        {from.dataUpdatedAt > 0 && `上一次取到是 ${when(from.dataUpdatedAt)}。`}
+        {from.error && failure(from.error, { 0: '', 502: '', 503: '', 504: '' })}{' '}
         <button type="button" className="link" onClick={() => void from.refetch()}>
           再试一次
         </button>
@@ -66,6 +70,13 @@ export function Table({
 export function Tag({ tone, children }: { tone?: 'bad' | 'good' | 'warn'; children: ReactNode }) {
   return <span className={`tag ${tone ?? ''}`}>{children}</span>;
 }
+
+// For what somebody checked by hand: a provider's terms, the number to call for help (MOMO-US-511 and 501). Half a year is a
+// guess to start with. The laws and the offers changed faster than that in 2026. It only says so: a number with an old date
+// is still given to whoever needs it.
+const recheckAfterMs = 180 * 86_400_000;
+export const Recheck = ({ checked }: { checked?: string | null }) =>
+  checked && Date.now() - Date.parse(checked) > recheckAfterMs && <Tag tone="warn">过了半年，该重新核对了</Tag>;
 
 // How something went, for a moment, over whatever is open. What a form has to say stays in the form.
 export const notify = {

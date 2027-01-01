@@ -8,6 +8,53 @@ export const workerReady = (page: Page) => page.evaluate(() => typeof (window as
 export const signal = (page: Page, name: string) => page.evaluate(value => (window as any).notify(value), name);
 export const released = async (page: Page) => expect.poll(() => active(page)).toBe('ended');
 
+// A microphone that hears nothing, and a detector that says what the test tells it with `signal`. The server build uses it
+// as well (server-e2e).
+export const microphone = (page: Page) =>
+  page.addInitScript(() => {
+    const browser = window as any;
+    browser.count = 0;
+    // Keep the detector and its worklets. Inject deterministic events at the worker boundary.
+    const WorkerClass = window.Worker;
+    browser.Worker = class extends WorkerClass {
+      constructor(url, options) {
+        super(url, options);
+        if (String(url).startsWith('blob:')) browser.worker = this;
+      }
+    };
+    let endMs = 0;
+    browser.notify = (name: string) => {
+      const emit = data => browser.worker.onmessage({ data });
+      // 'silence' and 'quiet' are enrolment-length clips without usable power (306 AC3).
+      if (['enroll', 'speech', 'segment', 'duplicate', 'silence', 'quiet'].includes(name)) {
+        const length = ['enroll', 'silence', 'quiet'].includes(name) ? 56000 : name === 'speech' ? 32000 : 8192;
+        if (name !== 'duplicate') {
+          emit({ type: 'event', name: 'speech_confirmed' });
+          endMs += Math.max(2048, length / 16);
+        }
+        const level = name === 'silence' ? 0 : name === 'quiet' ? 0.002 : 0.25;
+        emit({ type: 'segment', samples: new Float32Array(length).fill(level), startMs: endMs - length / 16, endMs });
+      } else emit({ type: 'event', name });
+    };
+    navigator.mediaDevices.getUserMedia = async () => {
+      browser.count++;
+      if (browser.denied) throw new DOMException('', 'NotAllowedError');
+      if (browser.deferMic)
+        await new Promise(resolve => {
+          browser.grant = resolve;
+        });
+      const context = new AudioContext();
+      const sink = context.createMediaStreamDestination();
+      const silence = context.createConstantSource();
+      silence.offset.value = 0;
+      silence.connect(sink);
+      silence.start();
+      browser.track = sink.stream.getAudioTracks()[0];
+      browser.sink = sink;
+      return sink.stream;
+    };
+  });
+
 export async function start(page: Page, mode: '录音' | '连续对话' | '取消静音' = '连续对话') {
   await page.evaluate(() => {
     const scope = window as any;
@@ -101,48 +148,11 @@ export async function setup(
     peopleAllowed: true,
     flow: [] as string[]
   };
+  await microphone(page);
   await page.addInitScript(() => {
     const browser = window as any;
-    browser.count = 0;
-    // Keep the detector and its worklets. Inject deterministic events at the worker boundary.
-    const WorkerClass = window.Worker;
-    browser.Worker = class extends WorkerClass {
-      constructor(url, options) {
-        super(url, options);
-        if (String(url).startsWith('blob:')) browser.worker = this;
-      }
-    };
-    let endMs = 0;
-    browser.notify = (name: string) => {
-      const emit = data => browser.worker.onmessage({ data });
-      // 'silence' and 'quiet' are enrolment-length clips without usable power (306 AC3).
-      if (['enroll', 'speech', 'segment', 'duplicate', 'silence', 'quiet'].includes(name)) {
-        const length = ['enroll', 'silence', 'quiet'].includes(name) ? 56000 : name === 'speech' ? 32000 : 8192;
-        if (name !== 'duplicate') {
-          emit({ type: 'event', name: 'speech_confirmed' });
-          endMs += Math.max(2048, length / 16);
-        }
-        const level = name === 'silence' ? 0 : name === 'quiet' ? 0.002 : 0.25;
-        emit({ type: 'segment', samples: new Float32Array(length).fill(level), startMs: endMs - length / 16, endMs });
-      } else emit({ type: 'event', name });
-    };
-    navigator.mediaDevices.getUserMedia = async () => {
-      browser.count++;
-      if (browser.denied) throw new DOMException('', 'NotAllowedError');
-      if (browser.deferMic)
-        await new Promise(resolve => {
-          browser.grant = resolve;
-        });
-      const context = new AudioContext();
-      const sink = context.createMediaStreamDestination();
-      const silence = context.createConstantSource();
-      silence.offset.value = 0;
-      silence.connect(sink);
-      silence.start();
-      browser.track = sink.stream.getAudioTracks()[0];
-      browser.sink = sink;
-      return sink.stream;
-    };
+    // Safari before 17.4 does not have it, and nothing here may need it.
+    Reflect.deleteProperty(AbortSignal, 'any');
     browser.EventSource = class extends EventTarget {
       readyState = 1;
       constructor() {

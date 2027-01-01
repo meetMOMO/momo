@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
-import { api, chatApi, RequestError, unanswered } from './chat-api';
-import { deletedNames, memoryCopy } from '@meetmomo/momo-wording';
+import { api, chatApi, limit, RequestError, unanswered } from './chat-api';
+import { day, deletedNames, memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
 import type {
@@ -29,6 +29,8 @@ import {
 
 export { memoryCopy };
 
+// Where the entry in the complaints panel leads (MOMO-US-013).
+export const deleteAllId = 'delete-all';
 type Key = keyof (typeof memoryCopy)['zh-CN']['names'];
 
 // Response shapes from the shared HTTP contract. The receipt also keeps who asked, for the status check.
@@ -298,13 +300,12 @@ export const MemoryPanel = memo(function MemoryPanel({
       setFile(undefined);
       for (const end = Date.now() + 90_000; Date.now() < end;) {
         // No answer in time is no reason to stop: the file may be there a moment later.
-        const status = await fetch(`${chatApi}/exports/${id}`, {
-          cache: 'no-store',
-          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)])
-        }).then(
+        const answer = limit(10_000, abort.signal);
+        const status = await fetch(`${chatApi}/exports/${id}`, { cache: 'no-store', signal: answer.signal }).then(
           res => res.status,
           () => undefined
         );
+        answer.end();
         if (abort.signal.aborted) return;
         if (status === 200) return setFile(id);
         // The data changed meanwhile, here or on another device.
@@ -479,8 +480,7 @@ export const MemoryPanel = memo(function MemoryPanel({
                         : f.state === 'pending'
                           ? text.pendingFact
                           : text.currentFact}{' '}
-                    · {text.sourceMessage(f.source_no)} ·{' '}
-                    {new Date(f.valid_from).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN')}
+                    · {text.sourceMessage(f.source_no)} · {day(language, f.valid_from)}
                   </p>
                 </div>
                 <div className="record-actions">
@@ -500,7 +500,7 @@ export const MemoryPanel = memo(function MemoryPanel({
               <Download size={16} />
               {text.createExport}
             </button>
-            <button className="btn secondary forget" onClick={() => preview('all')}>
+            <button id={deleteAllId} className="btn secondary forget" onClick={() => preview('all')}>
               <Trash2 size={16} />
               {text.deleteAll}
             </button>
@@ -702,8 +702,7 @@ function Note({
         {refused && <p role="alert">{text.notes.refused[refused]}</p>}
         {note.held && <p>{text.notes.held}</p>}
         <p>
-          {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')} ·{' '}
-          {new Date(note.created_at).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-CN')}
+          {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')} · {day(language, note.created_at)}
           {note.edited_at && ` · ${text.notes.reworded}`}
         </p>
       </div>

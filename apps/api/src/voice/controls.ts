@@ -132,14 +132,17 @@ export function deviceControls(timeoutMs = 3000): Controls {
   async function use(name: string, args: object, until: number) {
     const answer = await ask('tools/call', { name, arguments: args }, until);
     const result = answer?.result;
-    if (!plainObject(result) || result.isError === true) return;
-    const [content] = Array.isArray(result.content) ? result.content : [];
-    return plainObject(content) && typeof content.text === 'string' ? content.text : '';
+    // Every answer that worked has a text, “true” for an order. Without one, nobody knows whether the device did it.
+    if (!plainObject(result) || (result.isError ?? false) !== false || !Array.isArray(result.content)) return;
+    const content: unknown = result.content[0];
+    return plainObject(content) && typeof content.text === 'string' && content.text !== 'false'
+      ? content.text
+      : undefined;
   }
   async function level(target: Target, until: number) {
     if (!has.has(status)) return;
     try {
-      const report: unknown = JSON.parse((await use(status, {}, until)) || 'null');
+      const report: unknown = JSON.parse((await use(status, {}, until)) ?? 'null');
       const part = plainObject(report) && report[target === 'volume' ? 'audio_speaker' : 'screen'];
       const value = plainObject(part) ? part[target] : undefined;
       return typeof value === 'number' && value >= 0 && value <= 100 ? value : undefined;

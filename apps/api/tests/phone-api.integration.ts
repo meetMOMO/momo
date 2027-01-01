@@ -15,6 +15,7 @@ import { captureLog } from '@meetmomo/momo-probe/log';
 import { Denied } from '../dist/chat/store.js';
 import { minimumVersions } from '../dist/chat/v1.js';
 import { deviceLab } from './device-lab.ts';
+import { until } from './understanding-fixture.ts';
 import { babble } from './voice-sound.ts';
 
 // MOMO-US-602: the interface phones use, from the outside.
@@ -154,6 +155,21 @@ test('602.7 · 每种失败都有固定的代码，写明能不能重试；重�
     throw new Denied(429);
   };
   await failed(record(sound), 429, 'limit_reached');
+  // 同时转第三段不是当天用完了，过几秒再发就行。录音很大也要收得到答复，不能只看到连接断开。
+  const release = Promise.withResolvers<void>();
+  // Also when something above fails, or nothing ever ends.
+  t.after(() => release.resolve());
+  let hearing = 0;
+  engine.transcribe = async () => {
+    hearing++;
+    await release.promise;
+    return { text: '听到了' };
+  };
+  const both = [record(sound), record(sound)];
+  await until(() => hearing === 2, 30_000);
+  await failed(record(new Uint8Array(90 * 16_000 * 4)), 503, 'busy', true);
+  release.resolve();
+  for (const response of both) assert.deepEqual(await (await response).json(), { text: '听到了' });
   engine.transcribe = transcribe;
   // 服务器忙的时候没收到回应，用同一个编号再发。
   const client = randomUUID();

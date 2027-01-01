@@ -101,7 +101,7 @@ export function phoneRoutes(chat: Chat, minimum: Minimum, voice?: MiddlewareHand
 const small = bodyLimit({ maxSize: 64 * 1024, onError: c => refuseUpload(c.req.raw) });
 // An answer before the upload is over closes the connection, and the app would see a broken network instead of the
 // reason. So the rest is read and thrown away, up to a little more than the proxy lets through.
-async function refuseUpload(request: Request) {
+async function refuseUpload(request: Request, reason: ApiError = 'too_long') {
   const { body } = request;
   if (body && !body.locked) {
     const reader = body.getReader();
@@ -115,7 +115,7 @@ async function refuseUpload(request: Request) {
       // Whoever sent it is gone.
     }
   }
-  return fail('too_long');
+  return fail(reason);
 }
 
 async function forward(chat: Chat, operation: Operation, platform: AppPlatform, request: Request) {
@@ -154,8 +154,11 @@ async function forward(chat: Chat, operation: Operation, platform: AppPlatform, 
     return response;
   }
   // The reasons an app has to tell apart from everything else that is refused.
-  if (response.status === 403) {
+  const limited = recording && response.status === 429;
+  if (response.status === 403 || limited) {
     const { error } = (await response.json().catch(() => ({}))) as { error?: unknown };
+    // Too many recordings at once, refused before the first byte is read. Today's limit is another matter.
+    if (limited && error === 'busy') return refuseUpload(request, 'busy');
     const known = reasons.get(error);
     if (known) return fail(known);
   } else await response.body?.cancel();

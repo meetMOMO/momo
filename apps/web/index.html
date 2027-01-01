@@ -6,10 +6,29 @@
     <meta name="robots" content="noindex, nofollow" />
     <meta name="application-name" content="Momo" />
     <link rel="icon" type="image/svg+xml" href="/momo.svg" />
+    <link rel="stylesheet" href="/src/starting.css" />
     <title>Momo 调试工作台</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- React replaces what is inside. Until then, and when it never comes, the page is not left white. -->
+    <div id="root">
+      <p class="starting">正在打开 Momo… <span lang="en">Opening Momo…</span></p>
+      <noscript>
+        <p class="starting">
+          浏览器关掉了 JavaScript，这个页面打不开。请打开它，再刷新页面。
+          <span lang="en">
+            JavaScript is turned off in this browser, so this page cannot open. Turn it on and reload.
+          </span>
+        </p>
+      </noscript>
+      <p class="starting starting-late">
+        网络慢时请再等一会儿。一直没打开的话，请检查网络，再刷新页面。还是不行，请更新浏览器，或换一个新一点的。
+        <span lang="en">
+          On a slow connection, please wait a little longer. If it does not open, check your connection and reload. If
+          that does not help, update your browser or use a newer one.
+        </span>
+      </p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

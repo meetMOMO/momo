@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLoad } from '../api';
 import { count, feedbackCategories, jobStates, modelText, named, steps, when } from '../copy';
 import type { Deletion, Feedback, Me, Settings, Usage } from '../types';
-import { Loaded, Page, Table, Tag } from '../ui';
+import { Loaded, Page, Recheck, Table, Tag } from '../ui';
 
 // MOMO-US-507. These pages only read.
 function Period({ days, choose, options }: { days: number; choose: (days: number) => void; options: number[] }) {
@@ -209,7 +209,8 @@ export function SettingsPage({ me }: { me: Me }) {
                           {named(regions, report.settings.region)}
                           {report.settings.support_checked
                             ? `，${report.settings.support_checked} 核对过`
-                            : '，没有登记'}
+                            : '，没有登记'}{' '}
+                          <Recheck checked={report.settings.support_checked} />
                         </dd>
                         <dt>值班表</dt>
                         <dd>{report.settings.oncall_plan ? '已配好' : '没有，危机个案不会通知到人'}</dd>

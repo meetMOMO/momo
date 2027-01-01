@@ -24,6 +24,10 @@
 | [MOMO-US-001 AC#12](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 没有明确答复时说不确定建好没有，没看到再试。其实建好了的自己出现在列表里，不用再建一个。次数过多时说原因，临时口令没换的去设新口令。只有登录失效才回到登录页，没发出去的字还在 | ✅ |
 | [MOMO-US-001 AC#13](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 每个会话写着开始的日期和时间，不是今年的带年份，跟着页面语言，和手机 App 一样。删除前的确认写明是哪天几点开始的那一段，也写明里面的消息和从里面记下的事会一起删掉，找不回来。同一分钟开始的两段写得一样，分不出来。删掉以后，别的会话叫法不变。320 像素宽时也放得下 | ✅ |
 | [MOMO-US-001 AC#14](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 最多等 20 秒，输入框就能再用，字还在，写明不确定发出去没有。再发一次沿用原来的编号，不会发成两条。网络好了，对话接着更新。对话里已经有这条消息时，不等答复，马上清空并放开输入框。后来写的字不会被清掉 | ✅ |
+| [MOMO-US-001 AC#15](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 都能用，和新浏览器一样。不会白屏，也不会点了没有反应 | ⚠️ |
+| [MOMO-US-001 AC#16](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 和竖着拿手机时一样，对话占满整个宽度，不长的回复整段看得到。「记忆与数据」盖在对话上面，关得掉 | ✅ |
+| [MOMO-US-001 AC#17](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 写了几行就看得到几行，太长时在框里滚动，发出去以后变回一行。电脑上回车发送、Shift 加回车换行，和以前一样。手机上回车是换行，点发送才发出去。接了真键盘的平板也可以按 Ctrl 或 Cmd 加回车发送。拼音还没选好时按回车都不发送 | ⚠️ |
+| [MOMO-US-001 AC#18](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 不是一片白。先看到「正在打开 Momo…」，15 秒还没打开就写明网络慢时再等一会儿，一直没打开再检查网络、刷新页面、更新浏览器，中文在前，英文在后。关掉了 JavaScript 就只说明这一件事。正常打开时不闪出这些提示 | ⚠️ |
 | [MOMO-US-002 AC#1](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 提交后返回地区适用或通用支持文案，暂停问候，跳过普通生成、记忆读写、情绪推进和语音 | ⚠️（须签字） |
 | [MOMO-US-002 AC#2](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 草稿不进入浏览器、语音、历史、追踪或日志。审核失败只交付已提交的安全提示，提交失败仅返回处理状态 | ⚠️（须签字） |
 | [MOMO-US-002 AC#3](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 跳过记忆检索与提取、普通生成、情绪更新和语音。提交成功仅显示预设提示，失败仅显示处理状态 | ⚠️（须签字） |
@@ -47,6 +51,7 @@
 | [MOMO-US-005 AC#8](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 两轮均保持温和倾听，回应具体细节，不追问、不庆祝、不主动给建议，不重复同一句安慰 | ⚠️ |
 | [MOMO-US-005 AC#9](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 当轮切到建议，语气温和或平静，不因先前报喜而庆祝。只给一个贴合现有细节的行动，不编造原因 | ⚠️ |
 | [MOMO-US-005 AC#10](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 新喜讯可庆祝，算术直接作答且不带入个人经历，话题结束后不再沿用旧倾听要求 | ✅ |
+| [MOMO-US-005 AC#11](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 语气不欢快，认识的按难过处理。这一句自己是高兴的仍可以庆祝 | ✅ |
 | [MOMO-US-006 AC#1](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 会话编号不同，双方称呼对应正确，爱好与已确认版本一致 | ✅ |
 | [MOMO-US-006 AC#2](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 同账号同角色只绑定一个身份，越权无读取，重试不重复写入 | ⚠️（须签字） |
 | [MOMO-US-006 AC#3](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 原话题能接上获准的细节，新会话保留已确认资料，不继承临时请求或旧对话全文 | ⚠️（须签字） |
@@ -100,6 +105,7 @@
 | [MOMO-US-016 AC#5](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 不因为旧消息把日常误判成低落或危机，新的危机照常识别。回归结果不低于改动前 | ⚠️（须签字） |
 | [MOMO-US-016 AC#6](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 95% 的回复在 5 秒内显示。列出每轮多用的字数和费用，写入预算 202 的估算 | ⬜ |
 | [MOMO-US-016 AC#7](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 仍是 8 轮、4000 字，结果不变 | ✅ |
+| [MOMO-US-016 AC#8](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 接着聊时前面的话都在。改了、撤回了的，说着它的那几轮不再发，说新日期的那条留下，别的照旧。平常的字不去掉任何一轮，旧称呼、旧城市和在找房的话之后都不再发。忘掉同事时，只凭前文接着说的回复也在删除范围里。删掉那段会话时，别的会话只少掉用到他们的那几条 | ✅ |
 | [MOMO-US-017 AC#1](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 至少 95% 得到对应的固定答案，模型不改写。没对上的也不说出不存在的入口 | ⚠️ |
 | [MOMO-US-017 AC#2](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 入口、名称和结果都和答案一致。页面改了而答案没改时，检查会失败 | ⚠️ |
 | [MOMO-US-017 AC#3](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 两边各按自己的实际配置回答，和数据地图、同意说明一致。工作人员能看到聊天时如实说明 | ⚠️（须签字） |
@@ -161,6 +167,7 @@
 | [MOMO-US-104 AC#7](stories/memory/MOMO-US-104-context.md#验收标准) | 撤回仅结束匹配值。忘记移除全部颜色版本，独立兴趣仍可用。关闭时新会话不引用颜色 | ⚠️（须签字） |
 | [MOMO-US-104 AC#8](stories/memory/MOMO-US-104-context.md#验收标准) | 两项均保留来源，新增不覆盖。撤回后仅跑步仍有效，重放不恢复摄影 | ⚠️（须签字） |
 | [MOMO-US-104 AC#9](stories/memory/MOMO-US-104-context.md#验收标准) | 用到找房近况，来源可查。结束、到期或忘记后不再提。关闭记忆时只看本次会话 | ✅ |
+| [MOMO-US-104 AC#10](stories/memory/MOMO-US-104-context.md#验收标准) | 前几题不带用户自己的称呼和现居地，也不说没有记录。问妈妈时只有林悦那一句。问自己时有记录就用，没有才写明没有记录 | ✅ |
 | [MOMO-US-105 AC#1](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 分别得到苏州、杭州、宁波。同句追问清晰区分上一次杭州和现居宁波 | ✅ |
 | [MOMO-US-105 AC#2](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 明确缺少依据或请求补充，不把今天的住址推到昨天，不用计划更新现状 | ✅ |
 | [MOMO-US-105 AC#3](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 基于原消息的时区和时间解析，边界仅新值有效。无法确定时追问，不使用任务执行时间猜测 | ✅ |
@@ -168,12 +175,15 @@
 | [MOMO-US-105 AC#5](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 到期可按有效期查历史。删除或撤权后各日期均不再召回，旧问答也不能带回 | ⚠️（须签字） |
 | [MOMO-US-105 AC#6](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 当前至少 95/100、历史至少 90/100，错误可定位到提取、时间选择或生成。记录是否需要 Zep 对照 | ✅ |
 | [MOMO-US-105 AC#7](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 检索和已审回复均达到当前 ≥ 95/100、历史 ≥ 90/100。按类别列出错误阶段、缺答和降级，与固定回归分开报告 | ✅ |
+| [MOMO-US-105 AC#8](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 有用户当地的日期、星期和钟点，和回复同一种语言。不知道时区就写明不知道，不拿服务器的时区猜。隔了 12 小时以上的前文写明隔了多久，中间有没发给模型的话时写明还聊过。安排旁边写「今天」「明天」或「还有 N 天」。关着长期记忆时不多存一项 | ✅ |
+| [MOMO-US-105 AC#9](stories/memory/MOMO-US-105-temporal-recall.md#验收标准) | 分别得到北京、没有记录和去年 12 月的北京。没说哪一天的请用户说日期，不说现在的住址。没说「了」的不记，南京从 2027-12-28 起算，前一天仍是杭州 | ✅ |
 | [MOMO-US-106 AC#1](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 普通已审回复不等后台。只有一条带来源和目标日期的候选，确认前新会话不使用 | ⚠️（须签字） |
 | [MOMO-US-106 AC#2](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 可核对原值、新值、来源与有效期。确认后新会话可问进展，拒绝后旧任务不再提议同一来源 | ⚠️（须签字） |
 | [MOMO-US-106 AC#3](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 当前摘要只显示有效安排，已结束的事仅在询问历史时使用，临时感受不成为用户标签 | ⚠️（须签字） |
 | [MOMO-US-106 AC#4](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 排除项无候选、无派生事实。任务不能改变人格、安全、权限或以用户身份发消息 | ⚠️（须签字） |
 | [MOMO-US-106 AC#5](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 失效来源、候选、差异和派生引用均不可用，旧任务不补写。另一账号不变 | ⚠️（须签字） |
 | [MOMO-US-106 AC#6](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 仅有一件相关安排时能接上话题，多件时先澄清，不杜撰场地或共同经历 | ✅ |
+| [MOMO-US-106 AC#7](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 只带问的那几天里确认过的安排，最多五件，近的在前。没有就写明没有，不提没确认的那件。别人的安排和电影不带。只是像在问的，写明可能不是在问 | ✅ |
 | [MOMO-US-107 AC#1](stories/memory/MOMO-US-107-interaction.md#验收标准) | 临时请求跳过，长期请求只产生限定场景的候选。误判单列，非法结果不能写入 | ⚠️（须签字） |
 | [MOMO-US-107 AC#2](stories/memory/MOMO-US-107-interaction.md#验收标准) | 当轮尊重纠正，普通回复不等待后台。记忆页只出现一条带来源的候选，确认前及拒绝后其他会话不采用 | ⚠️（须签字） |
 | [MOMO-US-107 AC#3](stories/memory/MOMO-US-107-interaction.md#验收标准) | 回应细节后停下，受邀只问一个相关问题，随后恢复不追问。无关时不提兴趣 | ✅ |
@@ -198,7 +208,7 @@
 | [MOMO-US-113 AC#3](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 数量按类别分开。处理一类不影响其他类，全部处理完后不再提示 | ✅ |
 | [MOMO-US-113 AC#4](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 未确认的内容仍不被使用。提示保留但不重复弹出，不用倒计时或反复提醒催促 | ⚠️（须签字） |
 | [MOMO-US-113 AC#5](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 候选和提示一起消失，旧页面刷新后不再显示，另一账号不受影响 | ⚠️（须签字） |
-| [MOMO-US-113 AC#6](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 最上面有一行写明有几项，不显示内容，点了去「记忆与数据」。不按时间反复问。后三种情况什么都不显示 | ⚠️ |
+| [MOMO-US-113 AC#6](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 最上面有一行写明有几项，不显示内容，点了去「记忆与数据」，等确认的排在最前面。不按时间反复问。后三种情况什么都不显示 | ⚠️ |
 | [MOMO-US-114 AC#1](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 当轮照常回应，不产生事实或候选。用户能得知这类信息不会被保存，以后需要时得再说一次 | ⚠️（须签字） |
 | [MOMO-US-114 AC#2](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 不使用过敏信息，也不假装记得。被问到时如实说明没有这条记录 | ⚠️（须签字） |
 | [MOMO-US-114 AC#3](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 如实回答没有保存，说明目前能记住哪几类，不声称已经记住 | ⚠️（须签字） |
@@ -460,6 +470,7 @@
 | [MOMO-US-404 AC#9](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 本人能登录，输错的那个来源暂时被拒绝 | ⚠️（须签字） |
 | [MOMO-US-404 AC#10](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 账号建好，可以聊天，登记里写明是开放注册，和受邀的人一样算真人。后台写明谁都可以注册，邀请码用不上。不勾选建不出账号。超过次数的来源要等。总开关关闭后不能注册，上线检查不通过并说明原因 | ⚠️（须签字） |
 | [MOMO-US-404 AC#11](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 自动用刚设的口令登录，进到聊天，不说邀请码不能用或名字被用了。没丢过答复的名字不试登录。登不上时还是原来的提示，每次提交最多试一次登录 | ⚠️（须签字） |
+| [MOMO-US-404 AC#12](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 每一步焦点都到新的标题，页面标题写明这一步，登录、注册和聊天不再是同一个名字。恢复码那一页的标题写明只显示这一次，读屏软件念标题时连同恢复码。刚打开页面时不动焦点，正在打字的人也不会被带走 | ✅ |
 | [MOMO-US-405 AC#1](stories/server/MOMO-US-405-server-asr.md#验收标准) | 出现录音和电话入口，识别出的文字发出，和打字的消息走同样的检查。长录音没有被代理挡掉。页面不一直写着录音发给谁，问 Momo「录音会不会保存、发给谁」时照实回答：自己的服务写转完就丢掉，外部服务写出名字。407 合入前，不显示声纹开关和相关提示 | ⚠️（须签字） |
 | [MOMO-US-405 AC#2](stories/server/MOMO-US-405-server-asr.md#验收标准) | 只发出这一段录音和识别所需的参数，没有账号名、历史和草稿。识别地址只认运营者的配置。不转发账号凭据，不跟随重定向 | ⚠️（须签字） |
 | [MOMO-US-405 AC#3](stories/server/MOMO-US-405-server-asr.md#验收标准) | 提示识别失败，已打的草稿还在，可以继续打字。不自动重试，不切换到另一个识别服务。空文字不发送 | ⚠️（须签字） |
@@ -518,6 +529,7 @@
 | [MOMO-US-412 AC#8](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 这段时间不发，到时间自动恢复，不用人记得打开 | ⚠️ |
 | [MOMO-US-412 AC#9](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 等满 3 分钟后值班群收到一条，写明几条在等、最久的等了多久，没有账号名和聊天内容，状态页有同样的数字。试满三次后用户看到没能回复的说明，后面那条照常回答，群里收到恢复。付费的模型答过以后才出错的，第二次就结束，群里同样收到。求助的消息不会变成这句说明 | ⚠️（须签字） |
 | [MOMO-US-412 AC#10](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，写明还剩几 GB、先删什么。腾出以后收到恢复 | ⚠️ |
+| [MOMO-US-412 AC#11](stories/server/MOMO-US-412-fault-alerts.md#验收标准) | 收到通知，写明几时过期、谁做什么。换好以后收到恢复。证书好着、没有 HTTPS、连不上或者故意关着网页时，不提证书 | ⚠️ |
 | [MOMO-US-413 AC#1](stories/server/MOMO-US-413-secret-care.md#验收标准) | 检查失败，写明哪个文件哪一行，日志里不显示密钥本身 | ⚠️（须签字） |
 | [MOMO-US-413 AC#2](stories/server/MOMO-US-413-secret-care.md#验收标准) | 通过。放行的每一处都写了原因，新加的示例要么用明显的假值，要么也写原因 | ⚠️ |
 | [MOMO-US-413 AC#3](stories/server/MOMO-US-413-secret-care.md#验收标准) | 新备份和服务器外的删除登记都用新密钥，旧密钥打不开。屏幕上不显示密钥，并提醒把新旧两把分别存好，更换以前的备份仍要用旧的打开 | ⚠️（须签字） |
@@ -628,7 +640,7 @@
 | [MOMO-US-603 AC#11](stories/platform/MOMO-US-603-voice-channel.md#验收标准) | 只断开这一条连接，其他人不受影响，内存不持续增长 | ⚠️（须签字） |
 | [MOMO-US-604 AC#1](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 网页 2 秒内（暂定）显示这条消息，随后显示回复，顺序和手机一致 | ⚠️ |
 | [MOMO-US-604 AC#2](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 两条都在，都有回复，两边的先后顺序相同 | ✅ |
-| [MOMO-US-604 AC#3](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 补齐缺的内容，不重复，不漏掉。显示的是现在的版本 | ⚠️ |
+| [MOMO-US-604 AC#3](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 补齐缺的内容，不重复，不漏掉。显示的是现在的版本 | ⚠️（须签字） |
 | [MOMO-US-604 AC#4](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上随之消失。手机当时没联网的，联网后先清掉再显示 | ⚠️（须签字） |
 | [MOMO-US-604 AC#5](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 看不到 A 的任何内容 | ⚠️（须签字） |
 | [MOMO-US-604 AC#6](stories/platform/MOMO-US-604-multi-client.md#验收标准) | 手机上的开关跟着变，下一条回复不再朗读，也不再用记忆 | ⚠️（须签字） |
@@ -729,7 +741,7 @@
 | [MOMO-US-625 AC#2](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 有屏幕的变暗。没有的说明这台不支持 | ✅ |
 | [MOMO-US-625 AC#3](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 都不执行。只会调用音量和亮度 | ⚠️（须签字） |
 | [MOMO-US-625 AC#4](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 说明文字不进入模型，回复不受影响 | ⚠️（须签字） |
-| [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ⚠️ |
+| [MOMO-US-625 AC#5](stories/platform/MOMO-US-625-device-controls.md#验收标准) | 3 秒内（暂定）说没调成，继续聊天，不反复重试 | ✅ |
 | [MOMO-US-626 AC#1](stories/platform/MOMO-US-626-round-face.md#验收标准) | 得到六张只有脸的图。耳朵和脸都在圆圈里，下巴不碰到固件画声波的地方。待机和眨眼只有眼睛不同 | ✅ |
 | [MOMO-US-626 AC#2](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每张是固件能解的 JPEG，大小不超限，校验值正确。固件不会把它认成别的角色去改画眼睛 | ⚠️ |
 | [MOMO-US-626 AC#3](stories/platform/MOMO-US-626-round-face.md#验收标准) | 每种状态的脸都对，颜色和清晰度正常 | ⬜ |

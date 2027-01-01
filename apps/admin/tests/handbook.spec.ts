@@ -21,7 +21,9 @@ const table = (text: string) =>
 
 // Where each name stands on its own, as a button, a page or a label.
 const console_ = {
-  'main.tsx': ['危机个案', '投诉和申诉', '服务状态', '区域和供应商', '账号', '邀请', '值班手册', '连不上后台。'],
+  'main.tsx': ['危机个案', '投诉和申诉', '服务状态', '区域和供应商', '账号', '邀请', '值班手册', '连不上后台。'].concat(
+    ['刚才点的那一步没有做，登录以后要再点一次。']
+  ),
   'copy.ts': ['用户的消息被判为危机', '无人接手', '已交接', '复核后不联系', '误报'].concat(
     ['联系上了', '打了，没联系上', '没有打'],
     ['看到了别人的内容', '内容泄露', '自伤或自杀', '暴力'],
@@ -34,10 +36,17 @@ const console_ = {
   ]),
   'pages/complaints.tsx': ['答复', '答复并结案', '处理结果', '继续停止回复', '是误会，恢复回复'].concat([
     '截止',
-    '在安全提示上点的'
+    '在安全提示上点的',
+    '先看，可能是内容泄露',
+    '隐私与数据，先看',
+    '工作人员停用了这个账号',
+    '是误会，但账号仍然停用',
+    '这个账号已经锁定',
+    '是误会，但账号仍然锁定'
   ]),
   'pages/accounts.tsx': ['锁定', '解除锁定', '重置口令', '用过的账号', '已停用，停止回复'],
-  'pages/status.tsx': ['重跑', '发给值班群的故障通知']
+  'pages/status.tsx': ['重跑', '发给值班群的故障通知'],
+  'ui.tsx': ['取不到数据，现在的情况不清楚。', '过了半年，该重新核对了']
 };
 test('504 · 手册里写的每个按钮和页面，后台和聊天页上都有', () => {
   const known = new Set<string>();
@@ -115,6 +124,14 @@ test('412, 504, 505 · 群里会出现的每种通知，手册都写了是什么
     .split('\n')
     .find(line => line.startsWith('> - **你自己马上做'))!;
   for (const name of own) expect(now, name).toContain(name);
+  // Before its time the page still opens and it can wait for the day. After that nobody can chat (MOMO-US-412).
+  const [, meaning, who] = rows.find(([name]) => name === '网页的证书')!;
+  expect(meaning).toContain('已经过期的，现在就打不开');
+  expect(who).toContain('已经过期的马上做');
+  const night = section('故障通知')
+    .split('\n')
+    .find(line => line.startsWith('> - **半夜也打电话给服务器管理员'))!;
+  expect(night).toContain('已经过期的网页的证书');
 });
 
 test('504 · 要找的每个人都写明是谁，值班以前存好电话，没有人接时也有下一步', () => {
