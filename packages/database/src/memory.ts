@@ -304,20 +304,37 @@ function list(values: string[], en: boolean) {
 // The message with what it leaves out about the favorite color that is on record (MOMO-US-119). “说错了，是蓝色” is about that
 // one only when it came up right before. Otherwise the message stays what it is. Whoever talks to a device in a room may be
 // somebody else.
-export async function namingColor(tx: Transaction, t: Source, facts: Awaited<ReturnType<typeof memoryList>>, at: Date) {
-  const color = facts.find(f => f.fact_key === 'color' && f.active);
+type KnownColor = { value: string; source_no: number };
+export const colorOf = (facts: Awaited<ReturnType<typeof memoryList>>): KnownColor | undefined => {
+  const fact = facts.find(f => f.fact_key === 'color' && f.active);
+  return fact?.value ? { value: fact.value, source_no: fact.source_no } : undefined;
+};
+export async function namingColor(tx: Transaction, t: Source, color: KnownColor | undefined, at: Date) {
   if (!color || (t.remember ?? 'auto') !== 'auto') return t.input;
-  const named = bareColor(t.input, color.value!);
-  if (!named) return withSubject(t.input, color.value!);
-  const [before] = (
-    await tx.execute<{ input: string; reply: string; source_no: number }>(
-      sql`select input,reply,source_no from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id} and state='committed' and kind='normal'
-        and remember='auto' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version} and source_no<${t.source_no}
-        order by source_no desc limit 1`
+  return bareColor(t.input, color.value)
+    ? withColor(t.input, color, await rightBefore(tx, t), at)
+    : withSubject(t.input, color.value);
+}
+type Before = { input: string; reply: string; source_no: number };
+function withColor(input: string, color: KnownColor, before: Before | undefined, at: Date) {
+  const named = bareColor(input, color.value);
+  if (!named) return withSubject(input, color.value);
+  return before && spokeOfColor(input, { ...before, gave: before.source_no === color.source_no }, color.value, at)
+    ? named
+    : input;
+}
+// The message before this one and its answer. None when something else came in between: a message that was cancelled, removed
+// or heard by a device, a crisis, or words of Momo's own that this message answers.
+async function rightBefore(tx: Transaction, t: Source) {
+  const [last] = (
+    await tx.execute<Before & { plain: boolean }>(
+      sql`select input,reply,source_no,reply is not null and state='committed' and kind='normal' and remember='auto' and removed_at is null
+          and memory_version=${t.memory_version} and data_version=${t.data_version}
+          and not exists(select 1 from turns where id=${t.id} and greeting_id is not null) as plain
+        from turns where user_id=${t.user_id} and conversation_id=${t.conversation_id} and source_no<${t.source_no} order by source_no desc limit 1`
     )
   ).rows;
-  // The color on record came from that message, or was said again in it or in the answer to it.
-  return before && (before.source_no === color.source_no || spokeOfColor(before, color.value!, at)) ? named : t.input;
+  return last?.plain ? last : undefined;
 }
 
 export async function buildContext(
@@ -338,8 +355,11 @@ export async function buildContext(
   const recent = enabled
     ? []
     : (
-        await tx.execute<{ input: string }>(
-          sql`select input from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version}
+        await tx.execute<Before & { own: boolean; follows: number | null }>(
+          // `follows`: the message it came right after, unless it answers words of Momo's own.
+          sql`select input,reply,source_no,remember='auto' as own,case when greeting_id is null then
+              (select max(p.source_no) from turns p where p.user_id=turns.user_id and p.conversation_id=turns.conversation_id and p.source_no<turns.source_no) end as follows
+            from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version}
             and external_target is not distinct from ${t.external_target ?? null} and source_no<${t.source_no} order by source_no desc limit 8`
         )
       ).rows;
@@ -348,10 +368,21 @@ export async function buildContext(
   const temporaryHobbies = new Set<string>();
   const searches = ['job', 'housing'] as const;
   const temporarySearches = () => new Set(searches.filter(key => temporary.get(key)));
+  // What a message puts right. “我喜欢的不是紫色，是蓝色” does when 紫色 is what is on record. Said of anything else it is only a
+  // sentence, and after “说错了” the color that is on record was still true before.
+  const putsRight = (input: string, known: Iterable<string | null | undefined>) => {
+    const wrong = misstatement(input);
+    return wrong && (wrong.slipped || [...known].some(value => value && denies(wrong, value))) ? wrong : undefined;
+  };
+  let shade: KnownColor | undefined;
+  let last: (typeof recent)[number] | undefined;
   for (const row of recent.reverse()) {
-    const wrong = misstatement(row.input);
+    const before = last?.own && last.source_no === row.follows ? last : undefined;
+    const input = shade && row.own ? withColor(row.input, shade, before, at) : row.input;
+    const said = putsRight(input, [temporary.get('name'), shade?.value, ...temporaryHobbies])?.text ?? input;
+    last = row;
     for (const p of proposals(
-      wrong?.slipped ? wrong.text : row.input,
+      said,
       at,
       temporary.get('color'),
       temporaryHobbies,
@@ -359,12 +390,17 @@ export async function buildContext(
       temporarySearches(),
       temporary.get('name')
     )) {
+      if (p.key === 'color') {
+        if (colorInText(said, shade?.value)) continue;
+        shade = p.value ? { value: p.value, source_no: row.source_no } : undefined;
+      }
       if (p.key !== 'preference') temporary.set(p.key, p.value);
       else if (p.value) temporaryHobbies.add(p.value);
       else temporaryHobbies.delete(p.item!);
     }
   }
-  const knownColor = enabled ? facts.find(f => f.fact_key === 'color' && f.active)?.value : temporary.get('color');
+  const color = enabled ? colorOf(facts) : shade;
+  const knownColor = color?.value;
   const knownHobbies = enabled
     ? new Set(facts.filter(f => f.fact_key === 'preference' && f.active).map(f => f.value!))
     : temporaryHobbies;
@@ -374,29 +410,26 @@ export async function buildContext(
     : temporarySearches();
   const savedName = facts.find(f => f.fact_key === 'name' && f.active)?.value;
   const knownName = enabled ? savedName : temporary.get('name');
-  // “我喜欢的不是紫色，是蓝色” is a correction when 紫色 is what is saved. Said of anything else it is only a sentence, and after
-  // “说错了” the color that is saved was still true before.
-  const input = enabled && !options?.stated ? await namingColor(tx, t, facts, at) : t.input;
-  const wrong = options?.stated ? undefined : misstatement(input);
+  const input = options?.stated ?? (await namingColor(tx, t, color, at));
+  const wrong = options?.stated ? undefined : putsRight(input, [savedName, knownColor, ...knownHobbies]);
   const wasWrong = (value: string | null | undefined) => !!value && !!wrong && denies(wrong, value);
-  const slipped = !!wrong && (wrong.slipped || [savedName, knownColor, ...knownHobbies].some(value => wasWrong(value)));
-  const said = options?.stated ?? (slipped ? wrong.text : input);
+  const said = wrong?.text ?? input;
   // Dates are read against the original message, never the time the task runs.
   const received = new Date(t.message_at ?? t.received_at ?? at);
   const [found] = enabled ? corrections(t.input, received, timezone) : [];
   const move = found?.kind === 'value' && !(await knowsCity(tx, t, found.wrong)) ? undefined : found;
   // “说错了，我住在湖州不是杭州” puts the record right. A second one beside it would make it a move.
   const read = proposals(said, at, knownColor, knownHobbies, knownCity, knownSearches, knownName).filter(
-    ({ key }) => key !== 'color' || !colorInText(said)
+    ({ key }) => key !== 'color' || !colorInText(said, knownColor)
   );
   const proposed = read.filter(({ key }) => key !== 'city' || !move);
   const misstated: Misstated[] =
-    !enabled || !slipped || wrong!.moved
+    !enabled || !wrong || wrong.moved
       ? []
       : [
           ...proposed.flatMap(({ key, value }): Misstated[] => {
             const before = key === 'color' ? knownColor : key === 'name' ? savedName : undefined;
-            return value && before && before !== value && (!wrong!.denied.length || wasWrong(before))
+            return value && before && before !== value && (!wrong.denied.length || wasWrong(before))
               ? [{ key, value: before }]
               : [];
           }),
@@ -511,7 +544,9 @@ export async function buildContext(
     const history =
       key === 'name'
         ? /(?:以前|之前|原来|过去|曾经)(?:的|是)?(?:叫|名字|姓名|称呼|昵称)/.test(question)
-        : /以前|之前|原来|过去|曾经|\b(?:was my|did i|previous|used to)\b/i.test(question);
+        : // “我以前喜欢紫色，现在喜欢蓝色” asks nothing, and the color it gives is the one now.
+          !(key === 'color' && !topics.color && keys.has(key)) &&
+          /以前|之前|原来|过去|曾经|\b(?:was my|did i|previous|used to)\b/i.test(question);
     if (
       key === 'name' &&
       !keys.has(key) &&

@@ -242,7 +242,7 @@ test('119.3 · 喜欢的颜色换几种说法更正都算，只说「是蓝色�
   assert.deepEqual(await find('correction', 'proposed'), []);
   // Somebody else may have said it to a device in the room, so it is not put in words the user did not say.
   await send('我最喜欢的颜色是红色', later);
-  await a.send('说错了，是蓝色', later);
+  await a.send('说错了，是蓝色', undefined, later);
   await a.query(sql`update turns set remember='ask' where state='queued'`);
   await a.run();
   assert.deepEqual(await color(), ['红色']);
@@ -250,6 +250,75 @@ test('119.3 · 喜欢的颜色换几种说法更正都算，只说「是蓝色�
   // Nothing is on record here, so there is nothing to put right.
   await send('说错了，是蓝色', undefined, b);
   assert.deepEqual(await color(b), []);
+});
+
+test('119.2,6 · 只说「是蓝色」时，说的是刚记下的事或者东西，喜欢的颜色不动', async t => {
+  const { a, send, memory, answer, find } = await setup(t, '嗯。');
+  const color = async () => (await memory()).facts.filter(f => f.fact_key === 'color').map(f => [f.value, f.active]);
+  await send('我最喜欢的颜色是紫色');
+  await send('帮我记住我给女儿买了紫色书包');
+  const asked = await send('不是紫色，是蓝色');
+  assert.match(asked.reply.reply, /「我给女儿买了紫色书包」改成「我给女儿买了蓝色书包」/);
+  await send('对');
+  assert.deepEqual(
+    (await memory()).notes.map(n => n.text),
+    ['我给女儿买了蓝色书包']
+  );
+  assert.deepEqual(await color(), [['紫色', true]]);
+
+  for (const [input, reply, said] of [
+    ['我今天买了个新杯子', '是你喜欢的紫色吗？', '不是，是蓝色的'],
+    ['猜猜我今天穿的什么颜色', '紫色？你最喜欢紫色了。', '错啦，是蓝色'],
+    ['我妈生日快到了，她也喜欢紫色', '那送她紫色的围巾吧，她喜欢紫色。', '说错了，是蓝色'],
+    ['随便聊聊', '好呀。', '我奶奶以前喜欢紫色，现在喜欢蓝色']
+  ] as const) {
+    answer(reply);
+    await send(input);
+    answer('嗯。');
+    await send(said);
+    assert.deepEqual(await color(), [['紫色', true]], said);
+  }
+  // Something else came in between, even if that is gone again or somebody in the room said it.
+  const thread = await a.create();
+  for (const heard of [false, true]) {
+    await send('我最喜欢的颜色是紫色', thread);
+    await a.send('窗帘挑了紫色', undefined, thread);
+    if (heard) {
+      await a.query(sql`update turns set remember='ask' where state='queued'`);
+      await a.run();
+    } else await a.query(sql`update turns set state='cancelled' where state='queued'`);
+    await send('不对，是蓝色', thread);
+    assert.equal((await memory()).facts.find(f => f.active).value, '紫色');
+  }
+  assert.deepEqual(await find('correction', 'proposed'), []);
+});
+
+test('119.3 · 以前喜欢的和现在喜欢的一句话说完，现在的不说成以前的', async t => {
+  const { send } = await setup(t, '嗯。');
+  await send('我最喜欢的颜色是紫色');
+  const { prompt } = await send('我以前喜欢紫色，现在喜欢蓝色');
+  assert.deepEqual(prompt.context, ['你提过自己喜欢蓝色。']);
+});
+
+test('119.3,6 · 关掉长期记忆，同一次会话里更正颜色也算，要翻译的和说东西的不算', async t => {
+  const { a, send, answer } = await setup(t, '嗯。');
+  assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
+  for (const [said, reply, now] of [
+    ['说错了，是蓝色', '好的。', '蓝色'],
+    ['我最喜欢的颜色不是紫色，是蓝色', '好的。', '蓝色'],
+    ['翻译一下，我最喜欢的颜色其实是蓝色', '好的。', '紫色'],
+    ['不是，是蓝色的', '你今天的衣服也是紫色吗？', '紫色']
+  ] as const) {
+    const thread = await a.create();
+    answer(reply);
+    await send('我最喜欢的颜色是紫色', thread);
+    answer('嗯。');
+    await send(said, thread);
+    // Both as it is said and when the conversation is read again later.
+    const { prompt, reply: known } = await send('我最喜欢什么颜色？', thread);
+    assert.match(JSON.stringify(prompt?.context ?? []) + known.reply, new RegExp(`喜欢${now}`), said);
+    assert.doesNotMatch(JSON.stringify(prompt?.context ?? []) + known.reply, now === '蓝色' ? /紫色/ : /蓝色/, said);
+  }
 });
 
 test('119.4 · 两件都可能时先问，没有记录的账号照常接话', async t => {

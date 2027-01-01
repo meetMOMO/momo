@@ -104,8 +104,7 @@ const colors = new Map([
   ['white', '白色'],
   ['gray', '灰色'],
   ['brown', '棕色'],
-  ['gold', '金色'],
-  ['silver', '银色'],
+  // No gold and silver: “I like silver” is about jewelry as often.
   ['beige', '米色'],
   ['teal', '蓝绿色'],
   ['dark green', '墨绿色'],
@@ -177,7 +176,7 @@ function englishHobbyList(list: string): string[] {
 export function hobbyStatements(text: string): string[] {
   const chinese =
     text.match(
-      /^我(?:一直|平时|平常|最近|现在|其实|也|还)*(?:最|很|特别|比较|非常|超|超级|挺)?(?:喜欢|喜爱|热爱|爱)(?:的(?:其实|应该)?是)?(.+)$/
+      /^我(?:一直|平时|平常|最近|现在|其实|也|还)*(?:最|很|特别|比较|非常|超|超级|挺)?(?:喜欢|喜爱|热爱|爱)(.+)$/
     )?.[1] ?? text.match(/^我的?(?:兴趣爱好|爱好|兴趣)(?:现在|其实|应该)?(?:是|有|包括|改成了?|换成了?)(.+)$/)?.[1];
   if (chinese) return chineseHobbyList(withoutEnd(chinese, /[了啦]/));
   const english = text.match(
@@ -217,11 +216,11 @@ const palette = new RegExp(`^${colorName.source}色$`);
 const declaration =
   /^(?:(?:请|帮我)?记住\s*(?::\s*)?)?(?:现在)?我(?:现在|目前|其实|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*(?::\s*)?(\S.*?)了?$/;
 const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
-// “我最喜欢的颜色其实是蓝色”, “我最喜欢的是蓝色”, “把我喜欢的颜色从紫色改成蓝色”: what stands between the topic and its value
-// may say how sure or how new it is.
+// “我最喜欢的颜色其实是蓝色”, “把我喜欢的颜色从紫色改成蓝色”: what stands between the topic and its value may say how sure or how
+// new it is. “我最喜欢的是蓝色” is no general preference: it may be one of three scarves.
 const named = new RegExp(
   '^(?:(?:请|麻烦|帮我){0,2}把(?:我|本人)?|(?:现在)?(?:我|本人))(?:现在|目前|其实|一直|平时|最近)?的?' +
-    '(?:(?:最|更)?(?:喜欢|偏爱|爱)|偏好)(?:的颜色|颜色|的)(?:从.{1,8}?)?' +
+    '(?:(?:最|更)?(?:喜欢|偏爱|爱)|偏好)的?颜色(?:从.{1,8}?)?' +
     '(?:现在|目前|其实|应该|应当|一直|已经|早就|都|就|还|也)*(?:是|为|(改成|改为|换成|换为|变成))了?\\s*(?::\\s*)?(\\S.*)$'
 );
 const lead = /^(?:(?:那个|其实|不过|但是?|对了|嗯|哦|啊)[\s.]*){1,3}(?=\S)/;

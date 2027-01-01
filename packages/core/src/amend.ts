@@ -10,7 +10,7 @@ import {
   spokenNumber,
   valid
 } from './events.js';
-import { aboutOthers, proposals } from './facts.js';
+import { proposals } from './facts.js';
 import { simplified, type ReplyLanguage } from './language.js';
 import { noteProblem, noteRequest } from './notes.js';
 import { canonicalColor, colorMention, colorStatement, englishPreference } from './preferences.js';
@@ -667,7 +667,7 @@ export function amendAnswer(input: string): 'yes' | 'no' | undefined {
 // value from `text`. What was saved before is not “以前”, so it does not stay as history. `denied` is what it is not.
 // `about`: it says that it is their favorite color. “我最喜欢的颜色不是紫色了，是蓝色” is read the same way, but 紫色 was right
 // until now: `moved`.
-const ownColor = /喜欢的?颜色|最(?:喜欢|爱)的(?:其实|应该|现在|都|就)?不?是|\bmy fav(?:ou?rite)? colou?r\b/i;
+const ownColor = /(?:喜欢|爱)的?颜色|\bmy fav(?:ou?rite)? colou?r\b/i;
 export function misstatement(input: string) {
   const typed = input.normalize('NFKC').trim();
   const plain = simplified(typed);
@@ -711,6 +711,7 @@ export function misstatement(input: string) {
 // this is the message with that in it. Besides the colors nothing may be left that says something, or a thing is meant.
 const nothingElse =
   /你(?:刚才|之前|上次|又|都)?[说讲记写搞弄](?:错|反|的?不对)|不对吧?|不是|(?:早就|已经)?不喜欢\s*了|手滑|嘴瓢|口误|更正|纠正|一下|抱歉|不好意思|对不起|现在|刚才|刚刚|之前|上次|其实|应该|应当|喜欢|颜色|改成|换成|[我说讲记写打搞弄错反了啦的是而才最都对啊呀哦喔噢呃额诶欸哎嗯嘛呢哈]|\b(?:sorry|oops|no|nope|nah|wait|actually|my (?:mistake|bad|fav(?:ou?rite)?)|typo|correction|i(?:['’]m)?|mea?nt?|to|say|said|it(?:['’]?s)?|is|that(?:['’]?s)?|wrong|misspoke|mistyped|not|but|should|be|now|colou?r)\b/gi;
+const nothingLeft = (rest: string) => !/[\p{L}\p{N}]/u.test(rest.replace(nothingElse, ''));
 const disagrees = /^[^,，。!！]{0,3}(?:错[了啦]|不是)|^(?:no|nope|nah|wait|sorry|oops)\b|不喜欢了/i;
 const denied = /(?:不是|\bnot)\s*$/i;
 export function bareColor(input: string, stored: string) {
@@ -725,51 +726,87 @@ export function bareColor(input: string, stored: string) {
       const color = canonicalColor(word);
       if (color) (denied.test(whole.slice(0, at)) ? wrong : given).add(color);
       return ' ';
-    })
-    .replace(nothingElse, '');
+    });
   const [color, ...others] = given;
-  if (!color || color === stored || others.length || /[\p{L}\p{N}]/u.test(rest)) return;
+  if (!color || color === stored || others.length || !nothingLeft(rest)) return;
   // Another color was denied, or nothing says that something is wrong.
   if (wrong.size ? !wrong.has(stored) : !slip.test(text) && !disagrees.test(text)) return;
   return `${changed.test(text) ? '我现在喜欢' : '说错了，我喜欢'}${color}`;
 }
-// Whether the message before this one gave the color that is on record, or Momo's answer to it said that they like it.
-const likes = /喜欢|爱|钟意|颜色|记[得住下着]|\b(?:fav|like|love|remember|colou?r)/i;
-export function spokeOfColor({ input, reply }: { input: string; reply: string }, stored: string, at: Date) {
-  const words = [stored, englishPreference(stored)];
-  return (
-    proposals(input, at).some(({ key, value }) => key === 'color' && value === stored) ||
-    simplified(reply)
-      .toLowerCase()
-      .split(/[。！!\n]/)
-      .some(line => likes.test(line) && words.some(word => line.includes(word)))
-  );
+// What came right before a bare correction. `gave`: the color on record came from that message.
+export type ColorBefore = { input: string; reply: string; gave: boolean };
+// Momo's words with the color on record as ◆. Only “你喜欢◆” says what the user likes: “我也喜欢◆” is Momo's own, and “你喜欢的◆” or
+// “◆, your favorite” is the color of a thing.
+const theyLike = [
+  /你(?:(?:之前|上次|刚才|刚刚|以前)?(?:说|提|讲)过?|告诉过?我|跟我(?:说|提|讲)过?|自己|一直|现在|也|就|还|不是|是){0,4}(?:最|更|很|特别|比较|挺|超)?(?:喜欢|喜爱|偏爱|钟意|爱)(?:的(?:颜色)?(?:就|应该|一直|好像)?是)?\s*◆(?!的[^\s,，。!！?？])/g,
+  /◆(?:才|就|一直)?是你(?:现在|自己)?(?:最|更)?(?:喜欢|喜爱|爱|钟意)的(?:颜色)?(?![^\s,，。!！?？呀啊哦呢吧嘛])/g,
+  /\byou(?:['’]ve)?(?: (?:mentioned|said|told me|that|you|really|also|still|do|just|once|always)){0,5} (?:like|love|prefer) (?:the colou?r )?◆(?! (?!(?:best|most|the best|the most|right|too|and|but|so|now)\b)[a-z])/g,
+  /\byour fav(?:ou?rite)?(?: colou?r)?(?: is|['’]s) ◆(?! (?!(?:right|and|but|so|now)\b)[a-z])|◆ is your fav(?:ou?rite)?(?: colou?r)?(?! [a-z])/g
+];
+const withoutLiking = (reply: string) => theyLike.reduce((rest, rule) => rest.replace(rule, ' '), reply);
+const onlyAsksThat =
+  /我?还?(?:记得|记着)|没记错的话|所以|那么?|对吧|对不对|对吗|是吧|是吗|是不是|没错吧|[嗯哦呀啊呢吗吧嘛]|\b(?:right|correct|i remember|so|ok)\b/g;
+// “紫色很好看”, “原来喜欢紫色呀”: after the user has said it, the color alone is still that one. “你的书包也是紫色” is another.
+const echoed = /(^|[\s,，、。;；:：!！~～「“"])(?:(?:原来|哇|哦|嗯|最|很){0,2}(?:喜欢|爱))?◆/g;
+const asksTheirs =
+  /我(?:自己|现在|目前|平时|到底|究竟|以前|之前|最|更|都|还){0,3}(?:喜欢|爱|钟意)(?:的(?:颜色)?(?:是)?)?(?:什么|啥|哪(?:一)?(?:种|个)?)(?:颜?色)?(?:来着|[吗呢啊呀嘛])?(?![^\P{L}你您])|我(?:最|更)?(?:喜欢|爱|钟意)的?颜色|\bwhat (?:colou?rs? )?(?:do |did )?i (?:like|love|prefer)\b(?! [a-z])|\bmy fav(?:ou?rite)? colou?rs?\b|\bcolou?r (?:do |did )?i (?:like|love|prefer)\b/iu;
+// “说错了” takes back the user's own words, whatever Momo asked in between. “不是” may also be the answer to that.
+const ownSlip =
+  /(?:说|讲|打|写)(?:错|反)|口误|手滑|嘴瓢|\b(?:i (?:misspoke|mistyped|mea?nt)|typo|my (?:mistake|bad)|mea?nt to)\b/i;
+// Whether the bare correction can only be about the favorite color: the user has just given it, or asked for it, and no
+// thing and nobody else came up in between. In doubt it is not, and the model answers.
+export function spokeOfColor(said: string, { input, reply, gave }: ColorBefore, stored: string, at: Date) {
+  const mark = (text: string) =>
+    simplified(text.normalize('NFKC')).replace(colorMention, word => (canonicalColor(word) === stored ? '◆' : word));
+  const before = simplified(input.normalize('NFKC'));
+  const told =
+    (gave || proposals(input, at).some(({ key, value }) => key === 'color' && value === stored)) &&
+    before.split(pause).every(clause => {
+      const rest = clause.replace(colorMention, ' ');
+      return (
+        rest === clause || !!colorStatement(clause.trim()) || nothingLeft(rest.replace(/讨厌|不喜欢|\bhate\b/gi, ''))
+      );
+    });
+  if (told && ownSlip.test(said) && !/[你您]/.test(said)) return true;
+  const answer = mark(reply).toLowerCase();
+  // “你喜欢◆，对吧？” asks about just that, and so does “◆？” right after the user has said it. Any other question may be what
+  // was answered. Only “不对” answers no question, unless that one is a guess or about a color, too.
+  const questions = answer.split(/(?<=[。！!？?\n])/).filter(sentence => /[？?]$/.test(sentence));
+  const open = questions.filter(sentence => {
+    const rest = withoutLiking(told ? sentence.replace(echoed, '$1') : sentence);
+    return /[\p{L}\p{N}◆]/u.test(rest.replace(onlyAsksThat, ''));
+  });
+  const firm = told && slip.test(said) && !/^[^,，。!！]{0,3}不是|^(?:no|nope|nah)\b/i.test(said);
+  const colored = (text: string) =>
+    /[◆色也猜]|\b(?:colou?r|too|also|guess)\b/.test(text) || text.search(colorMention) >= 0;
+  if (open.length && (!firm || open.some(colored))) return false;
+  const rest = withoutLiking(answer);
+  const liking = rest !== answer;
+  // “早就不喜欢了，现在喜欢灰色” says itself that it is about what they like.
+  if (liking && /喜欢|爱|\b(?:like|love|prefer|fav)/i.test(said)) return true;
+  if (told) return !rest.replace(echoed, '$1').includes('◆');
+  return liking && !rest.includes('◆') && (questions.length > 0 || asksTheirs.test(before));
 }
-// “我现在不喜欢紫色了，喜欢蓝色” does not say again who likes it. With the color on record in the same message, and nobody else, it
-// is the user.
-const unnamed =
-  /(?<=^|[,，。;；!！\s])(?:但|而|其实|还是|现在|最近|如今){0,2}(?:最|更)?(?:喜欢|爱)(?:的(?:颜色)?(?:其实)?是)?(?=[^,，。;；!！\s]{1,6}(?:$|[,，。;；!！\s]))/g;
-// “我不喜欢紫色的裙子，喜欢蓝色” is about a dress.
-const colored = /色的(?=[^,，。;；!！\s])/;
+// “我现在不喜欢紫色了，喜欢蓝色” does not say again who likes it, and “别再说我喜欢紫色了，我喜欢的是蓝色” not that it is about colors. Right
+// after the user's own words about the color on record it is clear. After “我奶奶不喜欢紫色了” and “小雨不喜欢紫色了” it is not.
+const unnamed = /^(\s*(?:但是?|而|不过)?)((?:其实|还是|现在|最近|如今){0,2}(?:最|更)?(?:喜欢|爱))/;
+const unsaid = /^(\s*)(我(?:其实|现在)?(?:最|更)?(?:喜欢|爱))的(?:其实|应该|现在)?是/;
 export function withSubject(input: string, stored: string) {
   const typed = input.normalize('NFKC');
   const text = simplified(typed);
-  if (text.length > 200 || !text.includes(stored) || [notMine, aboutOthers, colored].some(rule => rule.test(text)))
-    return input;
+  if (text.length > 200 || notMine.test(text)) return input;
+  let own = false;
+  const found = [...text.matchAll(/[^,，。;；!！\n]+/g)].flatMap(({ 0: clause, index }) => {
+    const [all, lead = '', likes = ''] = (own && (unnamed.exec(clause) ?? unsaid.exec(clause))) || [];
+    const mine = /(?<![和跟给对问诉])我[^我]*$/.exec(clause)?.[0].trim();
+    own = !!mine && colorStatement(mine.replace(/^我(?:以前|之前|原来|本来|曾经)/, '我'))?.color === stored;
+    const from = index + lead.length;
+    return all === undefined ? [] : [{ from, to: index + all.length, likes: likes.replace(/^(?!我)/, '我') }];
+  });
   // From the end, so that the places before it stay the same.
-  return [...text.matchAll(unnamed)].reduceRight(
-    (said, { index }) => `${said.slice(0, index)}我${said.slice(index)}`,
-    typed
-  );
-}
-// “翻译一下，我最喜欢的颜色其实是蓝色” gives a text, and says nothing about the user.
-export function colorInText(input: string) {
-  let asked = false;
-  for (const clause of input.normalize('NFKC').split(pause)) {
-    if (asked && colorStatement(clause.trim())) return true;
-    asked ||= editing.test(clause);
-  }
-  return false;
+  return found.length
+    ? found.reduceRight((said, { from, to, likes }) => said.slice(0, from) + likes + said.slice(to), typed)
+    : input;
 }
 // Whether it says that this saved value was wrong. “紫” and “purple” name the same color as “紫色”, and “photography” is 摄影.
 export const denies = ({ denied }: { denied: readonly string[] }, value: string) =>
@@ -785,7 +822,7 @@ const editing =
   /翻译|译成|改写|润色|扩写|缩写|续写|仿写|造句|错别字|病句|语病|\b(?:translate|rewrite|rephrase|paraphrase|proofread|summari[sz]e)\b/i;
 // A text that Momo was asked to write. “帮我” alone asks for anything, and “我还要写作文” is the user's own work.
 const writing =
-  /(?:写|(?<!模)拟|起草|编)(?![了过完着])[^,，。;；!！?？\n]{0,12}?(?:通知|公告|启事|邀请|请柬|请假条|便条|邮件|信|短信|消息|文案|文章|作文|稿|诗|词|歌|故事|小说|剧本|段子|笑话|祝福|致辞|发言|演讲|介绍|简历|评论|评价|报告|总结|周报|日报|计划|方案|申请|检讨|日记|标题|代码|脚本|程序|函数|句|段|篇)|\b(?:write|draft|compose)\b(?! (?:(?:it|this|that) )?down)/i;
+  /(?:写|(?<!模)拟|起草|编)(?![了过完着])[^,，。;；!！?？\n]{0,12}?(?:通知|公告|启事|邀请|请柬|请假条|便条|邮件|信|短信|消息|文案|文章|作文|情书|台词|稿|诗|词|歌|故事|小说|剧本|段子|笑话|祝福|致辞|发言|演讲|介绍|简历|评论|评价|报告|总结|周报|日报|计划|方案|申请|检讨|日记|标题|代码|脚本|程序|函数|句|段|篇)|\b(?:write|draft|compose)\b(?! (?:(?:it|this|that) )?down)/i;
 const ownWork = /(?<![帮给替])我(?!.*你)|\bi\b(?!.*\byou\b)/i;
 const asksForText = (text: string) =>
   text.split(pause).some(clause => {
@@ -793,6 +830,57 @@ const asksForText = (text: string) =>
     return !!found && !ownWork.test(clause.slice(0, found.index));
   });
 export const worksOnWriting = (text: string) => editing.test(text) || asksForText(text);
+// “翻译一下，我最喜欢的颜色其实是蓝色” gives a text, and says nothing about the user. “翻译作业终于写完了” and “我妈是翻译” ask for
+// nothing, and the color after them is the user's.
+function asksToEdit(clause: string) {
+  const found = editing.exec(clause);
+  if (!found) return false;
+  const before = clause.slice(0, found.index);
+  // After “你” or “想” it is a wish again: “我想请你翻译”.
+  const lately = before.split(/[你您想要]/).at(-1)!;
+  const after = clause.slice(found.index + found[0].length);
+  if (/^[a-z]/i.test(found[0]))
+    return /^\W*(?:(?:please|pls|can|could|would|will|you|u|help|me|now|and|then|just|to)\W+){0,6}$/i.test(before);
+  return (
+    !/(?<![帮给替让请])我/.test(lately) &&
+    !/^[完好过了]/.test(after) &&
+    (/[帮请把能替]|麻烦|可以/.test(before) || /^(?:一下|一段|一句|下|成|[:：这句段给出]|$)/.test(after))
+  );
+}
+const howToSay =
+  /(?:文|语|话)(?:里|中)?(?:该|要)?(?:怎么|如何|咋)(?:说|写|讲|念|表达)|(?:怎么|如何)(?:翻译|用[^,，。]{1,4}[文语]说)|(?:文|语)(?:是什么|是啥)|\bhow (?:do|would|should|can|could|to) (?:(?:you|i|we) )?(?:say|spell)\b/i;
+const filler = '(?:我|我是|是|也|还|就是|只是|其实|跟你|但|不过|哈|嘿|嘻|[啊哦嗯诶欸]){0,4}';
+const ended = '[的呢啦啊呀哈嘿嘻了吧哦诶欸~\\s]*$';
+const unsure = new RegExp(
+  `^${filler}(?:不(?:太|是很|大|怎么)?(?:确定|肯定|清楚)|说不准|没想好|拿不准)${ended}|^(?:(?:but|well|though|and|so|i['’]m|i am|im) ){0,3}(?:not (?:really |quite |so |too |100% )?sure|unsure)(?: (?:though|yet|about that|about it))?$`,
+  'i'
+);
+// Said after the color: “骗你的”.
+const takenBack = new RegExp(
+  `^${filler}(?:骗你|逗你|开个?玩笑|说着玩|闹着玩|瞎说|乱说|随口说)${ended}|^(?:(?:haha|i['’]m|i am|im|nah|no) ){0,3}(?:just |only )?(?:kidding|joking|jk|messing with you)\\b|^(?:said|says|sang|sings|wrote) `,
+  'i'
+);
+// “歌里唱，我最喜欢的颜色是蓝色”, “他说，…”: the next words are somebody else's.
+const quotes = /(?:[他她它]|主角|角色|[歌书诗剧]|小说|电影|故事|台词)[^,，。]{0,8}(?:说|唱|写道?|写着|问|喊|念|道)$/;
+// Whether a favorite color in this message may be somebody else's or nobody's. What Momo is asked to write can be about the
+// user: then it never takes the place of the color on record, but the first one counts.
+export function colorInText(input: string, stored?: string | null) {
+  const text = simplified(input.normalize('NFKC'));
+  const clauses = text.split(pause).map(clause => clause.trim());
+  if (
+    (stored && asksForText(text)) ||
+    clauses.some(clause => asksToEdit(clause) || howToSay.test(clause) || unsure.test(clause))
+  )
+    return true;
+  let stated = false;
+  return clauses.some((clause, i) => {
+    if (colorStatement(clause)) {
+      stated = true;
+      return i > 0 && quotes.test(clauses[i - 1]!);
+    }
+    return stated && takenBack.test(clause);
+  });
+}
 // `earlier`: what the user wrote before in this conversation, latest last. Right after “帮我写个通知”, “时间不是周六，是周日” is
 // about the notice, unless it says that something was wrong.
 export const mentionsCorrecting = (input: string, earlier: readonly string[] = []): boolean => {

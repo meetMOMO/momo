@@ -27,7 +27,7 @@ import {
 } from '@meetmomo/momo-core';
 import type { CorrectionProposal, PersonRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
-import { knowsCity, memoryList, namingColor, savedFacts, type Source } from './memory.js';
+import { colorOf, knowsCity, memoryList, namingColor, savedFacts, type Source } from './memory.js';
 import { said } from './notes.js';
 import { allDates } from './understanding.js';
 
@@ -208,7 +208,7 @@ async function ownFact(tx: Transaction, t: Source, saidAt: Date, at: Date, timez
   const city = corrections(t.input, saidAt, timezone).find(c => c.kind === 'value');
   if (city?.kind === 'value' && (await knowsCity(tx, t, city.wrong))) return true;
   const facts = await memoryList(tx, at);
-  const wrong = misstatement(await namingColor(tx, t, facts, at));
+  const wrong = misstatement(await namingColor(tx, t, colorOf(facts), at));
   const stated = wrong ? proposals(wrong.text, at).filter(({ value }) => value !== null) : [];
   if (!stated.length) return false;
   // What is denied has to be what is on record, or something else was misstated: “我住在桂花园，不是梅花园” with 杭州 saved. Several

@@ -33,6 +33,7 @@ import {
   saysMinor,
   soundsFinal,
   statedCompanionColor,
+  spokeOfColor,
   thingsToForget,
   unsavedKind,
   withoutForgetting,
@@ -208,8 +209,42 @@ test.each([
           return [misstatement(text), bareColor(text, '紫色'), withSubject(text, '紫色')];
         });
       const text = long(start, part, end, 20_000);
-      inTime(() => [colorStatement(text), hobbyStatements(text), colorInText(text)]);
+      inTime(() => [colorStatement(text), hobbyStatements(text), colorInText(text, '紫色')]);
     }
+});
+test.each([
+  '你喜欢',
+  '你说过自己',
+  '紫色',
+  '紫色？',
+  '哦喜欢',
+  '，紫色',
+  '我最喜欢的',
+  '他说',
+  '是你最喜欢的',
+  'you really ',
+  'your favorite ',
+  'purple ',
+  'what do i ',
+  '写',
+  '翻译',
+  '怎么',
+  '我是',
+  '骗你的',
+  ' ',
+  '。',
+  '？'
+])('119.3 · 只说「是蓝色」时看上一条和答复 · 「%s」重复到很长', part => {
+  for (const end of ['x', '你喜欢紫色', '吗？']) {
+    const text = long('', part, end, 10_000);
+    for (const before of [
+      { input: text, reply: '你喜欢紫色。', gave: false },
+      { input: '我最喜欢的颜色是紫色', reply: text, gave: true }
+    ])
+      inTime(() => spokeOfColor('不对，是蓝色', before, '紫色', now));
+    inTime(() => colorInText(text, '紫色'));
+    inTime(() => withSubject(long('我不喜欢紫色了，', part, end, 200), '紫色'));
+  }
 });
 test('计算题 · 算式后面跟着很多空格', () => {
   for (const space of [' ', '\t']) inTime(() => ruleIntent(long('一加二', space, 'x', 100_000)));
