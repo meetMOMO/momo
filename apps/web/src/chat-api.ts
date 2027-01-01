@@ -49,7 +49,7 @@ export async function post<T = void>(path: string, body?: unknown): Promise<T> {
 export const unanswered = (error: unknown) => !(error instanceof RequestError && error.status < 500);
 // Ends after `ms`, with the page, or as soon as the network is back. By hand, because `AbortSignal.any` is missing in
 // browsers this page still has to open in, such as Safari before 17.4.
-function wait(page: AbortSignal, ms: number) {
+export function wait(page: AbortSignal, ms: number) {
   const over = new AbortController();
   const { signal } = over;
   const end = () => {
@@ -64,6 +64,7 @@ function wait(page: AbortSignal, ms: number) {
   };
   page.addEventListener('abort', end, { signal });
   window.addEventListener('online', online, { signal });
+  if (page.aborted) end();
   return waiting;
 }
 // For what a page cannot do without: asks until there is a clear answer. `missed` hears of every try without one.

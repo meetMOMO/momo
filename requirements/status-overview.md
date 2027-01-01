@@ -24,7 +24,7 @@
 
 | 故事 | 优先级 | 状态 | 通过 AC | 前置 / 阻塞 |
 | --- | --- | --- | --- | --- |
-| [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | In Review | 9/13 | — |
+| [MOMO-US-001 会话归属、去重与断线恢复](stories/conversation/MOMO-US-001-turn-recovery.md) | Critical | In Review | 10/14 | — |
 | [MOMO-US-002 危机分流与审核后交付（机制）](stories/conversation/MOMO-US-002-safe-delivery.md) | Critical | In Review | 0/6 | — |
 | [MOMO-US-003 跨会话关系状态的衰减与提交一致性](stories/conversation/MOMO-US-003-emotion.md) | High | In Review | 3/3 | MOMO-US-001、MOMO-US-002 |
 | [MOMO-US-004 新会话中能认出同一个角色](stories/conversation/MOMO-US-004-persona.md) | Critical | In Review | 0/4 | MOMO-US-001、MOMO-US-002 |

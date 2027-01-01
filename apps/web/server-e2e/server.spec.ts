@@ -981,6 +981,103 @@ test('AC5 · a send that may have been lost says what to do, without message num
   await expect(box).toHaveValue('今天路过一片银杏林。');
 });
 
+test('001.14 · 网络什么都不放行也不报错：20 秒后输入框放开，字还在；网络好了再发，沿用原来的编号，只有一条', async ({
+  page
+}) => {
+  await page.clock.install({ time: '2027-01-01T00:00:00Z' });
+  const state = await mockServer(page);
+  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [{ ...conversation }] });
+  let through = true;
+  const stuck: string[] = [];
+  await page.route('**/api/local/conversations/*/turns*', route => {
+    if (through) return route.fallback();
+    if (route.request().method() === 'POST') stuck.push(route.request().postDataJSON().client_message_id);
+  });
+  await page.goto('/');
+  const box = page.getByLabel('消息', { exact: true });
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  await expect(page.getByText('今天想聊点什么？')).toBeVisible();
+  through = false;
+  await box.fill('今天路过一片银杏林。');
+  await send.click();
+  await expect(page.getByText('正在发送…')).toBeVisible();
+  await expect.poll(() => stuck.length).toBe(1);
+  await page.clock.fastForward(20_000);
+  await expect(alert(page)).toHaveText('不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。');
+  await expect(box).toHaveValue('今天路过一片银杏林。');
+  await expect(box).toBeEditable();
+  through = true;
+  await send.click();
+  await expect(box).toHaveValue('');
+  // Reading the conversation was stuck as well.
+  await page.clock.fastForward(30_000);
+  await expect(page.getByText('我在听。')).toHaveCount(1, soon);
+  await expect(alert(page)).toHaveCount(0);
+  expect(state.turns.map(turn => turn.client_message_id)).toEqual(stuck);
+});
+
+test('001.14 · 回复已经在对话里，发送却一直没有答复：输入框马上清空并放开，后来写的字不会被清掉', async ({ page }) => {
+  const state = await mockServer(page);
+  const answer = Promise.withResolvers<void>();
+  Object.assign(state, {
+    signedIn: true,
+    onboarding: 'done',
+    conversations: [{ ...conversation }],
+    held: answer.promise
+  });
+  await page.goto('/');
+  const box = page.getByLabel('消息', { exact: true });
+  const ended = page.waitForEvent('requestfailed', request => request.method() === 'POST');
+  await box.fill('今天路过一片银杏林。');
+  await box.press('Enter');
+  await expect(page.getByText('我在听。')).toBeVisible(soon);
+  await ended;
+  await expect(box).toHaveValue('');
+  await expect(box).toBeEditable();
+  await expect(alert(page)).toHaveCount(0);
+  await box.fill('还有一件事');
+  answer.resolve();
+  const read = page.waitForResponse(response => /\/turns\?/.test(response.url()));
+  await page.evaluate(() => void window.dispatchEvent(new Event('focus')));
+  await read;
+  await expect(box).toHaveValue('还有一件事');
+  await box.press('Enter');
+  await expect(page.getByText('我在听。')).toHaveCount(2, soon);
+  await expect(box).toHaveValue('');
+  expect(new Set(state.turns.map(turn => turn.client_message_id)).size).toBe(2);
+});
+
+test('001.14 · 第一次晚到，服务器还在检查就又点了发送：说不确定，不换编号；一直这样才说没发出去', async ({ page }) => {
+  await page.clock.install({ time: '2027-01-01T00:00:00Z' });
+  const state = await mockServer(page);
+  Object.assign(state, { signedIn: true, onboarding: 'done', conversations: [{ ...conversation }] });
+  const tried: string[] = [];
+  await page.route('**/api/local/conversations/*/turns', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    tried.push(route.request().postDataJSON().client_message_id);
+    if (tried.length > 1) return route.fulfill({ status: 409, json: { error: 'unavailable' } });
+  });
+  await page.goto('/');
+  const box = page.getByLabel('消息', { exact: true });
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  const unsure = '不确定刚才那条发出去没有。可以再点一次发送，不会发成两条。';
+  await box.fill('今天路过一片银杏林。');
+  await send.click();
+  await expect.poll(() => tried.length).toBe(1);
+  await page.clock.fastForward(20_000);
+  await expect(alert(page)).toHaveText(unsure);
+  await send.click();
+  await expect.poll(() => tried.length).toBe(2);
+  await expect(alert(page)).toHaveText(unsure);
+  await send.click();
+  await expect(alert(page)).toHaveText('消息没发出去，请再发一次。');
+  await expect(box).toHaveValue('今天路过一片银杏林。');
+  await send.click();
+  await expect.poll(() => tried.length).toBe(4);
+  expect(new Set(tried.slice(0, 3)).size).toBe(1);
+  expect(tried[3]).not.toBe(tried[0]);
+});
+
 // What the page asks for first, and a server that gives no clear answer to it until `down` is over.
 async function outage(page: Page, path: string, down: 'restarting' | 'offline') {
   const state = { down: true, asked: 0 };

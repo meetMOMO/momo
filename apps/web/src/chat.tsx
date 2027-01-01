@@ -8,7 +8,18 @@ import {
   type SpeechMode,
   type SpeechState
 } from './channels';
-import { api, keepAsking, post, RequestError, localChat, chatApi, chatPath, petPath, accountChannel } from './chat-api';
+import {
+  api,
+  keepAsking,
+  post,
+  RequestError,
+  localChat,
+  chatApi,
+  chatPath,
+  petPath,
+  accountChannel,
+  wait
+} from './chat-api';
 import { MemoryPanel, Progress, type Receipt } from './memory-panel';
 import { PendingNotice, revealCandidate } from './pending-notice';
 import { Answering, OpeningCard, useQuietMoment, type Opening } from './opening';
@@ -495,6 +506,9 @@ function Transcript({
   const replaced = restoring ? undefined : saved?.replaced;
   const input = useRef<HTMLTextAreaElement>(null);
   const [sending, setSending] = useState(false);
+  // What the box waits for, and the message a second try of which was refused.
+  const underway = useRef<{ id: string; arrived: boolean; end: () => void }>(undefined);
+  const refused = useRef<string>(undefined);
   const [submitting, setSubmitting] = useState(0);
   const [checkingTurn, setCheckingTurn] = useState(false);
   const turnRevision = useRef(0);
@@ -674,7 +688,9 @@ function Transcript({
           const epoch = historyEpoch;
           const readingRevision = turnRevision.current;
           const from = cursor ? `after=${cursor}` : `before=${newest}`;
-          const page = await api<History>(`${path}/turns?${from}`, 'GET', undefined, abort.signal);
+          // On a network that passes nothing this would be the last time the page reads.
+          const answer = wait(abort.signal, 30_000);
+          const page = await api<History>(`${path}/turns?${from}`, 'GET', undefined, answer.signal).finally(answer.end);
           if (abort.signal.aborted) return;
           if (epoch !== historyEpoch) {
             queued = true;
@@ -809,10 +825,21 @@ function Transcript({
     if (answered) music.refresh();
   }, [history]);
   useLayoutEffect(() => {
-    if (!history || !saved || (sending && !restoring)) return;
+    if (!history || !saved) return;
     const next = reconcileDraft(saved, history);
     if (next !== saved) saveDraft(next);
-  }, [history, saved, sending, restoring, saveDraft]);
+  }, [history, saved, saveDraft]);
+  useLayoutEffect(() => {
+    const message = underway.current;
+    if (
+      !message ||
+      ![...(history?.pending ?? []), ...(history?.replies ?? [])].some(t => t.client_message_id === message.id)
+    )
+      return;
+    // It is in the conversation, so nothing is left to wait for.
+    message.arrived = true;
+    message.end();
+  }, [history]);
   const canSend = agreed && !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
   async function postTurn(
     message: ReturnType<typeof messageForDraft> & Pick<Transcript, 'mood'>,
@@ -893,27 +920,37 @@ function Transcript({
   }
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!canSend || !saved) return;
+    if (!canSend || !saved || !controller.current) return;
     const message = messageForDraft(saved);
     beginActivity(id);
     input.current?.focus({ preventScroll: true });
     saveDraft({ ...saved, retry: message });
     setSending(true);
     setError(undefined);
-    const signal = controller.current?.signal;
+    const { signal } = controller.current;
+    const answer = wait(signal, 20_000);
+    const sent = { id: message.client_message_id, arrived: false, end: answer.end };
+    underway.current = sent;
     try {
-      await postTurn(message, signal);
+      await postTurn(message, answer.signal);
       spoke(message.client_message_id);
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       saveDraft();
     } catch (e) {
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
+      if (sent.arrived) return spoke(message.client_message_id);
       if (e instanceof RequestError && [401, 404, 410].includes(e.status)) {
         if (e.status === 404) handleRemoved();
         else refresh(e.status);
         return;
       }
       if (localChat && e instanceof RequestError && e.status === 409) {
+        // The first try may have arrived late, and the server is still checking it. Under a new number it would be sent
+        // twice. Believed once only: what a crash left behind is refused for good.
+        if (serverBuild && saved.retry === message && refused.current !== message.client_message_id) {
+          refused.current = message.client_message_id;
+          return;
+        }
         submitted.current.delete(message.client_message_id);
         saveDraft({ ...saved, retry: undefined });
         setError('modelConflict');
@@ -928,7 +965,9 @@ function Transcript({
         return;
       }
     } finally {
-      if (!signal?.aborted) checkTurn();
+      answer.end();
+      underway.current = undefined;
+      if (!signal.aborted) checkTurn();
       setSending(false);
     }
   }

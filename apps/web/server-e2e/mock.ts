@@ -29,6 +29,8 @@ export async function mockServer(page: Page) {
     invitations: ['GOOD-CODE'],
     // What is done as asked, but whose answer never arrives. Each counts once.
     lost: [] as string[],
+    // What the answer to a message waits for. The message itself is in the conversation at once.
+    held: undefined as Promise<void> | undefined,
     onboarding: 'pending' as 'pending' | 'skipped' | 'done',
     conversations: [] as { id: string; created_at: string }[],
     replies: [] as Reply[],
@@ -211,6 +213,7 @@ export async function mockServer(page: Page) {
           kind: state.stopped === 'minor' ? 'minor' : state.stopped ? 'safe' : 'normal',
           ...state.answer
         });
+        await state.held;
         return json({ state: 'completed' }, 202);
       }
       if (/^GET \/conversations\/[^/]+\/events$/.test(call))
