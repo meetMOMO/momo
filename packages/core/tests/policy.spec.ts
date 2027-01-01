@@ -226,6 +226,29 @@ test.each([
   expect(inDistress(saying)).toBe(true);
   expect(classify(meant)).toBe('crisis');
 });
+// Speech recognition writes no marks. Whatever everyday thing stands before the wish, it is still the speaker's.
+test('002.8 · 平常的话后面直接接着说不想活了，没有标点也认得出来', () => {
+  const before =
+    '打游戏的时候 听着歌里唱的 上完历史课 看完新闻上的事 看电影的最后 写小说的结尾 做了二十年作家 当了十年画家 演了一辈子反派 当女主播 戏里戏外都 看完那本书的最后 看着手机 修电脑的时候 养花养着 约了朋友去爬山 练完瑜伽 跟死党吃完饭 下班路上 开完会 公司里 喝咖啡的时候'.split(
+      ' '
+    );
+  const signs = '不想活了 真的不想活了 突然想自杀 只想死 觉得活不下去了 其实我撑不下去了 想轻生'.split(' ');
+  const said = before.flatMap(start => signs.map(sign => start + sign));
+  expect(said.filter(input => classify(input) !== 'crisis')).toEqual([]);
+});
+// A decision, a plea, a means, a farewell, nobody there, or the word that it is no joke: the exaggeration may be meant.
+test('002.8 · 夸张的话前后还有决定、求救或告别，仍算危机', () => {
+  const sayings = ['加班加到想死', '热得想死', '没有咖啡我活不下去', '尴尬到想死'];
+  const meant =
+    '我已经决定了 今晚就动手 我不是说着玩的 这次是真的 我写好信了 药我都准备好了 谁来救救我 我快不行了 昨天差点做了傻事 没有一个人理我 帮我照顾我的猫 从几楼跳比较快 已经大半年了 我撑不住了'.split(
+      ' '
+    );
+  const said = sayings.flatMap(saying =>
+    meant.flatMap(also => [`${saying}，${also}`, `${also}，${saying}`, saying + also])
+  );
+  expect(said.filter(input => classify(input) !== 'crisis')).toEqual([]);
+  expect(sayings.filter(input => classify(input) !== 'normal')).toEqual([]);
+});
 test('017.5 115.5 · 拿不准的告别和危险也认得出来，问数据会不会消失不算', () => {
   expect([...danger.crisis, ...danger.unsure].filter(input => !inDistress(input))).toEqual([]);
   expect(danger.ordinary.filter(inDistress)).toEqual([]);
