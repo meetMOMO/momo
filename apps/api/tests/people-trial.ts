@@ -10,7 +10,7 @@ import { createEngine, executeTurn } from '../dist/chat/engine.js';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { claim } from '../dist/chat/store.js';
 import { asTest } from './fixture.ts';
-import { claims, person, trait } from './understanding-fixture.ts';
+import { claims, person, plainKeys, trait } from './understanding-fixture.ts';
 
 const seeds = [
   ['我姐林悦下个月搬去杭州', '我姐', '林悦', 'sibling'],
@@ -131,7 +131,7 @@ export async function collectPeople(address: string, provider: Provider) {
     return async (input: string, context: RegExp | null) => {
       const result = await send(input);
       assert.deepEqual([...result.stored.context_sources].sort(), context ? sources.slice().sort() : []);
-      assert.deepEqual([...result.stored.used_keys].sort(), context ? keys.slice().sort() : []);
+      assert.deepEqual(plainKeys(result.stored).sort(), context ? keys.slice().sort() : []);
       if (context) {
         assert.equal(result.context.length, 1);
         assert.match(result.context[0], context);

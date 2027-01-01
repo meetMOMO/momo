@@ -255,13 +255,23 @@ test('005 · 隐私过滤不应丢失最近的倾听请求', async t => {
   const [requestTurn, followUp] = results.slice(-2);
   assert.deepEqual([requestTurn.prompt.mode, requestTurn.prompt.tone], ['listen', 'gentle']);
   assert.deepEqual([followUp.prompt.mode, followUp.prompt.tone], ['listen', 'gentle']);
-  assert.ok(!followUp.prompt.history?.some(turn => turn.input === inputs[3]));
+  // The word 名字 alone takes nothing out of the history, and the key stays with it for a deletion (MOMO-US-016).
+  assert.ok(followUp.prompt.history.some(turn => turn.input === inputs[3]));
   const saved = await asUser(db, user, async tx =>
     tx.execute<{ source_no: number; used_keys: string[] }>(
       sql`select source_no,used_keys from turns where user_id=${user} and source_no between 1 and 5 order by source_no`
     )
   );
   assert.ok(saved.rows[3]?.used_keys.includes('name'));
+  // A message with a name that is not right any more is left out. What it asked for still holds.
+  const old = 'My name is Amy. I am sad. Just listen.';
+  await send(old);
+  const renamed = await send('My name is Anna. I still feel bad.');
+  assert.deepEqual([renamed.prompt.mode, renamed.prompt.tone], ['listen', 'gentle']);
+  assert.deepEqual(
+    renamed.prompt.history.map(turn => turn.input),
+    inputs
+  );
 });
 
 test('210 · 七个固定日期的会话、授权、习惯确认、单项遗忘与重新登录', async t => {

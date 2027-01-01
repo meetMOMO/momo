@@ -105,6 +105,7 @@
 | [MOMO-US-016 AC#5](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 不因为旧消息把日常误判成低落或危机，新的危机照常识别。回归结果不低于改动前 | ⚠️（须签字） |
 | [MOMO-US-016 AC#6](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 95% 的回复在 5 秒内显示。列出每轮多用的字数和费用，写入预算 202 的估算 | ⬜ |
 | [MOMO-US-016 AC#7](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 仍是 8 轮、4000 字，结果不变 | ✅ |
+| [MOMO-US-016 AC#8](stories/conversation/MOMO-US-016-long-chat.md#验收标准) | 接着聊时前面的话都在。改了、撤回了的，说着它的那几轮不再发，别的照旧。平常的字不去掉任何一轮，旧称呼、旧城市和在找房的话不再发。忘掉同事时，只凭前文接着说的回复也在删除范围里 | ✅ |
 | [MOMO-US-017 AC#1](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 至少 95% 得到对应的固定答案，模型不改写。没对上的也不说出不存在的入口 | ⚠️ |
 | [MOMO-US-017 AC#2](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 入口、名称和结果都和答案一致。页面改了而答案没改时，检查会失败 | ⚠️ |
 | [MOMO-US-017 AC#3](stories/conversation/MOMO-US-017-product-answers.md#验收标准) | 两边各按自己的实际配置回答，和数据地图、同意说明一致。工作人员能看到聊天时如实说明 | ⚠️（须签字） |

@@ -264,7 +264,7 @@ test('106.7 · 问哪天的安排就带哪天确认过的，没有就写明没�
   const ask = async (input: string) => {
     const { turn, prompt } = await send(input, await a.create());
     const [{ used_keys }] = await a.query(sql`select used_keys from turns where id=${turn.id}`);
-    return { context: prompt.context, used: used_keys.length };
+    return { context: prompt.context, used: used_keys.filter(key => !key.includes('@')).length };
   };
   assert.deepEqual(await ask('我明天有什么安排'), {
     context: [

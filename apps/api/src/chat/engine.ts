@@ -31,6 +31,11 @@ import {
   staleCorrections,
   withdrawnPlans,
   staleNotes,
+  carriedKeys,
+  namesItem,
+  usedItems,
+  type UsedItem,
+  outdatedTurns,
   type Attempt,
   type Budget,
   type Database,
@@ -502,7 +507,7 @@ function stopwatch(t: Turn) {
 type Stopwatch = ReturnType<typeof stopwatch>;
 
 type Candidate = {
-  memory?: Awaited<ReturnType<typeof buildContext>>;
+  memory?: Awaited<ReturnType<typeof buildContext>> & { carriers?: number[] };
   kind: Kind;
   text: string;
   update?: {
@@ -554,14 +559,8 @@ function developerFaultDetail(engine: Engine, turn: Turn): FaultDetail | undefin
 async function localHistory(
   tx: Transaction,
   t: Turn,
-  {
-    keys,
-    excludeFromHistory,
-    retracted,
-    wrongUntil,
-    lastCityCorrection,
-    sources
-  }: Awaited<ReturnType<typeof buildContext>>,
+  { keys, outdated, retracted, wrongUntil, lastCityCorrection, sources }: Awaited<ReturnType<typeof buildContext>>,
+  account: { memory: boolean; events: boolean },
   { historyTurns, historyChars, skills }: Pick<Engine, 'historyTurns' | 'historyChars' | 'skills'>
 ) {
   const recent = await tx.execute<{
@@ -585,6 +584,11 @@ async function localHistory(
     ...(await staleNotes(tx, t.conversation_id)),
     ...(await staleCorrections(tx, t.conversation_id))
   ]);
+  const old = outdatedTurns(recent.rows, outdated, t, new Date(t.message_at ?? t.received_at));
+  const used = recent.rows.flatMap(row => row.used_keys);
+  const inUse = account.memory ? await usedItems(tx, account, used) : new Map<string, UsedItem>();
+  const items = new Map<string, UsedItem | undefined>();
+  const carriers: number[] = [];
   const oldest = recent.rows.at(-1)?.received_at;
   const withdrawn = oldest ? await withdrawnPlans(tx, oldest) : [];
   const history = [];
@@ -609,16 +613,32 @@ async function localHistory(
   // Read role preferences afresh. A user's previous answer, a friend's color or a cleared
   // role preference must not be used to pick a color or attach the wrong deletion keys.
   if (companionQuestion)
-    return { pairs: [], times: [], inputs: [], controlInputs: controlInputs.reverse(), companionQuestion, colorTopic };
+    return {
+      pairs: [],
+      times: [],
+      items,
+      carriers,
+      inputs: [],
+      controlInputs: controlInputs.reverse(),
+      companionQuestion,
+      colorTopic
+    };
   for (const { input, reply, received_at, used_keys, source_no, context_sources, cursor } of recent.rows) {
-    // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward.
+    // Events, people and traits are reread from their confirmed rows each turn. An old reply never carries one forward that
+    // was changed since, or withdrawn, and does not name one that has ended. Words that never said anything of it stay.
     // While the two talk about a plan Momo asked about, what was said about that one stays (MOMO-US-308).
+    const holds = (key: string) => {
+      const item = inUse.get(key);
+      const same = !!item && used_keys.includes(item.seen) && !(item.over && namesItem(item, `${input}\n${reply}`));
+      return same || used_keys.includes(`${key}@`);
+    };
     if (
+      old.has(source_no) ||
       used_keys.some(
         key =>
-          excludeFromHistory.has(key as FactKey) ||
-          (/^(?:event|person|trait|companion-color):/.test(key) &&
-            !(key.startsWith('event:') && keys.includes(key as FactKey)))
+          /^(?:event|person|trait|companion-color):[^@]+$/.test(key) &&
+          !holds(key) &&
+          !(key.startsWith('event:') && keys.includes(key as FactKey))
       )
     )
       continue;
@@ -650,7 +670,10 @@ async function localHistory(
       expected--;
     }
     for (const key of used_keys)
-      if (!keys.includes(key as FactKey) && !key.startsWith('noted:')) keys.push(key as FactKey);
+      if (!/^(?:event|person|trait):/.test(key)) {
+        if (!keys.includes(key as FactKey) && !key.startsWith('noted:')) keys.push(key as FactKey);
+      } else if (!key.includes('@')) items.set(key, inUse.get(key));
+    if (used_keys.some(key => items.has(key))) carriers.push(source_no);
     // Erasing a correction also erases indirect replies based on the corrected fact.
     if (lastCityCorrection && used_keys.includes('city'))
       for (const source of context_sources) if (!sources.includes(source)) sources.push(source);
@@ -659,6 +682,9 @@ async function localHistory(
     pairs: history.reverse(),
     // When each of them was sent, and this message.
     times: [...times.reverse(), received],
+    // The plans, people and traits those pairs rest on, and which pairs. This reply rests on them too.
+    items,
+    carriers,
     inputs: inputs.reverse(),
     controlInputs: controlInputs.reverse(),
     companionQuestion,
@@ -877,7 +903,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         memory.keys.push(`note:${found.id}` as FactKey);
         memory.sources.push(found.source);
       }
-      const history = personal ? await localHistory(tx, t, memory, engine) : undefined;
+      const history = personal ? await localHistory(tx, t, memory, account, engine) : undefined;
       if (topic) memory.context.push(openingLine(topic, language, topic.first));
       // The same plan is named once.
       if (events.used.length !== 1 || events.used[0] !== topic?.item) memory.context.push(...events.lines);
@@ -886,6 +912,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       memory.context.push(...people.lines);
       for (const key of people.used) memory.keys.push(key as FactKey);
       memory.sources.push(...people.sources);
+      // What was said about a plan Momo asked about has its own rules (MOMO-US-308), so no revision goes with that one.
+      const named = memory.keys.filter(key => key !== `event:${topic?.item}`);
+      if (memoryOn)
+        for (const { seen } of (await usedItems(tx, account, named)).values()) memory.keys.push(seen as FactKey);
       // MOMO-US-114: “你记住了吗” names no topic, so nothing above was selected for it. The answer reads the saved values
       // back, and they become this reply's sources: forgetting one also removes the reply.
       const everything = asksWhatIsSaved(questionText(t.input));
@@ -1135,11 +1165,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     logger.warn('recall_fault', { turn: t.id, reason: picked.fault, ms: picked.ms, model: engine.recall?.version });
   const more = picked?.keys.filter(key => !memory.keys.includes(key as FactKey)) ?? [];
   if (choices && more.length) {
-    const found = await checked(engine, t, tx =>
-      recalled(tx, choices.account, more, choices.saidAt, selectedLanguage, choices.places)
-    );
+    const { found, items } = await checked(engine, t, async tx => {
+      const found = await recalled(tx, choices.account, more, choices.saidAt, selectedLanguage, choices.places);
+      return { found, items: await usedItems(tx, choices.account, found.used) };
+    });
     memory.context.push(...found.lines);
-    memory.keys.push(...(found.used as FactKey[]));
+    memory.keys.push(...([...found.used, ...[...items.values()].map(({ seen }) => seen)] as FactKey[]));
     memory.sources.push(...found.sources);
   }
   const aboutNotes = namedNotes || memory.keys.some(key => key.startsWith('note:'));
@@ -1310,8 +1341,12 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           const key = source ?? (storedAgent.favoriteColor ? 'manual' : 'default');
           memory.keys.push(`companion-color:${key}` as FactKey);
         }
+        // A plain question was given no history.
+        const rested = intent.label === 'task' ? [] : [...(history?.items ?? [])];
+        const only = new Map(rested.filter(([key]) => !memory.keys.includes(key as FactKey)));
+        memory.keys.push(...(carriedKeys(only, `${t.input}\n${draft}`) as FactKey[]));
         return {
-          memory,
+          memory: { ...memory, carriers: intent.label === 'task' ? [] : (history?.carriers ?? []) },
           kind: 'normal',
           text: draft,
           update: {
@@ -1370,9 +1405,11 @@ const pgArray = (values: (string | number)[], type: 'text' | 'integer') =>
 // Whether a message this reply rests on was deleted while the reply was being written. Deleting a conversation also
 // removes the replies that used its memory, but it cannot find one that is not stored yet.
 async function sourceRemoved(tx: Transaction, t: Turn, { memory, update }: Candidate) {
-  if (!update || !memory?.sources.length) return false;
+  // An earlier message of this conversation may have gone because of a plan or a person it used.
+  const rested = [...(memory?.sources ?? []), ...(memory?.carriers ?? [])];
+  if (!update || !rested.length) return false;
   const removed = await tx.execute(sql`select 1 from turns where user_id=${t.user_id}
-    and source_no=any(${pgArray(memory.sources, 'integer')}) and removed_at>=${update.readAt} limit 1`);
+    and source_no=any(${pgArray(rested, 'integer')}) and removed_at>=${update.readAt} limit 1`);
   return !!removed.rowCount;
 }
 

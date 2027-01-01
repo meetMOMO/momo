@@ -37,7 +37,7 @@
 | [MOMO-US-013 知道对面是 AI，聊久了有提醒，有问题能投诉](stories/conversation/MOMO-US-013-user-protection.md) | Critical | In Progress | 0/6 | MOMO-US-002 |
 | [MOMO-US-014 登录过期、改口令或忘了口令时，对话和记忆还在，且只有我能看](stories/conversation/MOMO-US-014-account-lifecycle.md) | High | In Review | 0/5 | MOMO-US-001 |
 | [MOMO-US-015 说「不聊了」就停下，不被挽留](stories/conversation/MOMO-US-015-leave-freely.md) | High | In Review | 0/6 | MOMO-US-013 |
-| [MOMO-US-016 聊久了，它也记得开头说过什么](stories/conversation/MOMO-US-016-long-chat.md) | High | In Review | 2/7 | MOMO-US-103、MOMO-US-104 |
+| [MOMO-US-016 聊久了，它也记得开头说过什么](stories/conversation/MOMO-US-016-long-chat.md) | High | In Review | 3/8 | MOMO-US-103、MOMO-US-104 |
 | [MOMO-US-017 问它怎么用、数据怎么删，得到准确的答案](stories/conversation/MOMO-US-017-product-answers.md) | High | In Review | 3/8 | MOMO-US-013 |
 | [MOMO-US-018 打招呼和道谢时，它不追着问](stories/conversation/MOMO-US-018-fewer-follow-ups.md) | Medium | In Progress | 0/6 | MOMO-US-004 |
 | [MOMO-US-019 换成外部登录服务后，原来的对话和记忆还跟着我](stories/conversation/MOMO-US-019-identity-migration.md) | Medium | Deferred | 0/1 | MOMO-US-014、第一批用不上，也还没有选外部登录服务。决定换登录服务时再恢复 |

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { sql } from '@meetmomo/momo-database';
 import { recallMessage, recalledPerReply } from '@meetmomo/momo-core';
 import { captureLog } from '@meetmomo/momo-probe/log';
-import { understandingSetup } from './understanding-fixture.ts';
+import { plainKeys, understandingSetup } from './understanding-fixture.ts';
 
 // MOMO-US-118 · a confirmed thing said in other words. Real database, engine and routes. The picker is scripted: it sees
 // exactly what a self-hosted model would be sent, and names the titles it picks.
@@ -58,7 +58,7 @@ test('118.3 · 只说「明天要见 HR」也接得上面试，只带安排和�
   const [{ id, source_no }] = await a.query(
     sql`select id,source_no from memory_items where kind='event' and proposal->>'title'='参加面试'`
   );
-  assert.deepEqual(row.used_keys, [`event:${id}`]);
+  assert.deepEqual(plainKeys(row), [`event:${id}`]);
   assert.deepEqual(row.context_sources, [source_no]);
   // The model of our own saw numbers, titles and dates, and nothing else.
   assert.equal(
@@ -103,14 +103,16 @@ test('118.4 · 有 8 件安排时每轮最多带 5 条，先带日期最近的�
     nearest
   );
   assert.match(line, /另有 3 件离今天更远的没有列出。不确定指哪件时先问清楚/);
-  assert.equal(all.row.used_keys.length, recalledPerReply);
+  assert.equal(plainKeys(all.row).length, recalledPerReply);
   // Five is the limit for what a model picks too, plans and notes together.
   await send('记住我周末常去河边跑步', chat);
   const before = lists.length;
   picks('给猫', '看画展', '换轮胎', '取蛋糕', '河边', '面试', '房租');
   const most = await send('这阵子要跑的地方好多啊', chat);
   assert.equal(lists.length, before + 1);
-  assert.equal(most.row.used_keys.length, recalledPerReply);
+  // The two named before are still in the talk, so this answer rests on them as well (MOMO-US-016).
+  const earlier = plainKeys(doctor.row);
+  assert.equal(plainKeys(most.row).filter(key => !earlier.includes(key)).length, recalledPerReply);
   assert.match(
     most.prompt.context[0],
     new RegExp(`${on(1)}（明天）参加面试；${on(2)}（还有 2 天）交房租；${on(9)}（还有 9 天）取蛋糕`)
@@ -242,13 +244,13 @@ test('118.1 · 按名字没找到的人和让它记住的事也能选中，规�
   assert.match(prompt.context[0], /用户说的可能是林悦（兄弟姐妹）。其他情况都不知道/);
   assert.match(prompt.context[1], /「我把老相机放在衣柜顶上」/);
   assert.deepEqual(
-    row.used_keys.map(key => key.split(':')[0]),
+    plainKeys(row).map(key => key.split(':')[0]),
     ['person', 'note']
   );
   picks('林悦', '老相机');
   const again = await send('悦悦说想看看老相机', chat);
-  assert.equal(again.row.used_keys.length, 2);
-  assert.equal(new Set(again.row.used_keys).size, 2);
+  assert.equal(plainKeys(again.row).length, 2);
+  assert.equal(new Set(plainKeys(again.row)).size, 2);
   // A question that has nothing to do with the user is not worth asking about.
   const count = lists.length;
   await send('12 乘以 12 等于多少？', chat);

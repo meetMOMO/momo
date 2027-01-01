@@ -7,6 +7,7 @@ import {
   forgetRequest,
   isParentTitle,
   mentionedPeople,
+  overlaps,
   recalledPerReply,
   personLabelAllowed,
   personProfileAllowed,
@@ -642,13 +643,56 @@ export async function peopleContext(
   return result;
 }
 
-export type TraitRow = { id: string; proposal: TraitRecord; sources: number[]; last: string };
+// What a reply used of a plan, a person or a trait is kept with the revision it saw, `person:<id>@3`, next to the plain key
+// that deletions look for. `seen` is that mark for the thing as it is now. One that was ended is still the same thing, only
+// not to be named any more. Moved, withdrawn or forgotten, it is not in the list.
+export type UsedItem = { seen: string; names: string[]; over: boolean; dated: boolean };
+export async function usedItems(tx: Transaction, a: { events: boolean }, keys: readonly string[]) {
+  const ids = [...new Set(keys.flatMap(key => /^(?:event|person|trait):([\da-f-]{36})$/.exec(key)?.[1] ?? []))];
+  if (!ids.length) return new Map<string, UsedItem>();
+  const wanted = sql`any(${`{${ids.join(',')}}`}::uuid[])`;
+  const rows = (
+    await tx.execute<{ kind: string; id: string; revision: number; ended: boolean; names: (string | null)[] }>(
+      sql`select kind,id,revision,state='ended' as ended,array[proposal->>'title',proposal->>'name',proposal->>'value',proposal->'profile'->>'favoriteColor']
+          ||array(select jsonb_array_elements_text(coalesce(proposal->'aliases','[]'))) as names from memory_items
+          where id=${wanted} and kind in ('event','person','trait') and state in ('confirmed','ended') and proposal is not null
+        union all select 'person',id,revision,state='ended',array[name,profile->>'favoriteColor']||aliases from manual_people
+          where id=${wanted} and state in ('confirmed','ended')`
+    )
+  ).rows;
+  return new Map(
+    rows.map(({ kind, id, revision, ended, names }): [string, UsedItem] => [
+      `${kind}:${id}`,
+      {
+        // Ending it changed nothing else about it and counted as one revision.
+        seen: `${kind}:${id}@${ended ? revision - 1 : revision}`,
+        names: names.filter(name => !!name) as string[],
+        over: ended || (kind === 'event' && !a.events),
+        dated: kind === 'event'
+      }
+    ])
+  );
+}
+export const namesItem = ({ names }: UsedItem, text: string) =>
+  names.some(name => text.includes(name) || overlaps(name, text));
+// A reply that only follows from what was said before about such a thing. The plain key is for deletions. The revision is
+// for what the message and the reply themselves say, as they may be wrong once the thing is changed. When they say nothing
+// of it, the mark has no revision and they stay.
+const dayWord =
+  /\d *[号日天]|[今明后昨]天|周末|(?:周|星期|礼拜)[一二三四五六日天]|\b(?:today|tomorrow|days?|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i;
+export const carriedKeys = (items: ReadonlyMap<string, UsedItem | undefined>, text: string) =>
+  [...items].flatMap(([key, item]) => [
+    key,
+    item && (namesItem(item, text) || (item.dated && dayWord.test(text))) ? item.seen : `${key}@`
+  ]);
+
+export type TraitRow = { id: string; revision: number; proposal: TraitRecord; sources: number[]; last: string };
 // Confirmed traits, newest evidence first. They apply while long-term memory is on, even after the traits
 // switch is turned off, until the user withdraws them.
 export async function confirmedTraits(tx: Transaction, a: { memory: boolean }): Promise<TraitRow[]> {
   if (!a.memory) return [];
   return (
-    await tx.execute<TraitRow>(sql`select m.id,m.proposal,array_agg(s.source_no order by s.source_no) as sources,max(t.received_at) as last
+    await tx.execute<TraitRow>(sql`select m.id,m.revision,m.proposal,array_agg(s.source_no order by s.source_no) as sources,max(t.received_at) as last
       from memory_items m join memory_sources s on s.item_id=m.id join turns t on t.id=s.turn_id
       where m.kind='trait' and m.state='confirmed' and m.proposal is not null group by m.id order by max(t.received_at) desc`)
   ).rows;
@@ -699,7 +743,7 @@ export function traitLines(rows: readonly TraitRow[], at: Date, language: 'zh-CN
           )
         }
       : undefined,
-    used: used.map(r => `trait:${r.id}`),
+    used: used.flatMap(r => [`trait:${r.id}`, `trait:${r.id}@${r.revision}`]),
     sources: used.flatMap(r => r.sources)
   };
 }

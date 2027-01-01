@@ -225,6 +225,106 @@ const bothNames = (city: string) => [...new Set([city, cityInEnglish(city)])];
 
 type VisibleFact = Awaited<ReturnType<typeof memoryList>>[number];
 
+// What messages said about the user, oldest first, read one after the other as they were said.
+type Statement = { key: FactKey; item: string; value: string | null; source_no: number };
+const searches = ['job', 'housing'] as const;
+// `own`: not said to a device, where somebody else may have spoken. `follows`: the message it came right after, unless it
+// answers words of Momo's own.
+type Spoken = { input: string; source_no: number; reply?: string | null; own?: boolean; follows?: number | null };
+// What a message puts right. “我喜欢的不是紫色，是蓝色” does when 紫色 is what is on record. Said of anything else it is only a
+// sentence, and after “说错了” the color that is on record was still true before.
+function putsRight(input: string, known: Iterable<string | null | undefined>) {
+  const wrong = misstatement(input);
+  return wrong && (wrong.slipped || [...known].some(value => value && denies(wrong, value))) ? wrong : undefined;
+}
+function statements(rows: readonly Spoken[], at: Date) {
+  const now = new Map<FactKey, string | null>();
+  const hobbies = new Set<string>();
+  const told: Statement[] = [];
+  const searching = () => new Set(searches.filter(key => now.get(key)));
+  let shade: KnownColor | undefined;
+  let last: Spoken | undefined;
+  for (const row of rows) {
+    const { source_no } = row;
+    const before =
+      last?.own && last.reply && last.source_no === row.follows ? { ...last, reply: last.reply } : undefined;
+    const named = shade && row.own ? withColor(row.input, shade, before, at) : row.input;
+    const input = putsRight(named, [now.get('name'), shade?.value, ...hobbies])?.text ?? named;
+    last = row;
+    const read = proposals(input, at, now.get('color'), hobbies, now.get('city'), searching(), now.get('name'));
+    for (const { key, value, item = '' } of read) {
+      if (key === 'color') {
+        if (colorInText(input, shade?.value)) continue;
+        shade = value ? { value, source_no } : undefined;
+      }
+      told.push({ key, item, value, source_no });
+      if (key !== 'preference') now.set(key, value);
+      else if (value) hobbies.add(value);
+      else hobbies.delete(item);
+    }
+  }
+  return { now, hobbies, searching, told, shade };
+}
+
+// What an earlier message may not bring back about a topic: values that are not true any more, each until it was replaced
+// or ended. What is still true may be read again. With long-term memory off only the messages themselves tell.
+export type Outdated = {
+  saved?: { now: string[]; told: Statement[] };
+  // For a question about it, also what is still true: 苏州 from before is no answer to where somebody lived yesterday, and a
+  // favorite color does not belong in a suggestion of what to eat.
+  any?: boolean;
+  // A value that was never confirmed in time is not known here, so nothing can be compared with it.
+  all?: boolean;
+};
+const stillSearching = {
+  housing:
+    /找(?!到).{0,4}房|看房|租房|\b(?:looking for|find|need) (?:a |an |the |my )?(?:new )?(?:apartment|flat|home|house|place|room)\b|\b(?:apartment|flat|home|house)[- ](?:hunt|search)/i,
+  job: /找(?!到).{0,4}工作|求职|\b(?:looking for|find|need) (?:a |the )?(?:new )?job\b|\bjob[- ](?:hunt|search)/i
+};
+const holds = (key: FactKey, value: string, text: string) =>
+  key === 'housing' || key === 'job'
+    ? stillSearching[key].test(text)
+    : [value, ...(key === 'city' ? bothNames(value) : key === 'name' ? [] : [englishPreference(value)])].some(name =>
+        text.toLowerCase().includes(name.toLowerCase())
+      );
+// The messages to leave out of what the model is given, newest first like the rows. Only the words of a message and of its
+// answer count: a later one carries the key of every fact the talk rests on, so that a deletion finds it, and most of
+// those say nothing about the fact.
+export function outdatedTurns(
+  rows: readonly { input: string; reply: string; source_no: number; used_keys: readonly string[] }[],
+  topics: ReadonlyMap<FactKey, Outdated>,
+  present: { input: string; source_no: number },
+  at: Date
+) {
+  const left = new Set<number>();
+  if (!topics.size || !rows.length) return left;
+  const said = statements([...rows.toReversed(), present], at);
+  for (const [key, { saved, any, all }] of topics) {
+    const spoken = said.told.filter(s => s.key === key).reverse();
+    const now = saved?.now ?? (key === 'preference' ? [...said.hobbies] : [said.now.get(key) ?? '']);
+    const list = saved?.told ?? spoken;
+    const old = ({ value }: Statement) => !!value && (any || !now.includes(value));
+    const gone = list.flatMap((fact, i) => {
+      const next = any ? undefined : list.slice(0, i).findLast(({ item }) => item === fact.item);
+      return old(fact) ? [{ value: fact.value!, source_no: fact.source_no, until: next?.source_no ?? Infinity }] : [];
+    });
+    // Said here and never kept, or corrected since.
+    for (const { value, source_no } of saved ? spoken.filter(old) : [])
+      if (!list.some(fact => fact.value === value)) gone.push({ value: value!, source_no, until: Infinity });
+    for (const { input, reply, source_no, used_keys } of rows)
+      if (
+        used_keys.includes(key) &&
+        (all ||
+          gone.some(
+            ({ value, until, source_no: source }) =>
+              source === source_no || (source_no < until && holds(key, value, `${input}\n${reply}`))
+          ))
+      )
+        left.add(source_no);
+  }
+  return left;
+}
+
 // Current facts that “你记住了吗” or “你还记得我吗” can be about: those this conversation stated, or all of them. Restating a
 // known fact stores nothing new, so a statement in this conversation also counts when its value was saved before.
 export async function savedFacts(tx: Transaction, t: Source, at: Date, scope: 'conversation' | 'all') {
@@ -355,8 +455,7 @@ export async function buildContext(
   const recent = enabled
     ? []
     : (
-        await tx.execute<Before & { own: boolean; follows: number | null }>(
-          // `follows`: the message it came right after, unless it answers words of Momo's own.
+        await tx.execute<Spoken>(
           sql`select input,reply,source_no,remember='auto' as own,case when greeting_id is null then
               (select max(p.source_no) from turns p where p.user_id=turns.user_id and p.conversation_id=turns.conversation_id and p.source_no<turns.source_no) end as follows
             from turns where conversation_id=${t.conversation_id} and state='committed' and kind='normal' and removed_at is null and memory_version=${t.memory_version} and data_version=${t.data_version}
@@ -364,41 +463,7 @@ export async function buildContext(
         )
       ).rows;
   // With memory off, replay only this conversation's authorized short-term window.
-  const temporary = new Map<FactKey, string | null>();
-  const temporaryHobbies = new Set<string>();
-  const searches = ['job', 'housing'] as const;
-  const temporarySearches = () => new Set(searches.filter(key => temporary.get(key)));
-  // What a message puts right. “我喜欢的不是紫色，是蓝色” does when 紫色 is what is on record. Said of anything else it is only a
-  // sentence, and after “说错了” the color that is on record was still true before.
-  const putsRight = (input: string, known: Iterable<string | null | undefined>) => {
-    const wrong = misstatement(input);
-    return wrong && (wrong.slipped || [...known].some(value => value && denies(wrong, value))) ? wrong : undefined;
-  };
-  let shade: KnownColor | undefined;
-  let last: (typeof recent)[number] | undefined;
-  for (const row of recent.reverse()) {
-    const before = last?.own && last.source_no === row.follows ? last : undefined;
-    const input = shade && row.own ? withColor(row.input, shade, before, at) : row.input;
-    const said = putsRight(input, [temporary.get('name'), shade?.value, ...temporaryHobbies])?.text ?? input;
-    last = row;
-    for (const p of proposals(
-      said,
-      at,
-      temporary.get('color'),
-      temporaryHobbies,
-      temporary.get('city'),
-      temporarySearches(),
-      temporary.get('name')
-    )) {
-      if (p.key === 'color') {
-        if (colorInText(said, shade?.value)) continue;
-        shade = p.value ? { value: p.value, source_no: row.source_no } : undefined;
-      }
-      if (p.key !== 'preference') temporary.set(p.key, p.value);
-      else if (p.value) temporaryHobbies.add(p.value);
-      else temporaryHobbies.delete(p.item!);
-    }
-  }
+  const { now: temporary, hobbies: temporaryHobbies, searching, shade } = statements(recent.reverse(), at);
   const color = enabled ? colorOf(facts) : shade;
   const knownColor = color?.value;
   const knownHobbies = enabled
@@ -407,7 +472,7 @@ export async function buildContext(
   const knownCity = enabled ? facts.find(f => f.fact_key === 'city' && f.active)?.value : temporary.get('city');
   const knownSearches = enabled
     ? new Set(searches.filter(key => facts.some(f => f.fact_key === key && f.active)))
-    : temporarySearches();
+    : searching();
   const savedName = facts.find(f => f.fact_key === 'name' && f.active)?.value;
   const knownName = enabled ? savedName : temporary.get('name');
   const input = options?.stated ?? (await namingColor(tx, t, color, at));
@@ -465,7 +530,8 @@ export async function buildContext(
   } else if (move) corrected.push(move);
   const keys = new Set<FactKey>(proposed.map(p => p.key));
   if (move) keys.add('city');
-  // A previous answer can repeat a superseded value even if retrieval itself is correct.
+  // A previous answer can repeat a superseded value even if retrieval itself is correct. `outdated` below says which ones
+  // do: the topic alone does not take the talk out of the history.
   const excludeFromHistory = new Set<FactKey>(keys);
   const revisions = enabled
     ? (
@@ -502,10 +568,13 @@ export async function buildContext(
   // “我最近在忙什么” is answered from what the user is in the middle of. It names no search of its own.
   const recentLife = asksRecentLife(subject);
   let comparisonColor: string | null | undefined = topics.comparison ? null : undefined;
+  // What the question is about. Its answer is written here, so no earlier word about it is to change that one.
+  const inQuestion = new Set<FactKey>();
   if (topics.direct || (requested && (topics.preference || topics.taste) && !topics.broad && !topics.color)) {
     // Previous pairs can leak a color into a hobby suggestion or a hobby into a food request.
     excludeFromHistory.add('color');
     excludeFromHistory.add('preference');
+    inQuestion.add('color').add('preference');
   }
   for (const key of factKeys) {
     // A correction is applied on commit. Do not answer it as a query against the old timeline.
@@ -606,6 +675,7 @@ export async function buildContext(
       const answer = cityHistory(question, candidates, received, timezone);
       if (answer || candidates.length > 1) excludeFromHistory.add(key);
       if (answer) {
+        inQuestion.add(key);
         say(answer);
         continue;
       }
@@ -613,6 +683,7 @@ export async function buildContext(
     if ((key === 'housing' || key === 'job') && activityQuestion(question) === key) {
       // Expiration stops current use. An explicit past date can still fall within the confirmed interval.
       excludeFromHistory.add(key);
+      inQuestion.add(key);
       const dated = datedHistory(question, key, candidates, received, timezone);
       say(dated ?? (value ? `你提过自己${value}。` : `我没有可以确认的${descriptions[key]}记录。`));
       continue;
@@ -640,12 +711,31 @@ export async function buildContext(
     else if (/[?？]|哪|什么|记得|\b(?:what|do you remember)\b/i.test(t.input))
       say(`我没有可以确认的${descriptions[key]}记录。`);
   }
+  const outdated = new Map<FactKey, Outdated>();
+  for (const key of excludeFromHistory) {
+    const stated = proposed.filter(p => p.key === key);
+    const kept = facts.filter(f => f.fact_key === key);
+    // One value takes the place of another, except for interests. A corrected home takes it when this is committed.
+    const replaced = key !== 'preference' && (stated.length > 0 || (key === 'city' && !!move));
+    const now = [
+      ...(replaced ? [] : kept.filter(f => f.active && !f.uncertain).map(f => f.value!)),
+      ...stated.flatMap(p => p.value ?? [])
+    ].filter(
+      value => ![...stated.filter(p => !p.value).map(p => p.item), ...misstated.map(w => w.value)].includes(value)
+    );
+    const told = kept.map(({ item, value, source_no }) => ({ key, item, value, source_no }));
+    outdated.set(key, {
+      ...(enabled ? { saved: { now, told } } : {}),
+      any: inQuestion.has(key),
+      all: kept.some(f => f.latest && f.overdue)
+    });
+  }
   return {
     context,
     userName,
     colorOnly: topics.direct,
     comparisonColor,
-    excludeFromHistory,
+    outdated,
     keys: [...keys],
     proposals: enabled ? proposed : [],
     // For a device that may keep things without being told what is already known (MOMO-US-624). No correction is applied
