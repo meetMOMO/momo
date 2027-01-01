@@ -198,6 +198,7 @@
 | [MOMO-US-113 AC#3](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 数量按类别分开。处理一类不影响其他类，全部处理完后不再提示 | ✅ |
 | [MOMO-US-113 AC#4](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 未确认的内容仍不被使用。提示保留但不重复弹出，不用倒计时或反复提醒催促 | ⚠️（须签字） |
 | [MOMO-US-113 AC#5](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 候选和提示一起消失，旧页面刷新后不再显示，另一账号不受影响 | ⚠️（须签字） |
+| [MOMO-US-113 AC#6](stories/memory/MOMO-US-113-pending-review.md#验收标准) | 最上面有一行写明有几项，不显示内容，点了去「记忆与数据」。不按时间反复问。后三种情况什么都不显示 | ⚠️ |
 | [MOMO-US-114 AC#1](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 当轮照常回应，不产生事实或候选。用户能得知这类信息不会被保存，以后需要时得再说一次 | ⚠️（须签字） |
 | [MOMO-US-114 AC#2](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 不使用过敏信息，也不假装记得。被问到时如实说明没有这条记录 | ⚠️（须签字） |
 | [MOMO-US-114 AC#3](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 如实回答没有保存，说明目前能记住哪几类，不声称已经记住 | ⚠️（须签字） |

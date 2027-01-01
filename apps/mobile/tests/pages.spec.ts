@@ -9,6 +9,8 @@ const phone = vi.hoisted(() => ({
   spoken: [] as string[],
   pushed: [] as string[],
   app: {} as object,
+  // Whoever wants to know that the app came to the front or left it.
+  front: new Set<(state: string) => void>(),
   back: [] as (() => boolean)[],
   language: 'zh',
   state: {} as object,
@@ -30,7 +32,13 @@ vi.mock('react-native', () => {
     ),
     Alert: { alert: (...asked: (typeof phone.asked)[number]) => void phone.asked.push(asked) },
     AccessibilityInfo: { announceForAccessibility: (text: string) => void phone.spoken.push(text) },
-    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    AppState: {
+      currentState: 'active',
+      addEventListener: (_: string, listener: (state: string) => void) => {
+        phone.front.add(listener);
+        return { remove: () => void phone.front.delete(listener) };
+      }
+    },
     BackHandler: {
       addEventListener: (_: string, listener: () => boolean) => {
         phone.back.push(listener);
@@ -106,7 +114,16 @@ const options = () => Object.assign({}, ...page.all(Stack.Screen).map(({ props }
 
 // A server that is there or not, and whose news arrive as they do in the app.
 function server() {
-  const mine = { on: true, calls: 'works' as 'works' | 'fails', asked: 0, replies: [] as object[], news: () => {} };
+  const mine = {
+    on: true,
+    calls: 'works' as 'works' | 'fails',
+    asked: 0,
+    replies: [] as object[],
+    news: () => {},
+    // What GET /memory says, and how often it was asked.
+    memory: (): object => ({ enabled: false, candidates: [] }),
+    looked: 0
+  };
   const reach = () => {
     if (!mine.on) throw new Failure('offline', true);
   };
@@ -122,7 +139,9 @@ function server() {
   };
   phone.call = async (_, path) => {
     if (path === '/channels') mine.asked++;
+    if (path === '/memory') mine.looked++;
     reach();
+    if (path === '/memory') return mine.memory();
     if (path !== '/channels') {
       const replies = mine.replies.slice(Number(path.split('after=')[1]));
       return { replies, pending: [], cursor: mine.replies.length, more: false, dataVersion: 1 };
@@ -172,6 +191,30 @@ test('611.6 · 打开会话时不念以前的回复，之后来的念一遍', as
   reply('又一条');
   await vi.advanceTimersByTimeAsync(1000);
   expect(phone.spoken).toEqual(['新的', '又一条']);
+});
+
+test('113.6 · 长期记忆关着、没有等确认的、或者问不到时，聊天页上什么都没有', async () => {
+  const { mine, reply } = server();
+  const proposed = [{ id: 'a', kind: 'event', state: 'proposed' }];
+  const lines = () => page.all(Words).filter(({ props }) => String(props.children).includes('等你确认'));
+  mine.memory = () => ({ enabled: true, candidates: proposed });
+  page = show(Chat);
+  await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  const answers: (() => object)[] = [
+    () => ({ enabled: false, candidates: proposed }),
+    () => ({ enabled: true, candidates: [] }),
+    () => {
+      throw new Failure('busy', true);
+    }
+  ];
+  for (const answer of answers) {
+    mine.memory = answer;
+    reply('嗯。');
+    await vi.waitFor(() => expect(lines()).toEqual([]));
+    mine.memory = () => ({ enabled: true, candidates: proposed });
+    reply('在。');
+    await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  }
 });
 
 test('612.8 · 断线接回后请用户再说一次的那行字，显示时读屏只念一遍，再断一次才再念', () => {
@@ -479,5 +522,45 @@ test.each([
     expect(phone.opened).toEqual([]);
     buttons(label)[0]!.props.onPress();
     expect(phone.opened).toEqual(['https://momo.test']);
+  }
+);
+
+test.each([
+  ['zh', '有 2 项记忆等你确认'],
+  ['en', '2 memories wait for your confirmation']
+])(
+  '113.6 · 聊天页写明有几项记忆等确认，点了去「记忆与数据」。到前台和来了回复才问，不按时间问（%s）',
+  async (language, line) => {
+    phone.language = language;
+    vi.resetModules();
+    const { default: Chat } = await import('../app/chat/[id].tsx');
+    const { Pressable } = await import('react-native');
+    const { Words } = await import('../src/ui.tsx');
+    const { mine, reply } = server();
+    const candidates = [
+      { id: 'a', kind: 'event', state: 'proposed', proposal: { title: '体检' } },
+      // A kind this app does not know yet waits all the same.
+      { id: 'b', kind: 'later', state: 'proposed' },
+      { id: 'c', kind: 'habit', state: 'confirmed' }
+    ];
+    mine.memory = () => ({ enabled: true, candidates });
+    page = show(Chat);
+    const said = () => page.all(Words).map(({ props }) => String(props.children));
+    await vi.waitFor(() => expect(said()).toContain(line));
+    expect(said().join()).not.toContain('体检');
+    const button = page.all(Pressable).find(({ props }) => props.children.props?.children === line)!;
+    expect(button.props.accessibilityRole).toBe('button');
+    button.props.onPress();
+    expect(phone.pushed).toEqual(['/settings/memory']);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(mine.looked).toBe(1);
+    // Nothing waits any more: known as soon as the app is back in front.
+    mine.memory = () => ({ enabled: true, candidates: candidates.slice(2) });
+    for (const listener of phone.front) listener('active');
+    await vi.waitFor(() => expect(said()).not.toContain(line));
+    mine.memory = () => ({ enabled: true, candidates });
+    reply('在。');
+    await vi.waitFor(() => expect(said()).toContain(line));
+    expect(mine.looked).toBe(3);
   }
 );

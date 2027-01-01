@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   stopAppeals,
   type Channels,
+  type MemoryStatus,
   type OnboardingHintResult,
   type PendingTurn,
   type Reply
@@ -28,8 +29,8 @@ import { openConversation } from '../../src/conversation.ts';
 import type { Marks } from '../../src/events.ts';
 import { Feedback } from '../../src/feedback.tsx';
 import { phoneParts } from '../../src/phones.ts';
-import { failed, memory, noticeFor, onboarding, own, protection, ui } from '../../src/text.ts';
-import { Button, Page, useColors, useLoaded, Waiting, Words, inPlace } from '../../src/ui.tsx';
+import { failed, memory, noticeFor, onboarding, own, pending as review, protection, ui } from '../../src/text.ts';
+import { Button, Page, useColors, useInFront, useLoaded, Waiting, Words, inPlace } from '../../src/ui.tsx';
 
 type Item = { key: string; reply?: Reply; pending?: PendingTurn; unsaved?: boolean };
 
@@ -67,11 +68,33 @@ export default function Chat() {
     };
   }, [conversation, id]);
 
+  // How many memories wait to be confirmed, and never what they say (MOMO-US-113). Asked when the page comes to the front
+  // and after a reply, never on a timer. Without an answer nothing is shown.
+  const [waiting, setWaiting] = useState(0);
+  const round = useRef(0);
+  const askWaiting = useCallback(() => {
+    const mine = ++round.current;
+    void client
+      .call<MemoryStatus>('GET', '/memory')
+      .then(({ enabled, candidates }) => (enabled ? candidates.filter(({ state }) => state === 'proposed').length : 0))
+      .catch(() => 0)
+      // An older answer may come after a newer one.
+      .then(count => mine === round.current && setWaiting(count));
+  }, []);
+  useInFront(
+    useCallback(() => {
+      askWaiting();
+      const listener = AppState.addEventListener('change', state => state === 'active' && askWaiting());
+      return () => listener.remove();
+    }, [askWaiting])
+  );
+
   // A reply that comes while the page is open is read out by the screen reader. The ones from before are not.
   const { replies, arrived, pending, dataVersion, online } = view;
   useEffect(() => {
     for (const { reply } of arrived) AccessibilityInfo.announceForAccessibility(reply);
-  }, [arrived]);
+    if (arrived.length) askWaiting();
+  }, [arrived, askWaiting]);
 
   // Opened without a network, the call button is still missing. Asked again when the conversation is back and with each
   // reply. Not whenever it failed: a server that goes on failing would be asked without a pause.
@@ -158,6 +181,13 @@ export default function Chat() {
           <Words {...inPlace} kind="note" accessibilityLiveRegion="polite">
             {own.reconnecting}
           </Words>
+        )}
+        {waiting > 0 && (
+          <Pressable accessibilityRole="button" style={styles.waiting} onPress={() => router.push('/settings/memory')}>
+            <Words {...inPlace} kind="note" style={{ color: colors.accent }}>
+              {review.summary(waiting)}
+            </Words>
+          </Pressable>
         )}
       </View>
       <FlatList
@@ -334,6 +364,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   header: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
   notice: { paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1 },
+  waiting: { minHeight: 44, justifyContent: 'center' },
   list: { padding: 16, gap: 18 },
   block: { gap: 8 },
   bubble: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, maxWidth: '88%', alignSelf: 'flex-start' },
