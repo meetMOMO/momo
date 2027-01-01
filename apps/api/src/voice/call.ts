@@ -57,6 +57,8 @@ export type CallSink = {
   quiet(message: string, why: Quiet, more: boolean): void;
   problem(code: CallProblem, message?: string): void;
   end(why: CallEnd): void;
+  // For how long nothing came from the other side. Only where a lost connection can be taken up again.
+  readonly silentMs?: number;
 };
 // A fixed sentence that is not a chat reply. `audio` is a recording from our own disk.
 export type Notice = { text: string; audio?: Uint8Array };
@@ -98,6 +100,7 @@ const readMs = 3000;
 const farewellMs = 400;
 const lastWordsMs = 10_000;
 const wake = Symbol('wake');
+const isHelp = ({ kind }: Replied) => kind !== 'normal' && kind !== 'safe';
 async function* each<T>(items: T[]) {
   yield* items;
 }
@@ -129,6 +132,11 @@ function startCall(
   let hushed = false;
   // The detector heard a beginning and no end yet.
   let begun = false;
+  // The connection was lost in the middle of a sentence. Nobody has said so yet.
+  let cut = false;
+  // What came of the latest sentence. It may have gone to a connection that was already dead, so whoever takes the call
+  // up again is told once more (MOMO-US-612).
+  let told: ((to: CallSink) => void)[] = [];
   let lastSound = -Infinity;
   // Counts the connections this call has had.
   let connection = 0;
@@ -179,10 +187,16 @@ function startCall(
     detector?.reset();
     letGo();
     options.music?.leave();
+    told = [];
     sink?.end(reason);
     sink = undefined;
     gone.resolve();
   }
+  function tell(what: (to: CallSink) => void) {
+    told.push(what);
+    if (sink) what(sink);
+  }
+  const failed = (code: CallProblem, message: string) => tell(to => to.problem(code, message));
   function letGo() {
     for (const piece of held) piece.fill(0);
     held = [];
@@ -295,7 +309,7 @@ function startCall(
         if (why) return;
         if (error instanceof Denied && error.status === 401) return end('login_ended');
         logger.warn('voice_turn_failed', { error: errorCode(error) });
-        sink?.problem('no_reply', message);
+        failed('no_reply', message);
       })
       .finally(() => {
         underway.delete(message);
@@ -323,13 +337,14 @@ function startCall(
       times[name] = Math.round(now - since);
       since = now;
     };
-    sink?.state('thinking', message);
+    told = [];
+    tell(to => to.state('thinking', message));
     let heard: Transcript;
     try {
       heard = await words;
     } catch (error) {
       if (why || (error instanceof Denied && error.status === 401)) throw error;
-      return sink?.problem(
+      return failed(
         error instanceof Denied && error.status === 429 ? 'transcription_limit' : 'transcription_failed',
         message
       );
@@ -337,10 +352,9 @@ function startCall(
     if (why) return;
     lap('transcribe');
     const { text, mood } = heard;
-    if (!/[\p{L}\p{N}]/u.test(text)) return sink?.problem('no_speech', message);
-    if (text.length > 2000) return sink?.problem('text_too_long', message);
-    const shown = sink;
-    sink?.heard(message, text);
+    if (!/[\p{L}\p{N}]/u.test(text)) return failed('no_speech', message);
+    if (text.length > 2000) return failed('text_too_long', message);
+    tell(to => to.heard(message, text));
     // The sentence is stored and looked at before anything else is said. It may be a call for help (MOMO-US-623).
     const last = leaving === message;
     const handled = last ? undefined : await options.command?.(text);
@@ -352,7 +366,7 @@ function startCall(
       return;
     }
     if (!turn) {
-      sink?.problem('not_sent', message);
+      failed('not_sent', message);
       closing ||= last;
       return;
     }
@@ -362,16 +376,15 @@ function startCall(
     // Nobody waits for an answer to what was said before “不聊了”. Help is shown all the same.
     if (overtaken(message) && (!reply || reply.kind === 'normal')) return;
     if (!reply) {
-      sink?.problem('no_reply', message);
+      failed('no_reply', message);
       closing ||= last;
       return;
     }
-    // Whoever lost the connection for a moment still gets the answer.
+    tell(to => to.replied(message, reply));
+    // Whoever lost the connection for a moment still hears the answer.
     await until(() => !!sink);
-    if (!shown) sink?.heard(message, text);
-    sink?.replied(message, reply);
     // Nobody who was just given a number to call wants the song back by itself.
-    if (reply.kind !== 'normal' && reply.kind !== 'safe') options.music?.leave();
+    if (isHelp(reply)) options.music?.leave();
     // Help comes first. What else was due stays due.
     if (reply.kind === 'normal' && !(await open(message, opening))) return;
     let spoken = false;
@@ -480,19 +493,28 @@ function startCall(
     sink?.speaking(message, text, tone);
     sink?.quiet(message, 'off', follows());
   }
+  // The next sentence takes the place of this one on the screen. Help that may have gone to a connection that was already
+  // dead stays the latest until there is a sign of life, or another connection.
+  async function arrived() {
+    const at = performance.now();
+    const before = connection;
+    const heardFrom = () => sink?.silentMs === undefined || performance.now() - sink.silentMs > at;
+    await until(() => waiting < 2 || connection !== before || heardFrom());
+  }
   async function speak(message: string, reply: Replied, brief: boolean, heardFirst: () => void) {
     // The song is the answer, or the silence is.
     if (brief && reply.kind === 'normal' && options.music) return show(message, reply);
     if (reply.kind !== 'normal' || !reply.tone) {
       const notice = await options.notice?.(reply);
-      if (!notice) {
-        await turnToSpeak();
-        return sink?.quiet(message, 'off', false);
-      }
       // From the beginning again, when the connection was lost in the middle of it.
       for (let before: number | undefined; !why && before !== connection;) {
         before = connection;
-        await say(message, notice);
+        if (notice) await say(message, notice);
+        else {
+          await turnToSpeak();
+          sink?.quiet(message, 'off', false);
+        }
+        if (isHelp(reply)) await arrived();
       }
       return;
     }
@@ -655,6 +677,7 @@ function startCall(
       if (why) return;
       connection++;
       sink = undefined;
+      cut ||= begun || mode === 'manual';
       begun = false;
       interrupt();
       detector?.reset();
@@ -665,6 +688,10 @@ function startCall(
       if (!next) return;
       sink = next;
       lastSpeech = performance.now();
+      for (const what of told) what(next);
+      if (cut) next.problem('no_speech');
+      cut = false;
+      // Last, so that it says how things really stand.
       next.state(waiting ? 'thinking' : 'listening');
       if (options.music?.due()) settle();
     }

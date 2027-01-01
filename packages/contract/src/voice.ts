@@ -52,7 +52,10 @@ export const voiceReceive = z.discriminatedUnion('type', [
       state: z.enum(['listening', 'thinking', 'speaking']).meta({ description: '在听、在想、在说' }),
       message: message.optional()
     })
-    .meta({ description: '现在的状态。一句话说完马上收到 thinking，带着它的编号，这时还没有保存' }),
+    .meta({
+      description:
+        '现在的状态。一句话说完马上收到 thinking，带着它的编号，这时还没有保存。接上原来的通话时，最近一句的 thinking 会再来一次，编号不变'
+    }),
   z.object({ type: z.literal('heard'), message, text }).meta({ description: '听到的文字' }),
   z
     .object({ type: z.literal('reply'), message, reply_id: uuid, text, kind: reply.shape.kind })
@@ -96,7 +99,7 @@ export type VoiceReceive = z.output<typeof voiceReceive>;
 // `retry` after a problem: whether saying the same again can help. After an end: whether connecting again can.
 type VoiceErrors = Record<string, { retry: boolean; meaning: string }>;
 export const voiceProblems = {
-  no_speech: { retry: true, meaning: '没有听清，请用户再说一次' },
+  no_speech: { retry: true, meaning: '没有听清，或者说到一半断线了，请用户再说一次' },
   too_long: { retry: false, meaning: '一口气说了超过 90 秒，请用户分开说' },
   text_too_long: { retry: false, meaning: '这段话太长，请用户分开说' },
   too_fast: { retry: true, meaning: '前面几句还没有回答完，等一下再说' },

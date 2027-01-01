@@ -238,17 +238,23 @@ test('605.3 · 断一下能接上，断开时的声音丢掉；断得太久就�
   app.drop();
   await delay(700);
   const [from, played] = [app.told.length, app.sound.length];
-  assert.deepEqual(
-    [(await app.start({ resume: call })).resumed, (await app.until(is('state'), from)).state],
-    [true, 'listening']
-  );
+  assert.equal((await app.start({ resume: call })).resumed, true);
+  await app.until(is('state', { state: 'listening' }), from);
+  // 最近一句的结果再来一次，一字不差，最后才是现在的状态。
+  const before = app.told.slice(0, from);
+  assert.deepEqual(app.told.slice(from + 1), [
+    before.find(is('state', { state: 'thinking' })),
+    before.find(is('heard')),
+    before.find(is('reply')),
+    { type: 'state', state: 'listening' }
+  ]);
   await delay(500);
   // 没念完的不接着念，也不重新念。
   assert.equal(app.sound.length, played);
   // 不用再发 listen，接着听。
   texts.push('后来呢');
   app.speak(sentence());
-  assert.equal((await app.until(is('heard'), from)).text, '后来呢');
+  await app.until(is('heard', { text: '后来呢' }), from);
 
   // 换了网络，旧连接看上去还在：新连接接过来，旧的关掉。
   await app.until(is('state', { state: 'speaking' }), from);
@@ -264,11 +270,16 @@ test('605.3 · 断一下能接上，断开时的声音丢掉；断得太久就�
   second.drop();
   await delay(200);
   const count = heard.length;
+  const cut = second.told.length;
   assert.equal((await second.start({ resume: call })).resumed, true);
+  // 不会一声不响：接上就请用户再说一次。
+  const problem = await second.until(is('problem'), cut);
+  assert.deepEqual(problem, { type: 'problem', error: 'no_speech', retry: true });
   second.speak(babble(600));
   second.send({ type: 'release' });
   await delay(300);
   assert.equal(heard.length, count);
+  assert.equal(second.told.slice(cut).filter(is('problem')).length, 1);
 
   second.drop();
   await delay(2600);
@@ -326,6 +337,7 @@ test('605.3 · 断开时回答好了，接上以后照样看到、听到；求�
   const [from, played] = [app.told.length, app.sound.length];
   assert.equal((await app.start({ resume: call })).resumed, true);
   const crisis = texts.find(({ id, language }) => id === 'crisis' && language === 'zh-CN')!;
+  assert.equal((await app.until(is('reply', { message: help.message }), from)).text, crisis.text);
   assert.equal((await app.until(is('speaking'), from)).text, crisis.text);
   await app.until(is('quiet', { why: 'done' }), from);
   assert.ok(app.sound.length - played >= 5);
@@ -472,7 +484,10 @@ test('605.5 · 刚说完就断线：存下的只有一条，没存下的说得�
   const { message } = await app.until(is('state', { state: 'thinking' }), from);
   app.drop();
   await delay(200);
+  const back = app.told.length;
   assert.equal((await app.start({ resume: call })).resumed, true);
+  // 编号再说一次：第一次可能没收到，没有编号就没法问。
+  await app.until(is('state', { state: 'thinking', message }), back);
   assert.equal((await check(message)).state, 'working');
   answer.resolve({ text: '我到家了' });
   await app.until(is('reply', { message }), from);

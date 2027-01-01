@@ -98,7 +98,10 @@ export function phoneVoice(
         const error = problems[code] ?? (code as VoiceProblem);
         send({ type: 'problem', error, retry: voiceProblems[error].retry, ...(message && { message }) });
       },
-      end: why => finish(line, ends[why] ?? (why as VoiceEnd))
+      end: why => finish(line, ends[why] ?? (why as VoiceEnd)),
+      get silentMs() {
+        return line.silentMs;
+      }
     };
     const ready = (id: string, resumed: boolean) =>
       send({ type: 'ready', call: id, resumed, resumeMs, speakRate, frameMs });
