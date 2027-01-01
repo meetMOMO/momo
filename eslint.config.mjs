@@ -21,6 +21,21 @@ export default defineConfig(
     files: ['**/tests/**/*.ts', 'apps/admin/browser/**/*.ts', 'apps/web/browser/**/*.ts', 'apps/web/e2e/**/*.ts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' }
   },
+  // The browsers the chat page is built for (Chrome 111, Firefox 114, Safari 16.4) do not all have these. The build only
+  // rewrites the syntax, so a missing function passes everything here and then stops the page. `lib` in apps/web/tsconfig.json
+  // keeps out what came with ES2024 and later.
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { object: 'AbortSignal', property: 'any', message: 'Safari 17.4 以前没有它。用 src/chat-api.ts 的 limit。' },
+        ...['toSorted', 'toReversed', 'toSpliced', 'Segmenter', 'canParse', 'checkVisibility']
+          .concat(['requestIdleCallback', 'startViewTransition', 'showPopover'])
+          .map(property => ({ property, message: '页面还要能在旧一点的浏览器里打开，那里没有它。先判断有没有。' }))
+      ]
+    }
+  },
   // The phone app runs in Hermes, which has no such functions. They pass the types and the tests, which run in Node, and
   // then close the app.
   {

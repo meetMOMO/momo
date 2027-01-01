@@ -899,10 +899,9 @@ function Transcript({
     called.current.add(message.client_message_id);
     const signal = controller.current?.signal;
     setSubmitting(count => count + 1);
+    const answer = limit(30_000, signal);
     try {
-      const timeout = AbortSignal.timeout(30000);
-      const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
-      await postTurn({ ...message, ...(mood && { mood }) }, requestSignal);
+      await postTurn({ ...message, ...(mood && { mood }) }, answer.signal);
       spoke(message.client_message_id);
     } catch (error) {
       forgetRecording(message.client_message_id);
@@ -920,6 +919,7 @@ function Transcript({
       }
       throw error;
     } finally {
+      answer.end();
       if (!signal?.aborted) checkTurn();
       setSubmitting(count => count - 1);
     }

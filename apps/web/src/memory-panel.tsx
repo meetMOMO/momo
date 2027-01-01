@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
-import { api, chatApi, RequestError, unanswered } from './chat-api';
+import { api, chatApi, limit, RequestError, unanswered } from './chat-api';
 import { day, deletedNames, memoryCopy } from '@meetmomo/momo-wording';
 import { useUiLanguage, type UiLanguage } from './i18n';
 import { pendingReview } from '@meetmomo/momo-contract';
@@ -298,13 +298,12 @@ export const MemoryPanel = memo(function MemoryPanel({
       setFile(undefined);
       for (const end = Date.now() + 90_000; Date.now() < end;) {
         // No answer in time is no reason to stop: the file may be there a moment later.
-        const status = await fetch(`${chatApi}/exports/${id}`, {
-          cache: 'no-store',
-          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)])
-        }).then(
+        const answer = limit(10_000, abort.signal);
+        const status = await fetch(`${chatApi}/exports/${id}`, { cache: 'no-store', signal: answer.signal }).then(
           res => res.status,
           () => undefined
         );
+        answer.end();
         if (abort.signal.aborted) return;
         if (status === 200) return setFile(id);
         // The data changed meanwhile, here or on another device.

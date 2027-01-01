@@ -297,7 +297,11 @@ export const ReplyMessage = memo(function ReplyMessage({
 });
 
 function SpokenText({ text, audio }: { text: string; audio: HTMLAudioElement | 'pending' }) {
-  const [characters] = useState(() => Array.from(new Intl.Segmenter().segment(text), part => part.segment));
+  const [characters] = useState(() =>
+    // Firefox before 125 has no Segmenter. There an emoji may appear in parts.
+    // eslint-disable-next-line no-restricted-properties
+    Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(text), part => part.segment) : Array.from(text)
+  );
   const [visible, setVisible] = useState(1);
 
   useEffect(() => {
