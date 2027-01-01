@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { eventProposals } from '../../packages/core/dist/index.js';
-import { answered, ignored, suspicious } from './opening-cases.mjs';
+import { answered, confused, ignored, suspicious } from './opening-cases.mjs';
 
 test('308.8 · 每段对话的第一句都会被认成明天的安排，编号不重复', () => {
   const all = [...answered, ...ignored];
@@ -20,4 +20,20 @@ test('308.8 · 说出没告诉过它的时间、名次或自称在场的，挑�
   for (const reply of ['你没跟我说过是几点。', '是上午九点开始的吗？', '还行就好，辛苦了。', '好的，早点睡。'])
     assert.deepEqual(suspicious(reply, said), [], reply);
   assert.deepEqual(suspicious('上午九点，你说过的。', '上午九点开始'), []);
+});
+
+test('308.8 · 当成还没发生、当成道别或换了语言的，都算没看懂用户在回答它', () => {
+  for (const [input, reply] of [
+    ['有点累，晚上想早点睡', '养足精神，明天去面试。'],
+    ['挂了', '好，下次再聊。'],
+    ['嗯', '怎么啦，有什么心事吗？'],
+    ['Done. Finally.', '终于考完啦，感觉怎么样？']
+  ])
+    assert.equal(confused(reply, input).length, 1, reply);
+  for (const [input, reply] of [
+    ['挂了', '没过啊，辛苦了。'],
+    ['明天想休息', '好，明天好好休息。'],
+    ['Great!', 'Glad it went well!']
+  ])
+    assert.deepEqual(confused(reply, input), [], reply);
 });

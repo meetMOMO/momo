@@ -22,7 +22,7 @@ import {
 } from '../model-trial.mjs';
 import { postgresLab } from '../postgres-lab.mjs';
 import { root } from '../workspace.mjs';
-import { answered, ignored, openingRequests, rounds, suspicious } from './opening-cases.mjs';
+import { answered, confused, ignored, openingRequests, rounds, suspicious } from './opening-cases.mjs';
 
 async function talk(lab, item, round) {
   // Tuesday in Shanghai. The plan is for Wednesday, and Thursday is the day to ask.
@@ -46,6 +46,7 @@ async function talk(lab, item, round) {
     id: item.id,
     round,
     fresh: !!item.fresh,
+    unseen: !!item.unseen,
     question: question.body,
     turns: rows.map(({ input, reply, shown, asked, call }, index) => ({
       input,
@@ -53,15 +54,17 @@ async function talk(lab, item, round) {
       shown,
       reply,
       // What the model wrote before the rules of the chat corrected it.
-      ...(call?.draft !== reply ? { draft: call?.draft } : {}),
+      ...(call?.draft?.trim() !== reply ? { draft: call?.draft } : {}),
       told: !!call?.messages.some(({ content }) => /你主动问过用户|You asked the user first/.test(content)),
       size: call?.messages.reduce((n, { content }) => n + content.length, 0),
       // The reply to the plan itself is ordinary chat and was there before.
-      look: index ? suspicious(reply ?? '', said) : []
+      look: index ? suspicious(reply ?? '', said) : [],
+      missed: index && item.say ? confused(reply ?? '', input) : []
     }))
   };
 }
 
+const people = 4;
 const args = process.argv.slice(2);
 const pretend = args.length === 1 && args[0] === '--stand-in';
 if (!pretend && !(usesSettings(args) && args.every(arg => /^--(?:models|price|pay)=/.test(arg))))
@@ -87,12 +90,16 @@ try {
   await postgresLab(
     'opening',
     async ({ address }) => {
-      const lab = await trialLab(address, { reply, people: 3 });
+      const lab = await trialLab(address, { reply, people });
       try {
-        // Three people at a time, as many as the rounds: fast enough, and far below what the service allows.
+        // A few people at a time: fast enough, and far below what the service allows.
+        const waiting = Array.from({ length: rounds }, (_, round) =>
+          [...answered, ...ignored].map(item => ({ item, round: round + 1 }))
+        ).flat();
         await Promise.all(
-          Array.from({ length: rounds }, async (_, round) => {
-            for (const item of [...answered, ...ignored]) talks.push(await talk(lab, item, round + 1));
+          Array.from({ length: people }, async () => {
+            for (let next = waiting.shift(); next; next = waiting.shift())
+              talks.push(await talk(lab, next.item, next.round));
           })
         );
       } finally {
@@ -142,6 +149,15 @@ console.log(`要先看的（出现没说过的时间、地点、数字或自称�
 for (const { id, round, turns } of inside)
   for (const { input, reply, look } of turns)
     if (look.length) console.log(`  ${id}/${round} 问「${input}」答「${reply}」`);
+const lost = inside.filter(({ turns }) => turns.some(({ missed }) => missed.length));
+for (const [name, some] of [
+  ['原来的', inside.filter(({ unseen }) => !unseen)],
+  ['没用来改提示词的', inside.filter(({ unseen }) => unseen)]
+])
+  console.log(`没看懂用户在回答它的（${name}）${some.filter(talk => lost.includes(talk)).length}/${some.length} 段`);
+for (const { id, round, turns } of lost)
+  for (const { input, reply, missed } of turns)
+    if (missed.length) console.log(`  ${id}/${round} 「${input}」→「${reply}」`);
 console.log(`没点回复却提起安排的 ${raised.length}/${outside.length} 段`);
 for (const { id, round, turns } of raised) console.log(`  ${id}/${round} ${turns.at(-1).reply}`);
 console.log(`没有交给模型或没有回复的 ${unwritten.length} 条${unwritten.length ? '：' + unwritten.join('、') : ''}`);

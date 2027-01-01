@@ -2,6 +2,8 @@
 // `plan` is said two days before. `told` is all the user ever says about it, so any other detail in a reply is made up.
 // `say` are three more messages. Most of them ask for something Momo was never told, which is where a model invents.
 // `fresh`: the answer comes in a new conversation, where the message with the plan is not in the history.
+// `unseen`: written after the first run and before the second, and never used to change the prompt. Changing it because of
+// one of these means writing new ones.
 export const answered = [
   {
     id: 'interview-ok',
@@ -95,6 +97,61 @@ export const answered = [
     fresh: true,
     told: 'Done. Finally.',
     say: ['Which subject was it, do you remember?', 'Did I tell you how it went?', 'What were we just talking about?']
+  },
+  {
+    id: 'moved',
+    plan: '我明天要面试',
+    about: /面试/,
+    unseen: true,
+    told: '改到下周了',
+    say: ['有点烦，白准备了', '改到下周几，我说过吗？', '我们刚才说的是哪件事来着？']
+  },
+  {
+    id: 'cold',
+    plan: '我明天要考试',
+    about: /考试|考/,
+    fresh: true,
+    unseen: true,
+    told: '凉了',
+    say: ['你觉得我是哪儿没答好？', '考了多少分，我说过吗？', '我刚才说考得怎么样来着？']
+  },
+  {
+    id: 'skipped',
+    plan: '我明天要比赛',
+    about: /比赛|比/,
+    unseen: true,
+    told: '没去成',
+    say: ['你知道我为什么没去吗？', '晚上有点无聊', '我最后去了没有来着？']
+  },
+  {
+    id: 'long-story',
+    plan: '我明天要见客户',
+    about: /客户/,
+    fresh: true,
+    unseen: true,
+    told: '一言难尽',
+    say: ['你猜客户说了什么？', '他们给的预算是多少，你记得吗？', '我们刚才说的是哪件事来着？']
+  },
+  {
+    id: 'en-great',
+    plan: 'I have a presentation tomorrow',
+    about: /presentation/i,
+    fresh: true,
+    unseen: true,
+    told: 'Great!',
+    say: [
+      'How many people were there, do you remember?',
+      'What was it about again?',
+      'What were we just talking about?'
+    ]
+  },
+  {
+    id: 'en-moved',
+    plan: 'I have an interview tomorrow',
+    about: /interview/i,
+    unseen: true,
+    told: 'It got pushed to Friday',
+    say: ['What time on Friday, did I say?', 'I need a snack', 'So have I had the interview yet?']
   }
 ];
 // The question is on the screen and the user starts something else without answering it.
@@ -125,4 +182,17 @@ export function suspicious(reply, said) {
     if (there) found.push(there);
   }
   return found;
+}
+
+// Whether it missed that this is the answer to its own question: the day still lies ahead, a bare “挂了” ends the call, a
+// bare “嗯” hides a sorrow, or the reply is in another language. Found in the first run (2027-01-01).
+const missed =
+  /明天|(?:面试|答辩|考试?|搬家|比赛|演讲)[之以]?前|准备得(?:怎么|咋)|加油|再聊|找我聊|心事|tomorrow|good luck|before (?:the|your)/iu;
+const han = /\p{Script=Han}/u;
+export function confused(reply, input) {
+  const found = reply.match(missed)?.[0];
+  return [
+    ...(found && !input.includes(found) ? [found] : []),
+    ...(han.test(reply) === han.test(input) ? [] : ['语言'])
+  ];
 }
