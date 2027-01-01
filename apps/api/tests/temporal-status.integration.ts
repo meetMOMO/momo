@@ -132,12 +132,16 @@ test('105.9 · 说去年就查去年，一月里说的十二月是上个月，�
     '春节我住在哪？',
     '国庆的时候，我住在哪？',
     '我结婚前住在哪？',
-    '我上大学的时候住在哪？'
+    '我上大学的时候住在哪？',
+    '我当兵时住哪？'
   ]) {
     await ask(text);
     assert.match(prompt(), /不能确定你指的是哪一天/, text);
     assert.doesNotMatch(prompt(), /现居地是/, text);
   }
+  // They tell of it and ask no home. The model goes by their own words.
+  await ask('前年冬天我还在北京，后来才搬的家，你记得吗？');
+  assert.doesNotMatch(prompt(), /现居地是/);
   for (const [text, line] of [
     ['去年5月1日那天我还没搬家吧？我那会儿住哪？', /2026-05-01 你住在北京/],
     ['小时候我住在哪？', /没有可以确认的你小时候的居住地记录/],

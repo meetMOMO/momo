@@ -391,19 +391,21 @@ const sometime = new RegExp(
     '前年|去年|舊年|[半一二两三四五六七八九十几多\\d](?:个?(?:年|月|周|星期|礼拜)|天)(?:多|半)?前|上个?(?:周|星期|礼拜|月)',
     '[一二三四五六七八九十\\d]月|\\d{4}年|那[时会天年阵]|当[时年]|(?:年|月)[初底末前]|前(?:几|两|些|一)(?:个月|[天日年周])|前(?:一?段|一?阵|不久)',
     '圣诞|平安夜|元旦|情人节|春节|过年|新年|除夕|元宵|跨年|国庆|中秋|端午|清明|劳动节|(?<![\\d一二三四五六七八九十])(?:五一|十一)(?![月点号日\\d])|[春夏秋冬]天|[暑寒]假|学期',
-    '(?<!什么|啥|有|这|这个)时候|(?<![目眼以之此先提])前(?:我|就|都|是|还|又|住)|(?:小学|[初高]中|中学|大学)(?:我|就|都|是){0,2}住'
+    '(?<!什么|啥|有|这|这个)时候|(?<![目眼以之此先提])前(?:我|就|都|是|还|又|住)|(?:小学|[初高]中|中学|大学|(?<![有这小平暂临同])时)(?:我|就|都|是|还){0,2}住'
   ].join('|')
 );
-const earlierTime = (input: string) =>
-  input
-    .split(/[，,]/)
-    // “我上周告诉过你我住哪” says when it was told.
-    .map(part => part.replace(/^.*(?:告诉|[跟和对]你[说讲提聊])/, ''))
-    .some(
-      part =>
-        sometime.test(part) &&
-        (/住|哪|搬[^了的]*$/.test(part) || /(?:[时候会天年月周期节庆前后初底末阵儿子午]|五一|十一)的?\s*$/.test(part))
-    );
+const moveMade = (part: string) =>
+  part.includes('搬') && /[了的]/.test(part.slice(part.indexOf('搬'))) && !/哪|什么/.test(part);
+// “我上周告诉过你我住哪” says when it was told.
+const telling = /^.*(?:告诉|[跟和对]你[说讲提聊])/;
+const onlyTime = /(?:[时候会天年月周期节庆前后初底末阵儿子午]|五一|十一)的?\s*$/;
+function earlierTime(input: string) {
+  const parts = input.split(/[，,]/).map(part => part.replace(telling, ''));
+  const asked = parts.some(part => /哪|什么/.test(part));
+  return parts.some(
+    part => sometime.test(part) && !moveMade(part) && (!asked || /住|哪|搬/.test(part) || onlyTime.test(part))
+  );
+}
 
 function cityHistory(input: string, cities: VisibleFact[], at: Date, timezone?: string | null) {
   const dated = datedHistory(input, 'city', cities, at, timezone);
