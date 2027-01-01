@@ -777,6 +777,12 @@ test('206 · 开放清单里的命令都在，照顺序运行一遍都成功；�
   const own = { '<版本>': 'v1', '<账号名>': 'first', '<编号>': '00000000-0000-4000-8000-000000000001' };
   const commands = [...guide.matchAll(/\.\/momo\.sh ([^`\n]+)/g)].map(([, words]) => words.trim());
   for (const needed of ['duty test', 'signup open', 'invite 1 7']) assert.ok(commands.includes(needed), needed);
+  // No command notices a wrong key for the replies. So somebody has to get one, and try a case, before anyone is invited.
+  const trial = commands.indexOf('account <账号名>');
+  assert.ok(trial > commands.indexOf('duty test') && trial < commands.indexOf('signup open'), commands.join('\n'));
+  const { messages } = await import('../packages/core/dist/index.js');
+  for (const text of [messages['zh-CN'].unavailable, messages['zh-CN'].safe])
+    assert.ok(guide.includes(`「${text.slice(0, text.indexOf('。') + 1)}」`), text);
   // Opening cannot be undone for a restore, so what would stop one is looked at before.
   assert.ok(
     commands.indexOf('launch-check') >= 0 && commands.indexOf('launch-check') < commands.indexOf('signup open')
