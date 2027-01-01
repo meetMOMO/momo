@@ -557,3 +557,49 @@ test('103.7 · 几千条消息的账号也能全部删除：清空它们超过�
   assert.deepEqual(await other(), before);
   assert.equal((await b.request('/memory')).status, 200);
 });
+
+test('103.1 · 连着要五次导出只做一份；做好以后再要一份，旧的那份作废，新的里有后来改的，另一账号不受影响', async t => {
+  const { a, b, db, send, work } = await setup(t);
+  await send('我叫小雨');
+  const ask = async (who = a) => {
+    const res = await who.request('/exports', 'POST');
+    assert.equal(res.status, 202);
+    return (await res.json()) as { id: string; expires: string };
+  };
+  const make = async (id: string, who = a) => {
+    const [job] = await who.query(sql`select id from outbox where operation='export' and reference=${id}`);
+    assert.equal(await work(job.id), true);
+  };
+  const names = async (id: string) =>
+    (await (await a.request(`/exports/${id}`)).json()).facts.flatMap(({ active, value }) => (active ? [value] : []));
+  const other = await ask(b);
+  await make(other.id, b);
+  const asked: { id: string; expires: string }[] = [];
+  for (let i = 0; i < 5; i++) asked.push(await ask());
+  assert.deepEqual(asked, Array(5).fill(asked[0]));
+  assert.deepEqual(await a.query(sql`select reference from outbox where operation='export'`), [
+    { reference: asked[0].id }
+  ]);
+  // Said while it waits, so it is in the file.
+  await send('我叫小雪');
+  await make(asked[0].id);
+  assert.deepEqual(await names(asked[0].id), ['小雪']);
+
+  await send('我叫小雷');
+  const next = await ask();
+  assert.notEqual(next.id, asked[0].id);
+  assert.equal((await a.request(`/exports/${asked[0].id}`)).status, 404);
+  await make(next.id);
+  assert.deepEqual(await names(next.id), ['小雷']);
+  const files = () =>
+    a.query(sql`select id,body is not null as held from exports where revoked_at is null or body is not null`);
+  assert.deepEqual(await files(), [{ id: next.id, held: true }]);
+
+  // One whose making was given up is not waited for.
+  const lost = await ask();
+  await asUser(db, a.user, tx => tx.execute(sql`update outbox set state='failed' where reference=${lost.id}`));
+  const again = await ask();
+  assert.notEqual(again.id, lost.id);
+  assert.deepEqual(await files(), [{ id: again.id, held: false }]);
+  assert.equal((await b.request(`/exports/${other.id}`)).status, 200);
+});

@@ -377,7 +377,18 @@ export async function deletionProgress(tx: Transaction, user: string, id: string
     ...(retained.length ? { retained } : {})
   };
 }
+// One live file per account (MOMO-US-103). One that is still being made is handed out again: the worker reads the data
+// when its turn comes, so whatever changed since is in it. A job that gave up is not waited for.
 export async function exportFile(tx: Transaction, a: Account, now: Date) {
+  const waiting = (
+    await tx.execute<{ id: string; expires: Date }>(sql`select e.id,e.expires_at as expires from exports e
+      join outbox o on o.operation='export' and o.reference=e.id and o.state in ('queued','processing')
+      where e.revoked_at is null and e.body is null and e.expires_at>${now} and e.data_version=${a.data_version}`)
+  ).rows[0];
+  if (waiting) return { id: waiting.id, expires: new Date(waiting.expires) };
+  await tx.execute(
+    sql`update exports set revoked_at=clock_timestamp(),body=null where user_id=${a.user_id} and revoked_at is null`
+  );
   const id = crypto.randomUUID();
   const expires = new Date(now.getTime() + 86400000);
   await tx.execute(

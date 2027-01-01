@@ -285,6 +285,8 @@ export function MemoryPanel({
     setExporting('waiting');
     try {
       const { id } = await api<{ id: string }>('/exports', 'POST', undefined, abort.signal);
+      // The server keeps one file. The link to the one before it leads nowhere now.
+      setFile(undefined);
       for (const end = Date.now() + 90_000; Date.now() < end;) {
         // No answer in time is no reason to stop: the file may be there a moment later.
         const status = await fetch(`${chatApi}/exports/${id}`, {

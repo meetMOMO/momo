@@ -466,6 +466,8 @@ test('103.1 · 等导出时断了一下网或服务器在重启，接着等；90
   Object.assign(server, { ready: Infinity, asked: 0, lost: () => 'restarting' });
   await create.click();
   await expect.poll(() => server.asked).toBe(1);
+  // The server dropped the file that link led to.
+  await expect(link).toHaveCount(0);
   await next();
   await expect(toast(page)).toHaveCount(0);
   await page.clock.fastForward(90_000);
