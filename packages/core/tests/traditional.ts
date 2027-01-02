@@ -232,14 +232,15 @@ export const ask: Record<string, Ask> = {
   beforeQuestion: text => core.beforeQuestion('zh-CN', text, '好。')
 };
 
-// These write a sentence of their own, count, compare two names, wait for a model, or read something that no person wrote.
+// These write a sentence of their own, count, compare two names, wait for a model, pick a row of a table, or read something
+// that no person wrote.
 export const unread = new Set(
   `localPersona changeValue changeText amendReply localDate valid shiftDate dateOfPlan spokenNumber zonedMidnight
   simplified sameName replaceRead asWritten withoutEnd cityInEnglish leaveReply minorNotice exportUnused nowLine relativeDay gapMarks musicReply speaksForItself noteReply noteLine
   knownZone openingDay agreedInTime openingText openingLine support faultNotice otherSupport helpLine helplineAnswer
   haltNotice screenVerdict route describe reviewVerdict advance englishPreference recallMessage parseRecall
   intentMessage parseIntent ruleOverride traitReady traitUncertain modelApproved memoryScope noRecord notSavedHere
-  neverKept savedAnswer memoryNoteRule screen amendAsked`.split(/\s+/)
+  neverKept savedAnswer memoryNoteRule screen amendAsked firstAnswer`.split(/\s+/)
 );
 
 // The answer as text, so that two of them can be compared.
