@@ -130,19 +130,28 @@ export const drafts: DraftBox = {
   }
 };
 
-// What is being typed on the page about Momo. `known` is what was saved when that began, and what went out since then
-// without a clear answer: one of them is what the server has, unless somebody else changed it. `voice`: once one is picked.
+// What is being typed on a page of the settings. `known` is what was saved when that began, and what went out since then
+// without a clear answer: one of them is what the server has, unless somebody else changed it. In memory only.
+const unsaved = new Map<string, { user: string; draft: unknown }>();
+const draftOn = <Draft>(page: string) => ({
+  read() {
+    const kept = unsaved.get(page);
+    return kept && kept.user === state.account?.user ? (kept.draft as Draft) : undefined;
+  },
+  // When the page goes away. Whoever goes back gives it up. Whose login has ended finds it again, unless the app was closed.
+  leave(draft?: Draft) {
+    const { expired, account } = state;
+    if (draft && expired && account) unsaved.set(page, { user: account.user, draft });
+    else unsaved.delete(page);
+  }
+});
+// About Momo. `voice`: once one is picked.
 type Written = Pick<AgentProfile, 'name' | 'description' | 'style'>;
 export type ProfileDraft = { known: Written[]; now: Written & Pick<AgentProfile, 'voice'> };
-let unsaved: { user: string; draft: ProfileDraft } | undefined;
-export const profileDraft = {
-  read: () => (unsaved && unsaved.user === state.account?.user ? unsaved.draft : undefined),
-  // When the page goes away. Whoever goes back gives it up. Whose login has ended finds it again, unless the app was closed.
-  leave(draft?: ProfileDraft) {
-    const { expired, account } = state;
-    unsaved = draft && expired && account ? { user: account.user, draft } : undefined;
-  }
-};
+export const profileDraft = draftOn<ProfileDraft>('momo');
+// Another emergency contact (MOMO-US-404).
+export type ContactDraft = { known: Invited['contact'][]; now: Invited['contact'] };
+export const contactDraft = draftOn<ContactDraft>('contact');
 
 // A complaint that was written and not sent, as the web page keeps it (MOMO-US-505). In memory only: until it is sent, they
 // log out or somebody else logs in. `about`: the stop it was written under.
@@ -268,7 +277,7 @@ async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest
   await writing.catch(() => {});
   const same = (state.account?.user ?? (await kept()).user) === name;
   if (!same) {
-    unsaved = undefined;
+    unsaved.clear();
     unfiled = undefined;
     await save('drafts', undefined);
   }
@@ -382,7 +391,7 @@ const signedOut = (untold: boolean) =>
   });
 async function clear() {
   stretch = undefined;
-  unsaved = undefined;
+  unsaved.clear();
   unfiled = undefined;
   dropExports();
   // What was typed just before is on its way there.

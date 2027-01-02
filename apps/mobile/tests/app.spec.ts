@@ -139,10 +139,14 @@ test('611.8 · 改了名字，各页马上用新的；答复来晚、已经换�
   expect(app.current().account).toEqual({ user: 'laowang', conversations: [] });
 });
 
-test('611.8 · 写了一半的名字和介绍：登录失效时留着，只给同一个人，不存到手机上；自己返回或退出就没有', async () => {
+const typing = { name: '小满', description: '养了一盆薄荷', style: '' };
+const named = { name: '小陈', phone: '139 1111 2222' };
+test.each([
+  ['611.8 · 写了一半的名字和介绍', 'profileDraft', { known: [{ ...typing, name: 'Momo' }], now: typing }],
+  ['404.7 · 写了一半的紧急联系人', 'contactDraft', { known: [{ ...named, name: '小林' }], now: named }]
+] as const)('%s：登录失效时留着，只给同一个人，不存到手机上；自己返回或退出就没有', async (_, page, draft) => {
   const app = await start();
-  const now = { name: '小满', description: '养了一盆薄荷', style: '' };
-  const draft = { known: [{ ...now, name: 'Momo' }], now };
+  const typed = app[page] as { read(): unknown; leave(draft?: unknown): void };
   const enter = async (user = 'xiaoyu') => {
     await app.signIn(user, 'secret-one', '手机');
     if (user === 'xiaoyu') await app.reloadAccount();
@@ -151,23 +155,23 @@ test('611.8 · 写了一半的名字和介绍：登录失效时留着，只给�
     phone.answer = ended;
     await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
     phone.answer = server;
-    app.profileDraft.leave(draft);
+    typed.leave(draft);
   };
   await enter();
-  app.profileDraft.leave(draft);
-  expect(app.profileDraft.read()).toBeUndefined();
+  typed.leave(draft);
+  expect(typed.read()).toBeUndefined();
   await expire();
   expect([...phone.kept.keys()]).toEqual([]);
   await enter();
-  expect(app.profileDraft.read()).toEqual(draft);
+  expect(typed.read()).toEqual(draft);
   await app.signOut();
   await enter();
-  expect(app.profileDraft.read()).toBeUndefined();
+  expect(typed.read()).toBeUndefined();
   await expire();
   await enter('laowang');
-  expect(app.profileDraft.read()).toBeUndefined();
+  expect(typed.read()).toBeUndefined();
   await enter();
-  expect(app.profileDraft.read()).toBeUndefined();
+  expect(typed.read()).toBeUndefined();
 });
 
 test('404.7 · 换了紧急联系人：App 只记得有这么一个，名字和电话不存到手机上；没换成或者已经换人登录，就不说换好了', async () => {

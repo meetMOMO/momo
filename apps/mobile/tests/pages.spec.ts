@@ -18,6 +18,8 @@ const phone = vi.hoisted(() => ({
   state: {} as object,
   // What was typed about Momo when the login ended.
   unsaved: undefined as object | undefined,
+  // What was typed about the emergency contact when the login ended.
+  named: undefined as object | undefined,
   // A complaint that was written and not sent.
   unfiled: undefined as object | undefined,
   // Whether the account has a password.
@@ -98,6 +100,11 @@ vi.mock('../src/app.ts', () => ({
     read: () => phone.unsaved,
     leave: (draft?: object) => void (phone.unsaved = 'expired' in phone.state ? draft : undefined)
   },
+  contactDraft: {
+    read: () => phone.named,
+    leave: (draft?: object) => void (phone.named = 'expired' in phone.state ? draft : undefined)
+  },
+  eraseAll: (ask: () => Promise<unknown>) => ask(),
   forgetVouched() {},
   active: async () => {},
   dial() {},
@@ -145,7 +152,7 @@ beforeEach(() => {
   Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
   phone.params = {};
   phone.reload = phone.save = async () => {};
-  phone.unsaved = phone.unfiled = undefined;
+  phone.unsaved = phone.named = phone.unfiled = undefined;
   phone.password = true;
   vi.useFakeTimers();
 });
@@ -1264,15 +1271,21 @@ test.each(languages)(
     fields()[0]!.onChangeText(' 小陈 ');
     fields()[1]!.onChangeText('139-1111-2222');
     expect(button(text.save)!.disabled).toBe(true);
+    expect(waysBack()).toEqual(open);
     told().onChange(true);
     expect(button(text.save)!.disabled).toBe(false);
     button(text.save)!.onPress();
     expect(button(text.saving)!.busy).toBe(true);
+    // Gone now, nobody would tell them if it was not saved.
+    expect(waysBack()).toEqual(shut);
+    expect([...fields().map(({ editable }) => editable), told().disabled]).toEqual([false, false, true]);
     await settled();
+    expect(waysBack()).toEqual(open);
     expect(sent).toEqual([{ name: '小陈', phone: '139-1111-2222' }]);
     expect(said()).toContain(text.saved);
     expect(said()).toContain(changed);
-    expect(asked).toEqual(['GET /contact', 'GET /contact']);
+    // When it opened, before it was replaced and for the day.
+    expect(asked).toEqual(['GET /contact', 'GET /contact', 'GET /contact']);
     // The next one has to be told too.
     expect(told().value).toBe(false);
     fields()[0]!.onChangeText('');
@@ -1304,7 +1317,9 @@ test.each(languages)(
     expect(said()).not.toContain(reminder.text);
     page.close();
 
-    phone.call = async () => ({ ...contactIs, check: true });
+    let check = true;
+    phone.call = async () => ({ ...contactIs, check });
+    phone.saveContact = async () => void (check = false);
     page = show(Contact);
     await settled();
     expect(said()).toContain(text.check);
@@ -1314,6 +1329,160 @@ test.each(languages)(
     expect(said()).not.toContain(text.check);
   }
 );
+test('404.7 · 提醒核对紧急联系人时点了「以后再说」：App 一直开着，过 8 小时再回来又提醒，没到就不提醒', async () => {
+  const { Conversations, said, button } = await inLanguage('zh');
+  const { text, later } = contactCopy['zh-CN'].reminder;
+  phone.state = { account: { agreed: true, conversations: [], contact: 'check' } };
+  page = show(Conversations);
+  button(later)!.onPress();
+  const back = async (hours: number) => {
+    for (const listener of phone.front) listener('background');
+    await vi.advanceTimersByTimeAsync(hours * 3_600_000);
+    for (const listener of phone.front) listener('active');
+    await settled();
+    return said().includes(text);
+  };
+  expect(await back(7)).toBe(false);
+  expect(await back(1)).toBe(true);
+  // Put off once more, it waits as long again.
+  button(later)!.onPress();
+  expect([said().includes(text), await back(7), await back(1)]).toEqual([false, false, true]);
+});
+// The contact as the server keeps it, and the page that is open about it.
+async function named(first: object = contactIs) {
+  const at = await inLanguage('zh');
+  const mine = { contact: first, on: true, sent: [] as object[] };
+  phone.call = async () => {
+    if (!mine.on) throw new at.Failure('offline', true);
+    return mine.contact;
+  };
+  phone.saveContact = async contact => {
+    mine.sent.push(contact);
+    mine.contact = { ...contact, changed_at: '2027-01-05T02:00:00Z', check: false };
+  };
+  const again = async () => {
+    page = show(at.Contact);
+    await settled();
+  };
+  await again();
+  const text = contactCopy['zh-CN'];
+  return {
+    ...at,
+    mine,
+    text,
+    again,
+    shown: () => at.fields().map(({ value }) => value),
+    front: async () => {
+      for (const listener of phone.front) listener('active');
+      await settled();
+    },
+    save: async () => {
+      at.told().onChange(true);
+      at.button(text.save)!.onPress();
+      await settled();
+    }
+  };
+}
+const replaced = { name: '小陈', phone: '139 1111 2222', changed_at: '2027-01-04T02:00:00Z', check: false };
+test('404.7 · 手机上开着紧急联系人时，在网页上换了人：回到 App 看到新的那位，写了一半的不会和他混在一起', async () => {
+  const { mine, text, shown, said, button, fields, told, front, save } = await named();
+  told().onChange(true);
+  mine.contact = replaced;
+  await front();
+  expect(shown()).toEqual(['小陈', '139 1111 2222']);
+  // What they said was about somebody else.
+  expect(told().value).toBe(false);
+  // Only the number is being corrected when the whole person is replaced.
+  fields()[1]!.onChangeText('139 1111 0000');
+  told().onChange(true);
+  mine.contact = contactIs;
+  await front();
+  expect(shown()).toEqual(['小陈', '139 1111 0000']);
+  expect(said()).toContain(own.agent.changed);
+  expect(button(text.save)!.disabled).toBe(true);
+  button(own.agent.restart)!.onPress();
+  await settled();
+  expect([shown(), told().value]).toEqual([['小林', '+86 138 0000 0000'], false]);
+  expect(said()).not.toContain(own.agent.changed);
+  await save();
+  expect(mine.sent).toEqual([{ name: '小林', phone: '+86 138 0000 0000' }]);
+});
+test('404.7 · 手机上点保存时，紧急联系人刚在网页上换过：不盖掉，先让人看到新的那位', async () => {
+  const { mine, text, shown, said, button, fields, told, save } = await named();
+  // Nothing typed, only confirmed.
+  mine.contact = replaced;
+  await save();
+  expect([mine.sent, shown(), told().value]).toEqual([[], ['小陈', '139 1111 2222'], false]);
+  expect(said()).toContain(own.failures.changed);
+  fields()[1]!.onChangeText('139 1111 0000');
+  mine.contact = contactIs;
+  await save();
+  expect([mine.sent, shown()]).toEqual([[], ['小陈', '139 1111 0000']]);
+  expect(said()).toContain(own.agent.changed);
+  expect(button(text.save)!.disabled).toBe(true);
+});
+test('404.7 · 换联系人的答复丢了：再打开 App 也不当成别人改的，接着改还能存', async () => {
+  const { Failure, mine, text, said, fields, front, save } = await named();
+  const { saveContact } = phone;
+  phone.saveContact = async contact => {
+    await saveContact(contact);
+    throw new Failure('offline', true);
+  };
+  fields()[0]!.onChangeText('小陈');
+  await save();
+  expect(said()).toContain(text.errors.unavailable);
+  phone.saveContact = saveContact;
+  fields()[1]!.onChangeText('139 1111 2222');
+  await front();
+  expect(said()).not.toContain(own.agent.changed);
+  await save();
+  expect(mine.contact).toMatchObject({ name: '小陈', phone: '139 1111 2222' });
+  expect(said()).toContain(text.saved);
+});
+test('404.7 · 刚换过的紧急联系人，不会被晚到的旧答复变回去', async () => {
+  const { mine, text, shown, said, fields, front, save } = await named();
+  const { call } = phone;
+  const late = Promise.withResolvers<object>();
+  phone.call = () => late.promise;
+  await front();
+  phone.call = call;
+  const old = mine.contact;
+  fields()[0]!.onChangeText('小陈');
+  await save();
+  late.resolve(old);
+  await settled();
+  expect(shown()[0]).toBe('小陈');
+  expect(said()).toContain(text.saved);
+});
+test('404.7 · 存好以后马上断网：不写以前的更换日期，也不再说可能是以前的联系人', async () => {
+  const before = { ...contactIs, changed_at: '2026-12-01T02:00:00Z', check: true };
+  const { mine, text, said, fields, save } = await named(before);
+  phone.saveContact = async () => void (mine.on = false);
+  expect(said()).toEqual(expect.arrayContaining([text.check, '上次更换：2026/12/1']));
+  await save();
+  const after = () => said().join();
+  expect(after()).toContain(text.saved);
+  expect(after()).not.toContain('上次更换');
+  fields()[1]!.onChangeText('139 1111 2222');
+  expect(after()).not.toContain('上次更换');
+  expect(said()).not.toContain(text.check);
+});
+test('404.7 · 换联系人时登录失效了：同一个人重新登录，再打开这一页，写的都还在；自己返回就没有了', async () => {
+  const { mine, text, again, shown, said, fields, save } = await named();
+  fields()[0]!.onChangeText('小陈');
+  phone.state = { expired: true };
+  page.close();
+  phone.state = {};
+  await again();
+  expect(shown()).toEqual(['小陈', '+86 138 0000 0000']);
+  await save();
+  expect(mine.sent).toEqual([{ name: '小陈', phone: '+86 138 0000 0000' }]);
+  expect(said()).toContain(text.saved);
+  fields()[0]!.onChangeText('小周');
+  page.close();
+  await again();
+  expect(shown()[0]).toBe('小陈');
+});
 test.each(languages)(
   '404.7 · 手机上换紧急联系人没成：写错了、不确定、读不到各说各的，写的字都还在（%s）',
   async (language, text) => {

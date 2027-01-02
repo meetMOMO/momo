@@ -7,6 +7,10 @@ import { follow, type Marks } from '../src/events.ts';
 import { access, agreement, contact, devices, noticeFor, own, ui, when } from '../src/text.ts';
 import { Button, Card, inPlace, Problem, useColors, useInFront, useWork, Waiting, Words } from '../src/ui.tsx';
 
+// How long the emergency contact need not be looked at once that was put off. A phone keeps an app open for days, so waiting
+// until it is opened anew could mean never.
+const putOff = 8 * 60 * 60_000;
+
 // The conversations, new ones first. What was said in them is not shown here.
 export default function Conversations() {
   const router = useRouter();
@@ -15,8 +19,8 @@ export default function Conversations() {
   const { account, last, staff } = useApp();
   const { busy, error, run } = useWork();
   const seen = useRef<Marks>(undefined);
-  // Put off until the app is opened the next time.
-  const [later, setLater] = useState(false);
+  // Until when it was put off. The page is drawn anew each time the app comes to the front, and looks at the clock then.
+  const [later, setLater] = useState(0);
   const load = useCallback(() => void run(reloadAccount), [run]);
   useInFront(
     useCallback(() => {
@@ -131,12 +135,12 @@ export default function Conversations() {
                 />
               </Card>
             )}
-            {account?.contact === 'check' && !later && (
+            {account?.contact === 'check' && Date.now() >= later && (
               // A backup came back, so the emergency contact may be an old one (MOMO-US-404).
               <Card>
                 <Words>{contact.reminder.text}</Words>
                 <Button label={contact.reminder.open} onPress={() => router.push('/settings/contact')} />
-                <Button kind="plain" label={contact.reminder.later} onPress={() => setLater(true)} />
+                <Button kind="plain" label={contact.reminder.later} onPress={() => setLater(Date.now() + putOff)} />
               </Card>
             )}
             <Button
