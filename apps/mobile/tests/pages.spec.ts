@@ -1747,6 +1747,16 @@ test.each(['offline', 'busy'])(
     confirm();
     await settled();
     expect(reasons()).toEqual([changed]);
+    // Deleting everything goes another way, and says the same.
+    for (const [why, said] of [
+      [new Failure(code, true), unconfirmed],
+      [refusal, changed]
+    ] as const) {
+      refusal = why;
+      page.all(Deletion)[0]!.props.confirm({ ...plan, key: 'all' });
+      await settled();
+      expect(reasons()).toEqual([said]);
+    }
   }
 );
 test('103.1 · 手机上等导出时断了一下接着等；数据有变化就说导出取消了；90 秒还没有才说没完成', async () => {
