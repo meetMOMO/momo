@@ -271,6 +271,11 @@ test('104 · 用繁体字说和问，记录、回答和旧住址的处理都和�
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州|蘇州/);
   assert.match(await ask('我以前住哪兒，現在又住哪兒？'), /苏州.*宁波/);
   assert.match(await ask('我小時候住在哪裡？'), /小时候的居住地/);
+  // 舊年 is last year in Hong Kong. Where they live now is no answer to that.
+  for (const text of ['你記唔記得我舊年住邊', '記唔記得我舊年住喺邊']) {
+    await ask(text);
+    assert.doesNotMatch(prompts.at(-1).context.join(''), /宁波/, text);
+  }
 });
 
 test('104.9 · 不点名话题问自己最近在忙什么，用上仍有效的找房和求职近况', async t => {
