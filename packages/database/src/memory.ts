@@ -16,10 +16,12 @@ import {
   factRequest,
   localDate,
   denies,
+  mentions,
   misstatement,
   multiple,
   preferenceQuestions,
   proposals,
+  simplified,
   spokeOfColor,
   withSubject,
   type Correction,
@@ -290,11 +292,11 @@ const givenName = (name: string, now: readonly string[]) =>
   /^\p{Script=Han}{3,4}$/u.test(name) && !now.some(value => value.endsWith(name.slice(-2))) ? [name.slice(-2)] : [];
 const holds = (key: FactKey, value: string, text: string, now: readonly string[]) =>
   key === 'housing' || key === 'job'
-    ? stillSearching[key].test(text)
+    ? stillSearching[key].test(simplified(text))
     : [
         value,
         ...(key === 'city' ? bothNames(value) : key === 'name' ? givenName(value, now) : [englishPreference(value)])
-      ].some(name => text.toLowerCase().includes(name.toLowerCase()));
+      ].some(name => mentions(text.toLowerCase(), name.toLowerCase()));
 // The messages to leave out of what the model is given, newest first like the rows. Only the words of a message and of its
 // answer count: a later one carries the key of every fact the talk rests on, so that a deletion finds it, and most of
 // those say nothing about the fact.
@@ -391,7 +393,7 @@ function datedHistory(
 // question: “我去年搬到杭州了，你还记得我住哪吗”.
 const sometime = new RegExp(
   [
-    '前年|去年|舊年|[半一二两三四五六七八九十几多\\d](?:个?(?:年|月|周|星期|礼拜)|天)(?:多|半)?前|上个?(?:周|星期|礼拜|月)',
+    '前年|去年|旧年|[半一二两三四五六七八九十几多\\d](?:个?(?:年|月|周|星期|礼拜)|天)(?:多|半)?前|上个?(?:周|星期|礼拜|月)',
     '[一二三四五六七八九十\\d]月|\\d{4}年|那[时会天年阵]|当[时年]|(?:年|月)[初底末前]|前(?:几|两|些|一)(?:个月|[天日年周])|前(?:一?段|一?阵|不久)',
     '圣诞|平安夜|元旦|情人节|春节|过年|新年|除夕|元宵|跨年|国庆|中秋|端午|清明|劳动节|(?<![\\d一二三四五六七八九十])(?:五一|十一)(?![月点号日\\d])|[春夏秋冬]天|[暑寒]假|学期',
     '(?<!什么|啥|有|这|这个)时候|(?<![目眼以之此先提])前(?:我|就|都|是|还|又|住)|(?:小学|[初高]中|中学|大学|(?<![有这小平暂临同])时)(?:我|就|都|是|还){0,2}住'
@@ -483,7 +485,9 @@ export async function buildContext(
   options?: { language: 'zh-CN' | 'en'; question: string; stated?: string }
 ) {
   const en = options?.language === 'en';
-  const subject = options?.question ?? t.input;
+  // Both are only read here. What is kept and said back comes from `said` and from what is on record.
+  const typed = simplified(t.input);
+  const subject = options ? simplified(options.question) : typed;
   let userName: string | null | undefined;
   const context: string[] = [];
   const sources = new Set<number>();
@@ -617,7 +621,7 @@ export async function buildContext(
     if (key === 'city' && move && !proposed.some(p => p.key === 'city')) continue;
     const question =
       key === 'color'
-        ? (topics.color ?? (keys.has(key) ? t.input : en ? undefined : topics.broad))
+        ? (topics.color ?? (keys.has(key) ? typed : en ? undefined : topics.broad))
         : key === 'preference'
           ? topics.preference
           : // “我妈叫什么？我叫什么？” asks both. The one about the user comes first.
@@ -662,8 +666,8 @@ export async function buildContext(
     if (
       key === 'name' &&
       !keys.has(key) &&
-      /^(?:请问)?(?:你叫什么|你的?(?:姓名|名字|昵称)|(?:我该)?怎么称呼你)/.test(t.input.trim()) &&
-      !/我叫|我的|我呢/.test(t.input)
+      /^(?:请问)?(?:你叫什么|你的?(?:姓名|名字|昵称)|(?:我该)?怎么称呼你)/.test(typed.trim()) &&
+      !/我叫|我的|我呢/.test(typed)
     )
       continue;
     const candidates = facts.filter(f => f.fact_key === key);
@@ -760,7 +764,7 @@ export async function buildContext(
       say(
         `${history ? '你以前提到过' : '你提到的'}${key === 'city' && history ? '居住地' : descriptions[key]}是${value}。`
       );
-    else if (/[?？]|哪|什么|记得|\b(?:what|do you remember)\b/i.test(t.input))
+    else if (/[?？]|哪|什么|记得|\b(?:what|do you remember)\b/i.test(typed))
       say(`我没有可以确认的${descriptions[key]}记录。`);
   }
   const outdated = new Map<FactKey, Outdated>();

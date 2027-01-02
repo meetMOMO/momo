@@ -251,6 +251,33 @@ test('102.8 · 找到工作即结束求职近况，没有记录时不留痕，�
   assert.doesNotMatch(JSON.stringify(prompts.at(-1).context), /正在求职/);
 });
 
+// What is kept of a message stays as it was written, and a city keeps the name it has on record.
+test('104 · 用繁体字说和问，记录、回答和旧住址的处理都和简体一样', async t => {
+  const { a, send, take, finish, prompts, provider } = await setup(t);
+  provider.localModel = 'test';
+  const record = async (text: string) => finish(await take((await send(text)).job));
+  const ask = async (text: string, id?: string) => (await send(text, id ?? (await a.create()))).answer;
+  await record('我叫陳小雨，我住在蘇州，我喜歡攝影。');
+  await record('最近在找房子');
+  assert.match(await ask('你還記得我叫什麼名字嗎'), /陳小雨/);
+  assert.match(await ask('我現在住在哪個城市？'), /苏州/);
+  assert.match(await ask('我喜歡什麼？'), /摄影/);
+  assert.match(await ask('你知道我最近在幹什麼嗎？'), /正在找房/);
+  assert.doesNotMatch(await ask('我媽媽叫什麼名字？'), /没有可以确认|陳小雨/);
+  await record('我搬到寧波了');
+  // The first message of this chat still says 蘇州.
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州|蘇州/);
+  await send('接著聊聊吧');
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /苏州|蘇州/);
+  assert.match(await ask('我以前住哪兒，現在又住哪兒？'), /苏州.*宁波/);
+  assert.match(await ask('我小時候住在哪裡？'), /小时候的居住地/);
+  // 舊年 is last year in Hong Kong. Where they live now is no answer to that.
+  for (const text of ['你記唔記得我舊年住邊', '記唔記得我舊年住喺邊']) {
+    await ask(text);
+    assert.doesNotMatch(prompts.at(-1).context.join(''), /宁波/, text);
+  }
+});
+
 test('104.9 · 不点名话题问自己最近在忙什么，用上仍有效的找房和求职近况', async t => {
   const { a, send, take, finish, prompts, provider, toggle, clock, erase } = await setup(t);
   provider.localModel = 'test';

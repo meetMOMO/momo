@@ -1,5 +1,6 @@
 // MOMO-US-017: questions about Momo itself get a written answer, never one the model makes up. This file only decides
 // what is being asked. The words are in the wording package, next to the button names they quote.
+import { simplified } from './language.js';
 import { inDistress } from './policy.js';
 import { asksForSecrecy } from './secrecy.js';
 
@@ -321,7 +322,7 @@ const annoyed =
 const low =
   /难过|难受|伤心|(?<!积)累(?!积|计)|焦虑|压力|失落|委屈|心情(?:不好|很差|糟)|不开心|害怕|担心|\b(?:sad|upset|tired|exhausted|anxious|worried|stressed|scared|awful|rough day|lonely)\b/i;
 export const feelingIn = (text: string): Feeling | undefined =>
-  annoyed.test(text) ? 'annoyed' : low.test(text) ? 'low' : undefined;
+  annoyed.test(simplified(text)) ? 'annoyed' : low.test(simplified(text)) ? 'low' : undefined;
 const forMe =
   /帮我|替我|给我(?!一份)|帮忙(?!指)|麻烦你?|(?:^|[，,])(?:把|删|清|导出|注销|退出)|(?:删|清|注销|导|退)(?:一下|了?吧|了?呗)|\b(?:for me|please (?:delete|erase|wipe|clear|export|close|remove|log|sign)|(?:can|could|would) you (?:please )?(?:delete|erase|wipe|clear|export|close|remove|log|sign|shut))\b/i;
 const actions = new Set<ProductTopic>([
@@ -526,7 +527,12 @@ const calling =
 const aside = /(?:以后|之后|以前|之前|时候?|后)[。.…～~，,]*$|^[改换删导关开退清注设][完好].{0,12}了[。.！!…～~]*$/;
 
 function read(input: string) {
-  const text = input.normalize('NFKC').trim().toLowerCase().replaceAll('您', '你').replace(calling, '').trim();
+  const text = simplified(input.normalize('NFKC'))
+    .trim()
+    .toLowerCase()
+    .replaceAll('您', '你')
+    .replace(calling, '')
+    .trim();
   const language = /\p{Script=Han}/u.test(text) ? 0 : 1;
   const compact = language ? text : text.replace(/\s+/g, '');
   const has: Has = (...wanted) => wanted.every(idea => ideas[idea][language].test(compact));
@@ -588,6 +594,7 @@ export function namesAnEntry(input: string, draft: string) {
   const { language, has } = read(input);
   // Calling Momo by name counts here: an invented page is worse than one more “I am not sure”.
   const about =
-    aboutMomo[language].test(input.normalize('NFKC').toLowerCase()) || (has('momo') && own.some(idea => has(idea)));
-  return about && entry.test(draft);
+    aboutMomo[language].test(simplified(input.normalize('NFKC')).toLowerCase()) ||
+    (has('momo') && own.some(idea => has(idea)));
+  return about && entry.test(simplified(draft));
 }

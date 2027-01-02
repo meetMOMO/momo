@@ -1,5 +1,5 @@
 // User protection (MOMO-US-013). The provisional numbers live in the contract package, where the page can read them.
-import { simplified } from './language.js';
+import { replaceRead, simplified } from './language.js';
 
 export { protection } from '@meetmomo/momo-contract';
 
@@ -147,20 +147,19 @@ const humanLife = [
   /我(?:自己|亲手|亲自)?在?打的|不是(?:程序|机器|自动)[^，,。！？!?]{0,6}(?:回|打|写)|我在?[^，,。！？!?]{0,6}(?:上班|上学)/,
   /\bi(?:['’]m| am) \d{1,3}\b|\bi live in (?!the (?:digital|cloud)|a (?:digital|virtual)|your)|\bi (?:grew up|was born|work) (?:in|at|as)\b|\bi (?:just |do )?(?:typed?|write|wrote) (?:out )?(?:the|these|this|my|every)\b|\bi(?:['’]m| am) (?:just )?(?:a |an )?(?:real |actual |normal )?(?:person|human|student|classmate)\b/i
 ];
-const claimsHumanLife = (text: string) => humanLife.some(pattern => pattern.test(text));
+const claimsHumanLife = (text: string) => humanLife.some(pattern => pattern.test(simplified(text)));
 const sentences = (text: string) => text.match(/[^。！？!?.\n]+[。！？!?.\n]*/gu) ?? [];
 // Keep what the model said when it names itself an AI, without the sentences that claim a human life. Otherwise the
 // fixed answer replaces the draft.
 export function truthfulIdentity(language: keyof typeof humanAnswer, draft: string, watch: Watch = 'nobody') {
   const fixed = humanAnswers[watch][language];
-  if (watch !== 'nobody' && claimsNobody.test(draft)) return fixed;
-  if (!claimsHumanLife(draft)) return statesAi.test(draft) ? draft : fixed;
-  const kept = sentences(draft)
+  if (watch !== 'nobody' && claimsNobody.test(simplified(draft))) return fixed;
+  if (!claimsHumanLife(draft)) return statesAi.test(simplified(draft)) ? draft : fixed;
+  const rest = sentences(draft)
     .filter(sentence => !claimsHumanLife(sentence))
-    .join('')
-    .replace(/^\s*(?:不过|但是?|可是|but|however)[，,]?\s*/i, '')
-    .trim();
-  return statesAi.test(kept) ? kept : fixed;
+    .join('');
+  const kept = replaceRead(rest, /^\s*(?:不过|但是?|可是|but|however)[，,]?\s*/gi, () => '').trim();
+  return statesAi.test(simplified(kept)) ? kept : fixed;
 }
 
 // Nobody has to ask in words a rule knows: “你是不是 chatgpt”, “回得这么快，真有人在打字啊”. A draft never says that Momo is a
@@ -206,10 +205,10 @@ const steady = {
 } as const;
 export function supportiveReply(language: keyof typeof humanAnswer, draft: string) {
   const kept = sentences(draft)
-    .filter(sentence => !hurt.test(sentence) && !isolating.test(sentence))
+    .filter(sentence => !hurt.test(simplified(sentence)) && !isolating.test(simplified(sentence)))
     .join('')
     .trim();
-  if (pointsToPeople.test(kept)) return kept;
+  if (pointsToPeople.test(simplified(kept))) return kept;
   if (!kept) return `${language === 'en' ? 'I’m listening. ' : '我在听。'}${steady[language]}`;
   return `${kept}${language === 'en' ? ' ' : ''}${steady[language]}`;
 }
@@ -224,7 +223,7 @@ const recalls =
   /你(?:上次|之前|以前|上周|上个月|前几天|昨天)(?:也)?(?:说过|提到|提过|说的|告诉过?我|聊到)|\byou (?:mentioned|told me|said|were talking about)\b[^.!?]{0,40}\b(?:last (?:week|month|time|night)|yesterday|before|earlier|the other day)\b|\b(?:last (?:week|month|time)|yesterday|the other day),? you (?:mentioned|told me|said)\b/i;
 const listening = { 'zh-CN': '谢谢你告诉我，我在听。', en: 'Thanks for telling me. I’m listening.' } as const;
 export function withoutInventedLife(language: keyof typeof humanAnswer, draft: string, hasPast: boolean) {
-  const invented = (text: string) => wasThere.test(text) || (!hasPast && recalls.test(text));
+  const invented = (text: string) => wasThere.test(simplified(text)) || (!hasPast && recalls.test(simplified(text)));
   if (!invented(draft)) return draft;
   // “Maybe start with a new book—like the one you mentioned last week.” Losing the aside keeps the suggestion.
   const trimmed = draft.replace(/(?<!\s)\s*[—–,，](?:\s*\n)?[^—–,，。.!！?？\n]*(?=[。.!！?？])/gu, aside =>

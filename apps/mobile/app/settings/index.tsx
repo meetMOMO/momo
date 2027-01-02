@@ -5,7 +5,7 @@ import type { Channels } from '@meetmomo/momo-contract';
 import { client, hasPassword, knowAccount, signOut, useApp, usesApple, version } from '../../src/app.ts';
 import { Receivers, serviceName } from '../../src/receivers.tsx';
 import { microphone } from '../../src/sound.ts';
-import { access, account as wording, devices, memory, own, protection, ui } from '../../src/text.ts';
+import { access, account as wording, contact, devices, memory, own, protection, ui } from '../../src/text.ts';
 import { Button, Card, Page, Problem, Toggle, useInFront, useLoaded, useWork, Waiting, Words } from '../../src/ui.tsx';
 import { useWatch } from '../../src/watch.ts';
 
@@ -54,6 +54,9 @@ export default function Settings() {
             <Button kind="plain" label={wording.password.title} onPress={() => router.push('/settings/password')} />
             <Button kind="plain" label={access.code.open} onPress={() => router.push('/settings/recovery')} />
           </>
+        )}
+        {app.account?.contact && (
+          <Button kind="plain" label={contact.title} onPress={() => router.push('/settings/contact')} />
         )}
         <Button kind="plain" label={protection.entry} onPress={() => router.push('/settings/help')} />
       </Card>

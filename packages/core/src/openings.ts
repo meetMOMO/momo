@@ -2,7 +2,7 @@
 // part in either. What is asked about is always a plan the user confirmed, so nothing here can make one up.
 import { localDate, overlaps, shiftDate } from './events.js';
 import { reportsHardship } from './feelings.js';
-import type { ReplyLanguage } from './language.js';
+import { simplified, type ReplyLanguage } from './language.js';
 
 export const openingPolicy = 'ask-1';
 // Provisional (暂定) until the owner sets them, see requirements/plans/2026-12-17-parameters.md.
@@ -58,7 +58,8 @@ export type OpeningTemplate = (typeof openingTemplates)[number];
 // Things that go well or badly are asked about that way. Everything else gets the open question.
 const canGoWell =
   /面试|考|答辩|演讲|汇报|比赛|演出|路演|上台|\b(?:interview|exam|test|presentation|talk|race|match)\b/i;
-export const openingTemplate = (title: string): OpeningTemplate => (canGoWell.test(title) ? 'smooth' : 'after');
+export const openingTemplate = (title: string): OpeningTemplate =>
+  canGoWell.test(simplified(title)) ? 'smooth' : 'after';
 
 const spokenDay = (date: string, language: ReplyLanguage) => {
   const [, month, day] = date.split('-').map(Number) as [number, number, number];

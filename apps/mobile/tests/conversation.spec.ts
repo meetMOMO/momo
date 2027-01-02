@@ -43,3 +43,41 @@ test('611.6 · 只有页面开着时来的才算新回复：很长的会话分�
   await chat.read();
   expect(news).toEqual(['答 181']);
 });
+
+// Nothing tells the phone that somebody wrote or took back something on the web page, so it has to look.
+test('012.3 · 在很长的会话里也读得到某一条回复现在的反馈，手机上刚改过的不会被晚到的答复盖掉', async () => {
+  const feedback = (note: string) =>
+    ({ id: 'f', category: 'wrong_memory', appeal: false, note, improve: false }) as const;
+  const there = new Map<string, object>([['1-150', feedback('网页上写的')]]);
+  const asked: string[] = [];
+  let wait = Promise.resolve();
+  const client = {
+    call: async (_: string, path: string) => {
+      asked.push(path);
+      const after = Number(new URL(path, 'https://momo.test').searchParams.get('after'));
+      const cursor = Math.min(after + 100, 250);
+      const replies = Array.from({ length: cursor - after }, (_, i) => said(after + i + 1, 1)).map(reply => ({
+        ...reply,
+        feedback: there.get(reply.reply_id)
+      }));
+      await wait;
+      return { replies, pending: [], cursor, more: cursor < 250, dataVersion: 1 };
+    }
+  } as unknown as Client;
+  const chat = openConversation(client, 'c', { read: async () => undefined, write: async () => {} });
+  await chat.read();
+  const shown = () => chat.get().replies.find(({ reply_id }) => reply_id === '1-150')?.feedback?.note;
+  there.set('1-150', feedback('在网页上改过'));
+  asked.length = 0;
+  expect(await chat.rated('1-150')).toMatchObject({ note: '在网页上改过' });
+  expect([shown(), asked]).toEqual(['在网页上改过', ['/conversations/c/turns?after=100']]);
+  const late = Promise.withResolvers<void>();
+  wait = late.promise;
+  const reading = chat.rated('1-150');
+  chat.rate('1-150', feedback('在手机上刚改的'));
+  late.resolve();
+  await reading;
+  expect(shown()).toBe('在手机上刚改的');
+  // Deleted meanwhile.
+  await expect(chat.rated('gone')).rejects.toMatchObject({ code: 'not_found' });
+});

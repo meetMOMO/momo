@@ -64,6 +64,12 @@ const describe = (item: MemoryProposal) =>
         ? (item.proposal?.facts ?? []).map(({ key, value }) => `${text.names[key]}：${value}`).join('，')
         : (describeUnderstanding(item, understanding)?.describe ?? '');
 
+// Without a clear answer the server may have done it all the same (MOMO-US-103).
+const unclear = (error: unknown) => {
+  const open = error instanceof Failure && (error.code === 'offline' || error.code === 'busy');
+  throw open ? new Failure('unconfirmed', true) : error;
+};
+
 // What Momo may remember, what it does remember, and getting it out or rid of it (MOMO-US-613). The rules are the
 // server's. This page only shows them and asks first.
 export default function Memory() {
@@ -94,7 +100,7 @@ export default function Memory() {
   // Whatever became of it, what is shown is read again.
   const change = useCallback(
     async (work: () => Promise<unknown>) => {
-      const done = await run(work);
+      const done = await run(() => work().catch(unclear));
       await reload();
       return done;
     },
@@ -151,8 +157,8 @@ export default function Memory() {
       });
       setDeleting(true);
       try {
-        if (key === 'all') return await eraseAll(send);
-        setReceipt(await send());
+        if (key === 'all') return await eraseAll(send).catch(unclear);
+        setReceipt(await send().catch(unclear));
         setPlan(undefined);
       } finally {
         setDeleting(false);
@@ -409,9 +415,15 @@ export default function Memory() {
 // The file exists only while the share sheet is open.
 async function exportAll() {
   const { id } = await client.call<ExportTicket>('POST', '/exports');
-  for (const until = Date.now() + 90_000; ;) {
-    const response = await client.request('GET', `/exports/${id}`);
-    if (response.status === 200) {
+  for (const until = Date.now() + 90_000; Date.now() < until;) {
+    const response = await client.request('GET', `/exports/${id}`).catch((error: unknown): undefined => {
+      if (!(error instanceof Failure)) throw error;
+      // The data changed meanwhile, here or somewhere else.
+      if (error.code === 'not_found') throw new Failure('export_cancelled', true);
+      // No answer once is no reason to stop: the file may be there a moment later.
+      if (!error.retry) throw error;
+    });
+    if (response?.status === 200) {
       const file = new File(Paths.cache, `momo-${new Date().toISOString().slice(0, 10)}.json`);
       try {
         file.create({ overwrite: true });
@@ -422,9 +434,9 @@ async function exportAll() {
       }
       return;
     }
-    if (Date.now() > until) throw new Failure('busy', true);
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
+  throw new Failure('export_failed', true);
 }
 
 // One on hold says why instead.

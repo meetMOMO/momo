@@ -9,6 +9,7 @@ import {
   signupNoticeVersion,
   type AgentProfile,
   type AppTokens,
+  type ComplaintRecord,
   type Conversations,
   type DeletionReceipt,
   type NoticeState,
@@ -129,18 +130,39 @@ export const drafts: DraftBox = {
   }
 };
 
-// What is being typed on the page about Momo. `known` is what was saved when that began, and what went out since then
-// without a clear answer: one of them is what the server has, unless somebody else changed it. `voice`: once one is picked.
+// What is being typed on a page of the settings. `known` is what was saved when that began, and what went out since then
+// without a clear answer: one of them is what the server has, unless somebody else changed it. In memory only.
+const unsaved = new Map<string, { user: string; draft: unknown }>();
+const draftOn = <Draft>(page: string) => ({
+  read() {
+    const kept = unsaved.get(page);
+    return kept && kept.user === state.account?.user ? (kept.draft as Draft) : undefined;
+  },
+  // When the page goes away. Whoever goes back gives it up. Whose login has ended finds it again, unless the app was closed.
+  leave(draft?: Draft) {
+    const { expired, account } = state;
+    if (draft && expired && account) unsaved.set(page, { user: account.user, draft });
+    else unsaved.delete(page);
+  }
+});
+// About Momo. `voice`: once one is picked.
 type Written = Pick<AgentProfile, 'name' | 'description' | 'style'>;
 export type ProfileDraft = { known: Written[]; now: Written & Pick<AgentProfile, 'voice'> };
-let unsaved: { user: string; draft: ProfileDraft } | undefined;
-export const profileDraft = {
-  read: () => (unsaved && unsaved.user === state.account?.user ? unsaved.draft : undefined),
-  // When the page goes away. Whoever goes back gives it up. Whose login has ended finds it again, unless the app was closed.
-  leave(draft?: ProfileDraft) {
-    const { expired, account } = state;
-    unsaved = draft && expired && account ? { user: account.user, draft } : undefined;
-  }
+export const profileDraft = draftOn<ProfileDraft>('momo');
+// Another emergency contact (MOMO-US-404).
+export type ContactDraft = { known: Invited['contact'][]; now: Invited['contact'] };
+export const contactDraft = draftOn<ContactDraft>('contact');
+
+// A complaint that was written and not sent, as the web page keeps it (MOMO-US-505). In memory only: until it is sent, they
+// log out or somebody else logs in. `about`: the stop it was written under.
+export type ComplaintDraft = Pick<ComplaintRecord, 'kind' | 'category'> & {
+  text: string;
+  about?: ComplaintRecord['category'];
+};
+let unfiled: ComplaintDraft | undefined;
+export const complaintDraft = {
+  read: () => unfiled,
+  keep: (draft?: ComplaintDraft) => void (unfiled = draft)
 };
 
 // A crash is written down as it happens and told the next time the app is open and logged in (MOMO-US-614).
@@ -255,7 +277,8 @@ async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest
   await writing.catch(() => {});
   const same = (state.account?.user ?? (await kept()).user) === name;
   if (!same) {
-    unsaved = undefined;
+    unsaved.clear();
+    unfiled = undefined;
     await save('drafts', undefined);
   }
   // A code stands in for a password, and with Apple there is none.
@@ -368,7 +391,8 @@ const signedOut = (untold: boolean) =>
   });
 async function clear() {
   stretch = undefined;
-  unsaved = undefined;
+  unsaved.clear();
+  unfiled = undefined;
   dropExports();
   // What was typed just before is on its way there.
   await writing.catch(() => {});
@@ -389,6 +413,12 @@ export async function saveAgent(edit: AgentEdit) {
   const user = await client.user();
   const agent = await client.call<AgentProfile>('PUT', '/agent', edit);
   if (state.account?.user === user) set({ account: { ...state.account!, agent } });
+}
+// Another emergency contact, whom they have told (MOMO-US-404). That there is one is all that stays here.
+export async function saveContact(contact: Invited['contact']) {
+  const user = await client.user();
+  await client.call('PUT', '/contact', { contact, agreed: true });
+  if (state.account?.user === user) set({ account: { ...state.account!, contact: 'given' } });
 }
 // Where it matters what kind of account it is, and the list of conversations may not have got an answer.
 export const knowAccount = async () => {

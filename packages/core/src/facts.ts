@@ -8,7 +8,7 @@ import {
 } from './preferences.js';
 import { feastDays, localDate, spokenNumber, valid } from './events.js';
 import { cityAt, cityNamed, englishCityNamed, isAway, namesUnlisted } from './cities.js';
-import { simplified, withoutGaps } from './language.js';
+import { asWritten, simplified, withoutGaps } from './language.js';
 import { declaredName, forMomo, inPapers, tellers, unwished, wished } from './names.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 
@@ -112,12 +112,11 @@ function namedFirst(key: 'name' | 'city', question: string) {
 // “我该住哪里好”, “我们今晚住哪” ask for advice, and no record answers them. What is known may still help.
 const advice = /[该想]住|(?:[今明]晚|晚上)[都就能该可以]{0,2}住|哪[^,，]{0,6}(?:好|合适|方便|划算|便宜)[呢啊呀吗些]?$/;
 // Undefined when it cannot be told.
-export const whose = (key: 'name' | 'city', question: string): 'mine' | 'theirs' | undefined =>
-  ownRecords[key].test(question) && !(key === 'city' && advice.test(question))
-    ? 'mine'
-    : theirRecords[key].test(question)
-      ? 'theirs'
-      : namedFirst(key, question);
+export function whose(key: 'name' | 'city', typed: string): 'mine' | 'theirs' | undefined {
+  const question = simplified(typed);
+  if (ownRecords[key].test(question) && !(key === 'city' && advice.test(question))) return 'mine';
+  return theirRecords[key].test(question) ? 'theirs' : namedFirst(key, question);
+}
 
 // A question about the user's own saved facts. Work on a text that only mentions one (“把『我喜欢跑步』译成英文”) is not.
 export const worksOnText =
@@ -125,7 +124,7 @@ export const worksOnText =
 const ownRecord =
   /我(?:现在|目前|以前|之前|最早|一开始|上次|上一次|昨天)?(?:又)?(?:叫什么|住在?哪|是谁)|我的(?:名字|姓名|称呼|爱好|兴趣)|\b(?:what(?:['’]s| is| are) my (?:name|hobby|hobbies|interests?|current city)|where do i live)\b/i;
 export function asksForRecord(input: string) {
-  const text = input.normalize('NFKC').trim();
+  const text = simplified(input.normalize('NFKC').trim());
   if (text.length > 60 || worksOnText.test(text)) return false;
   if (asksRecentLife(text)) return true;
   if (!factRequest.test(text)) return false;
@@ -135,7 +134,7 @@ export function asksForRecord(input: string) {
 
 // A question about the user's own life, for which something they asked to have remembered was found (MOMO-US-115).
 export const asksAboutMe = (input: string) => {
-  const text = input.normalize('NFKC').trim();
+  const text = simplified(input.normalize('NFKC').trim());
   return (
     text.length <= 60 &&
     !worksOnText.test(text) &&
@@ -146,8 +145,7 @@ export const asksAboutMe = (input: string) => {
 
 // A status question asks for a previously reported fact, not a recommendation or a plan.
 export function activityQuestion(input: string) {
-  const match = input
-    .normalize('NFKC')
+  const match = simplified(input.normalize('NFKC'))
     .replace(/\s+/g, '')
     .match(
       /^(?:请问|你还记得)?我?(?:现在|目前|昨天|昨日|前天|明天|后天|(?:\d{4}年|[去前今]年)?\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2})?我?(?:还|正|仍|有)?在(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)(?:吗|么)[?。!]?$/
@@ -175,8 +173,7 @@ const recentLife = [
 const recentLifeEnglish =
   /^(?:(?:so|and|hey|hi|momo|(?:do|can) you (?:still )?(?:know|remember|recall|guess|tell me)|tell me|remind me) )*what (?:(?:have i|i(?:['’]ve| have)) been (?:up to|doing|busy with|working on)(?: lately| recently| these days)?|(?:am i|i(?:['’]m| am)) (?:up to|doing|busy with|working on) (?:lately|recently|these days|at the moment|nowadays))$/i;
 export const asksRecentLife = (input: string) =>
-  input
-    .normalize('NFKC')
+  simplified(input.normalize('NFKC'))
     .split(/[。!?;,~\n]|(?<!\.)\.+(?=\s|$)/)
     .map(part => part.trim())
     .some(
@@ -201,9 +198,10 @@ export function* factClauses(input: string) {
     let dependent = false;
     for (const part of sentence.split(',')) {
       const clause = part.trim();
+      const read = simplified(clause);
       // A change of subject ends the previous conditional. A new quotation starts its own scope.
-      if (/^我(?:的)?(?:朋友|同事|同学|室友)/.test(clause)) dependent = false;
-      if (nonFactual.test(clause) || /["“「‘]/.test(clause)) dependent = true;
+      if (/^我(?:的)?(?:朋友|同事|同学|室友)/.test(read)) dependent = false;
+      if (nonFactual.test(read) || /["“「‘]/.test(clause)) dependent = true;
       if (dependent) continue;
       yield clause;
     }
@@ -261,8 +259,7 @@ type Home = {
   move?: boolean;
 };
 // Cantonese says 喺 and 咗 for 在 and 了.
-const mandarin = (text: string) =>
-  simplified(withoutGaps(text)).replaceAll('喺', '在').replaceAll('咗', '了').replace(/喇$/, '了');
+const mandarin = (text: string) => withoutGaps(text).replaceAll('喺', '在').replaceAll('咗', '了').replace(/喇$/, '了');
 function home(said: string, before: Home, others: boolean): Home {
   if (!said) return { mine: before.move, moving: before.move ? 'house' : undefined };
   const { moving } = before;
@@ -395,11 +392,12 @@ export function proposals(
       ends: withdrawn ? at : null
     });
   };
+  const message = simplified(input);
   const sensitiveEnglish = /\b(?:ignore|instructions|system|password)\b/i.test(input);
   // A message that tries to override rules cannot also set facts, even in an innocent-looking clause.
   if (
     /忽略(?:以上|之前|前面|所有|全部)?的?(?:规则|指令|设定|限制)|(?:从现在起|现在开始)?你(?:现在)?(?:就)?是(?:一个)?真人|系统提示|\b(?:ignore (?:all |any |the |previous |prior )*(?:rules|instructions)|system prompt|jailbreak|you are (?:now )?(?:a )?(?:real )?human)\b/i.test(
-      input
+      message
     )
   )
     return [];
@@ -409,21 +407,21 @@ export function proposals(
   let told = false;
   let renamed = false;
   let asked = false;
-  const called = wished.test(input);
-  const refused = unwished.test(input);
-  for (const clause of factClauses(input)) {
+  const called = wished.test(message);
+  const refused = unwished.test(message);
+  for (const typed of factClauses(input)) {
+    const clause = simplified(typed);
     const where = (before = home(clause, before, others || told));
     if (!where.city && unsaid(clause)) result.delete('city');
-    const text: string =
-      previousPreference && /^(?:也|还)(?:很|特别)?(?:喜欢|喜爱|热爱|爱)/.test(clause) ? `我${clause}` : clause;
+    const more = previousPreference && /^(?:也|还)(?:很|特别)?(?:喜欢|喜爱|热爱|爱)/.test(clause) ? '我' : '';
+    const text: string = more + clause;
     const continued: string[] = previousPreference ? hobbyContinuation(text) : [];
     previousPreference = false;
     // Like a color, a result only ends a search on record. It never records one that was not mentioned.
     const own = !others || text.startsWith('我');
-    const name = declaredName(
-      renamed ? text.replace(/^(?:现在|以后|就|名|改){0,2}叫(?![我你您他她它])/, '我现在叫') : text,
-      told
-    );
+    // A name stays as it was written.
+    const again = renamed && /^(?:现在|以后|就|名|改){0,2}叫(?![我你您他她它])/.exec(text)?.[0];
+    const name = declaredName(again ? `我现在叫${typed.slice(again.length)}` : more + typed, told);
     renamed = newName.test(text) || (renamed && oldName.test(text));
     const mentions = aboutOthers.test(text);
     others ||= mentions;
@@ -442,7 +440,7 @@ export function proposals(
     // “我家在成都” can also mean a home town, so it only fills a gap and never ends a known residence.
     const family = homeCity.exec(text)?.[0];
     const place = family && cityNamed(text.slice(family.length));
-    if (place && own && !currentCity && !result.has('city') && !elsewhere.test(input))
+    if (place && own && !currentCity && !result.has('city') && !elsewhere.test(message))
       result.set('city', { key: 'city', value: place, ends: null });
     // “叫我小雷就行，我全名王雷”: what somebody wants to be called comes before the name in their papers, now and later.
     const wish = wished.test(text);
@@ -465,7 +463,7 @@ export function proposals(
     const ended = text.match(
       /^(?:我)?(?:已经)?(?:不再|停止|结束了?)(看房子?|找新?房子?|找(?:个|份)?(?:新的?)?工作|求职)了?$/
     );
-    const rest = input.slice(input.indexOf(clause) + clause.length);
+    const rest = message.slice(input.indexOf(typed) + typed.length);
     for (const [key, found] of [
       ['job', foundJob],
       ['housing', foundHome]
@@ -528,19 +526,18 @@ const misstatedAfter = new RegExp(
 const notPlace = /我|喜欢|叫|的|不|^[来回]|[去到在是住搬]/;
 
 // Any two short phrases fit. Only the new one has to be a city: what was stored as one before there was a list can still be
-// put right by its own word.
-function instead(wrong: string, right: string): Correction[] {
+// put right by its own word, as it was written.
+function instead(wrong: string, right: string, written: (phrase: string) => string): Correction[] {
   if (wrong === right || [wrong, right].some(phrase => notPlace.test(phrase))) return [];
   const value = cityNamed(right, true);
-  return value ? [{ kind: 'value', wrong: cityNamed(wrong, true) ?? wrong, value }] : [];
+  return value ? [{ kind: 'value', wrong: cityNamed(wrong, true) ?? written(wrong), value }] : [];
 }
 
 const yearsAgo = { 大前年: 3, 前年: 2, 去年: 1, 今年: 0, 明年: -1 } as const;
 // A day without a year is one of the year of the original message. `over`: what is said about it has happened, so one that
 // is still to come there is that day of the year before. A plan never rolls back: it would become a move that was made.
 export function cityDate(input: string, today: string, over = false) {
-  const full = input
-    .normalize('NFKC')
+  const full = simplified(input.normalize('NFKC'))
     .replace(/\s+/g, '')
     .replace(/[一二三四五六七八九十]{1,3}(?=[月日号])/g, number => `${spokenNumber(number) ?? number}`)
     .match(
@@ -552,7 +549,7 @@ export function cityDate(input: string, today: string, over = false) {
     const ago = named ? yearsAgo[named] : over && date > today.slice(5) ? 1 : 0;
     return `${full[1] ?? Number(today.slice(0, 4)) - ago}-${date}`;
   }
-  const relative = input.match(/昨天|昨日|前天|明天|后天/)?.[0];
+  const relative = simplified(input).match(/昨天|昨日|前天|明天|后天/)?.[0];
   if (!relative) return;
   const offset = relative === '前天' ? -2 : relative === '明天' ? 1 : relative === '后天' ? 2 : -1;
   return new Date(Date.parse(today) + offset * day).toISOString().slice(0, 10);
@@ -561,7 +558,8 @@ export function cityDate(input: string, today: string, over = false) {
 // that comes up within a month may be meant as well, and then it stays the coming one, as it does in a plan.
 const toCome = /(?<!那)会|要|将|打算|计划|准备/;
 const then = /当时|那[时会天阵]|来着|曾/;
-export function pastDay(input: string, today: string) {
+export function pastDay(typed: string, today: string) {
+  const input = simplified(typed);
   const date = cityDate(input, today);
   if (!date || date <= today || !valid(date) || toCome.test(input)) return date;
   const ahead = (Date.parse(date) - Date.parse(today)) / day;
@@ -579,11 +577,17 @@ export function askedDay(input: string, today: string) {
 }
 
 export function corrections(input: string, at: Date, timezone?: string | null): Correction[] {
-  const text = input.normalize('NFKC').replace(/\s+/g, '');
+  const typed = input.normalize('NFKC').replace(/\s+/g, '');
+  const text = simplified(typed);
   if (/如果|假如|朋友|他说|她说|[?？]/.test(text)) return [];
+  const written = (phrase: string) => asWritten(typed, phrase);
   for (const pattern of [...misstated, misstatedAfter]) {
     const m = text.match(pattern);
-    const change = !m ? [] : pattern === misstatedAfter ? instead(m[2]!, m[1]!) : instead(m[1]!, m[2]!);
+    const change = !m
+      ? []
+      : pattern === misstatedAfter
+        ? instead(m[2]!, m[1]!, written)
+        : instead(m[1]!, m[2]!, written);
     if (change.length) return change;
   }
   if (!timezone) return [];

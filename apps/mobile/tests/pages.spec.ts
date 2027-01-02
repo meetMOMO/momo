@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { accessCopy } from '@meetmomo/momo-wording';
+import { accessCopy, contactCopy, feedbackCopy, memoryCopy } from '@meetmomo/momo-wording';
 import { Failure, type Client } from '../src/client.ts';
 import { openLine, type CallView, type Dial, type Line, type Sound } from '../src/line.ts';
 import { show } from './page.ts';
@@ -18,6 +18,14 @@ const phone = vi.hoisted(() => ({
   state: {} as object,
   // What was typed about Momo when the login ended.
   unsaved: undefined as object | undefined,
+  // What was typed about the emergency contact when the login ended.
+  named: undefined as object | undefined,
+  // A complaint that was written and not sent.
+  unfiled: undefined as object | undefined,
+  // Whether the account has a password.
+  password: true,
+  // What was said in the conversation.
+  replies: [] as object[],
   call: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
@@ -25,6 +33,7 @@ const phone = vi.hoisted(() => ({
   signOut: (async () => {}) as () => Promise<unknown>,
   reload: (async () => {}) as () => Promise<unknown>,
   save: (async () => {}) as (edit: object) => Promise<unknown>,
+  saveContact: (async () => {}) as (contact: object) => Promise<unknown>,
   opened: [] as string[],
   asked: [] as [string, string, { text: string; onPress?: () => void }[]][]
 }));
@@ -72,11 +81,12 @@ vi.mock('../src/app.ts', () => ({
   client: {
     call: (method: string, path: string, body?: unknown) => phone.call(method, path, body),
     open: () => phone.open(),
-    request: () => phone.request()
+    request: () => phone.request(),
+    user: async () => 'local:xiaoyu'
   },
   drafts: { read: async () => undefined, write: async () => {} },
   recover: async () => ((await phone.open()) as { code?: string }).code,
-  hasPassword: ({ account }: { account?: object }) => !!account,
+  hasPassword: ({ account }: { account?: object }) => !!account && phone.password,
   codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
   signOut: () => phone.signOut(),
   useApp: () => ({ ...phone.app, ...phone.state }),
@@ -84,10 +94,17 @@ vi.mock('../src/app.ts', () => ({
   usesApple: () => false,
   knowAccount: async () => {},
   saveAgent: (edit: object) => phone.save(edit),
+  saveContact: (contact: object) => phone.saveContact(contact),
+  complaintDraft: { read: () => phone.unfiled, keep: (draft?: object) => void (phone.unfiled = draft) },
   profileDraft: {
     read: () => phone.unsaved,
     leave: (draft?: object) => void (phone.unsaved = 'expired' in phone.state ? draft : undefined)
   },
+  contactDraft: {
+    read: () => phone.named,
+    leave: (draft?: object) => void (phone.named = 'expired' in phone.state ? draft : undefined)
+  },
+  eraseAll: (ask: () => Promise<unknown>) => ask(),
   forgetVouched() {},
   active: async () => {},
   dial() {},
@@ -123,6 +140,7 @@ const { default: Memory, Deletion } = await import('../app/settings/memory.tsx')
 const { default: DevicesPage, Link, Login } = await import('../app/settings/devices.tsx');
 const { default: VoicePage } = await import('../app/settings/voice.tsx');
 const { Choices } = await import('../src/choices.tsx');
+const { Feedback } = await import('../src/feedback.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
 const { Button, Field, Problem, Toggle, Words } = await import('../src/ui.tsx');
 const { agent: agentText, devices: devicesText, failed, protection, ui } = await import('../src/text.ts');
@@ -134,7 +152,8 @@ beforeEach(() => {
   Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
   phone.params = {};
   phone.reload = phone.save = async () => {};
-  phone.unsaved = undefined;
+  phone.unsaved = phone.named = phone.unfiled = undefined;
+  phone.password = true;
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -145,11 +164,12 @@ const options = () => Object.assign({}, ...page.all(Stack.Screen).map(({ props }
 
 // A server that is there or not, and whose news arrive as they do in the app.
 function server() {
+  phone.replies = [];
   const mine = {
     on: true,
     calls: 'works' as 'works' | 'fails',
     asked: 0,
-    replies: [] as object[],
+    replies: phone.replies,
     news: () => {},
     // What another phone or page did to the account.
     account: (() => {}) as (marks: object) => void,
@@ -192,6 +212,28 @@ function server() {
   };
   return { mine, reply };
 }
+
+test('308 · 在网页上回答过 Momo 主动问的那一句，手机上打开会话也看得到它问了什么，还在等回复的也一样', async () => {
+  const { mine, reply } = server();
+  reply('那就好。');
+  reply('在。');
+  Object.assign(mine.replies[0]!, { input: '还行吧', asked: '昨天的面试顺利吗？' });
+  const turns = phone.call;
+  const waits = { client_message_id: 'w', state: 'queued', input: '挺好的', asked: '昨天的体检顺利吗？' };
+  phone.call = async (method, path) =>
+    path.includes('/turns') ? { ...((await turns(method, path)) as object), pending: [waits] } : turns(method, path);
+  page = show(Chat);
+  await settled();
+  const [list] = page.all(FlatList);
+  const lines = list!.props.data.map((item: object) => {
+    const { type: Line, props } = list!.props.renderItem({ item });
+    const line = show(() => Line(props));
+    return line.all(Words).map(({ props }) => props.children);
+  });
+  expect(lines[0].slice(0, 2)).toEqual(['昨天的面试顺利吗？', '那就好。']);
+  expect(lines[1][0]).toBe('在。');
+  expect(lines[2][0]).toBe('昨天的体检顺利吗？');
+});
 
 test('611.7, 612.1 · 没有网时打开会话，网络回来后通话按钮自己出现，空的会话也一样', async () => {
   const { mine } = server();
@@ -1186,4 +1228,599 @@ test('103.1 · 手机上删除以前写明什么会留下：忘一项时是「�
   const all = said('all');
   expect(all).toContainEqual(account);
   expect(all).not.toContain(agent);
+});
+
+// The emergency contact (MOMO-US-404), in the language of the phone. Its name and number are invented.
+const inLanguage = async (language: string) => {
+  phone.language = language;
+  vi.resetModules();
+  const ui = await import('../src/ui.tsx');
+  const { default: Contact } = await import('../app/settings/contact.tsx');
+  const { default: Conversations } = await import('../app/index.tsx');
+  const { default: Settings } = await import('../app/settings/index.tsx');
+  const { Failure } = await import('../src/client.ts');
+  return {
+    ...{ Contact, Conversations, Settings, Failure },
+    said: () => page.all(ui.Words).map(({ props }) => [props.children].flat().join('')),
+    button: (label: string) => page.all(ui.Button).find(({ props }) => props.label === label)?.props,
+    fields: () => page.all(ui.Field).map(({ props }) => props),
+    told: () => page.all(ui.Toggle)[0]!.props
+  };
+};
+const contactIs = { name: '小林', phone: '+86 138 0000 0000', changed_at: null, check: false };
+const languages = [
+  ['zh', contactCopy['zh-CN'], '上次更换：2027/1/5'],
+  ['en', contactCopy.en, 'Last replaced: Jan 5, 2027']
+] as const;
+test.each(languages)(
+  '404.7 · 手机设置里能看到并更换紧急联系人：说过征得同意才能存，存好了写明，并写上次更换的日子（%s）',
+  async (language, text, changed) => {
+    const { Contact, Settings, said, button, fields, told } = await inLanguage(language);
+    phone.call = async () => ({ available: {} });
+    // Whoever gave none at signup, and everybody on an older server.
+    phone.state = { account: { user: 'local:xiaoyu' } };
+    page = show(Settings);
+    expect(button(text.title)).toBeUndefined();
+    page.close();
+    for (const contact of ['given', 'check', 'later']) {
+      phone.state = { account: { user: 'local:xiaoyu', contact } };
+      page = show(Settings);
+      button(text.title)!.onPress();
+      page.close();
+    }
+    expect(phone.pushed).toEqual(Array(3).fill('/settings/contact'));
+
+    let kept: object = contactIs;
+    const asked: string[] = [];
+    phone.call = async (method, path) => (asked.push(`${method} ${path}`), kept);
+    const sent: object[] = [];
+    phone.saveContact = async contact => {
+      sent.push(contact);
+      kept = { ...contact, changed_at: '2027-01-05T02:00:00Z', check: false };
+    };
+    page = show(Contact);
+    expect(said()).toContain(text.hint);
+    await settled();
+    expect(fields().map(({ label, value }) => [label, value])).toEqual([
+      [text.name, '小林'],
+      [text.phone, '+86 138 0000 0000']
+    ]);
+    expect(said()).toContain(text.rule);
+    expect(said()).not.toContain(text.check);
+    expect(said().join()).not.toContain(changed.slice(0, 5));
+    expect(button(text.save)!.disabled).toBe(true);
+    expect(told().label).toBe(text.told);
+    fields()[0]!.onChangeText(' 小陈 ');
+    fields()[1]!.onChangeText('139-1111-2222');
+    expect(button(text.save)!.disabled).toBe(true);
+    expect(waysBack()).toEqual(open);
+    told().onChange(true);
+    expect(button(text.save)!.disabled).toBe(false);
+    button(text.save)!.onPress();
+    expect(button(text.saving)!.busy).toBe(true);
+    // Gone now, nobody would tell them if it was not saved.
+    expect(waysBack()).toEqual(shut);
+    expect([...fields().map(({ editable }) => editable), told().disabled]).toEqual([false, false, true]);
+    await settled();
+    expect(waysBack()).toEqual(open);
+    expect(sent).toEqual([{ name: '小陈', phone: '139-1111-2222' }]);
+    expect(said()).toContain(text.saved);
+    expect(said()).toContain(changed);
+    // When it opened, before it was replaced and for the day.
+    expect(asked).toEqual(['GET /contact', 'GET /contact', 'GET /contact']);
+    // The next one has to be told too.
+    expect(told().value).toBe(false);
+    fields()[0]!.onChangeText('');
+    told().onChange(true);
+    expect(button(text.save)!.disabled).toBe(true);
+    expect(said()).not.toContain(text.saved);
+  }
+);
+test.each(languages)(
+  '404.7 · 恢复备份以后，手机的会话列表提醒核对紧急联系人，打开看得到说明，存好以后都不再说（%s）',
+  async (language, text) => {
+    const { Contact, Conversations, said, button, told } = await inLanguage(language);
+    const { reminder } = text;
+    const account = { agreed: true, conversations: [] };
+    for (const contact of [undefined, 'given', 'later']) {
+      phone.state = { account: { ...account, contact } };
+      page = show(Conversations);
+      expect(said()).not.toContain(reminder.text);
+      page.close();
+    }
+    phone.state = { account: { ...account, contact: 'check' } };
+    page = show(Conversations);
+    expect(said()).toContain(reminder.text);
+    button(reminder.open)!.onPress();
+    expect(phone.pushed).toEqual(['/settings/contact']);
+    // Nobody has looked yet, so it is still there on the way back.
+    expect(said()).toContain(reminder.text);
+    button(reminder.later)!.onPress();
+    expect(said()).not.toContain(reminder.text);
+    page.close();
+
+    let check = true;
+    phone.call = async () => ({ ...contactIs, check });
+    phone.saveContact = async () => void (check = false);
+    page = show(Contact);
+    await settled();
+    expect(said()).toContain(text.check);
+    told().onChange(true);
+    button(text.save)!.onPress();
+    await settled();
+    expect(said()).not.toContain(text.check);
+  }
+);
+test('404.7 · 提醒核对紧急联系人时点了「以后再说」：App 一直开着，过 8 小时再回来又提醒，没到就不提醒', async () => {
+  const { Conversations, said, button } = await inLanguage('zh');
+  const { text, later } = contactCopy['zh-CN'].reminder;
+  phone.state = { account: { agreed: true, conversations: [], contact: 'check' } };
+  page = show(Conversations);
+  button(later)!.onPress();
+  const back = async (hours: number) => {
+    for (const listener of phone.front) listener('background');
+    await vi.advanceTimersByTimeAsync(hours * 3_600_000);
+    for (const listener of phone.front) listener('active');
+    await settled();
+    return said().includes(text);
+  };
+  expect(await back(7)).toBe(false);
+  expect(await back(1)).toBe(true);
+  // Put off once more, it waits as long again.
+  button(later)!.onPress();
+  expect([said().includes(text), await back(7), await back(1)]).toEqual([false, false, true]);
+});
+// The contact as the server keeps it, and the page that is open about it.
+async function named(first: object = contactIs) {
+  const at = await inLanguage('zh');
+  const mine = { contact: first, on: true, sent: [] as object[] };
+  phone.call = async () => {
+    if (!mine.on) throw new at.Failure('offline', true);
+    return mine.contact;
+  };
+  phone.saveContact = async contact => {
+    mine.sent.push(contact);
+    mine.contact = { ...contact, changed_at: '2027-01-05T02:00:00Z', check: false };
+  };
+  const again = async () => {
+    page = show(at.Contact);
+    await settled();
+  };
+  await again();
+  const text = contactCopy['zh-CN'];
+  return {
+    ...at,
+    mine,
+    text,
+    again,
+    shown: () => at.fields().map(({ value }) => value),
+    front: async () => {
+      for (const listener of phone.front) listener('active');
+      await settled();
+    },
+    save: async () => {
+      at.told().onChange(true);
+      at.button(text.save)!.onPress();
+      await settled();
+    }
+  };
+}
+const replaced = { name: '小陈', phone: '139 1111 2222', changed_at: '2027-01-04T02:00:00Z', check: false };
+test('404.7 · 手机上开着紧急联系人时，在网页上换了人：回到 App 看到新的那位，写了一半的不会和他混在一起', async () => {
+  const { mine, text, shown, said, button, fields, told, front, save } = await named();
+  told().onChange(true);
+  mine.contact = replaced;
+  await front();
+  expect(shown()).toEqual(['小陈', '139 1111 2222']);
+  // What they said was about somebody else.
+  expect(told().value).toBe(false);
+  // Only the number is being corrected when the whole person is replaced.
+  fields()[1]!.onChangeText('139 1111 0000');
+  told().onChange(true);
+  mine.contact = contactIs;
+  await front();
+  expect(shown()).toEqual(['小陈', '139 1111 0000']);
+  expect(said()).toContain(own.agent.changed);
+  expect(button(text.save)!.disabled).toBe(true);
+  button(own.agent.restart)!.onPress();
+  await settled();
+  expect([shown(), told().value]).toEqual([['小林', '+86 138 0000 0000'], false]);
+  expect(said()).not.toContain(own.agent.changed);
+  await save();
+  expect(mine.sent).toEqual([{ name: '小林', phone: '+86 138 0000 0000' }]);
+});
+test('404.7 · 手机上点保存时，紧急联系人刚在网页上换过：不盖掉，先让人看到新的那位', async () => {
+  const { mine, text, shown, said, button, fields, told, save } = await named();
+  // Nothing typed, only confirmed.
+  mine.contact = replaced;
+  await save();
+  expect([mine.sent, shown(), told().value]).toEqual([[], ['小陈', '139 1111 2222'], false]);
+  expect(said()).toContain(own.failures.changed);
+  fields()[1]!.onChangeText('139 1111 0000');
+  mine.contact = contactIs;
+  await save();
+  expect([mine.sent, shown()]).toEqual([[], ['小陈', '139 1111 0000']]);
+  expect(said()).toContain(own.agent.changed);
+  expect(button(text.save)!.disabled).toBe(true);
+});
+test('404.7 · 换联系人的答复丢了：再打开 App 也不当成别人改的，接着改还能存', async () => {
+  const { Failure, mine, text, said, fields, front, save } = await named();
+  const { saveContact } = phone;
+  phone.saveContact = async contact => {
+    await saveContact(contact);
+    throw new Failure('offline', true);
+  };
+  fields()[0]!.onChangeText('小陈');
+  await save();
+  expect(said()).toContain(text.errors.unavailable);
+  phone.saveContact = saveContact;
+  fields()[1]!.onChangeText('139 1111 2222');
+  await front();
+  expect(said()).not.toContain(own.agent.changed);
+  await save();
+  expect(mine.contact).toMatchObject({ name: '小陈', phone: '139 1111 2222' });
+  expect(said()).toContain(text.saved);
+});
+test('404.7 · 刚换过的紧急联系人，不会被晚到的旧答复变回去', async () => {
+  const { mine, text, shown, said, fields, front, save } = await named();
+  const { call } = phone;
+  const late = Promise.withResolvers<object>();
+  phone.call = () => late.promise;
+  await front();
+  phone.call = call;
+  const old = mine.contact;
+  fields()[0]!.onChangeText('小陈');
+  await save();
+  late.resolve(old);
+  await settled();
+  expect(shown()[0]).toBe('小陈');
+  expect(said()).toContain(text.saved);
+});
+test('404.7 · 存好以后马上断网：不写以前的更换日期，也不再说可能是以前的联系人', async () => {
+  const before = { ...contactIs, changed_at: '2026-12-01T02:00:00Z', check: true };
+  const { mine, text, said, fields, save } = await named(before);
+  phone.saveContact = async () => void (mine.on = false);
+  expect(said()).toEqual(expect.arrayContaining([text.check, '上次更换：2026/12/1']));
+  await save();
+  const after = () => said().join();
+  expect(after()).toContain(text.saved);
+  expect(after()).not.toContain('上次更换');
+  fields()[1]!.onChangeText('139 1111 2222');
+  expect(after()).not.toContain('上次更换');
+  expect(said()).not.toContain(text.check);
+});
+test('404.7 · 换联系人时登录失效了：同一个人重新登录，再打开这一页，写的都还在；自己返回就没有了', async () => {
+  const { mine, text, again, shown, said, fields, save } = await named();
+  fields()[0]!.onChangeText('小陈');
+  phone.state = { expired: true };
+  page.close();
+  phone.state = {};
+  await again();
+  expect(shown()).toEqual(['小陈', '+86 138 0000 0000']);
+  await save();
+  expect(mine.sent).toEqual([{ name: '小陈', phone: '+86 138 0000 0000' }]);
+  expect(said()).toContain(text.saved);
+  fields()[0]!.onChangeText('小周');
+  page.close();
+  await again();
+  expect(shown()[0]).toBe('小陈');
+});
+test.each(languages)(
+  '404.7 · 手机上换紧急联系人没成：写错了、不确定、读不到各说各的，写的字都还在（%s）',
+  async (language, text) => {
+    const { Contact, Failure, said, button, fields, told } = await inLanguage(language);
+    const { errors } = text;
+    const problems = () => said().filter(line => Object.values(errors).includes(line));
+    phone.call = async () => {
+      throw new Failure('offline', true);
+    };
+    page = show(Contact);
+    await settled();
+    expect([problems(), fields()]).toEqual([[errors.missed], []]);
+    phone.call = async () => contactIs;
+    button(appCopy[language === 'zh' ? 'zh-CN' : 'en'].retry)!.onPress();
+    await settled();
+    expect([problems(), fields()[0]!.value]).toEqual([[], '小林']);
+    fields()[1]!.onChangeText('12');
+    told().onChange(true);
+    for (const [code, line] of [
+      ['invalid_request', errors.invalid],
+      ['too_long', errors.invalid],
+      ['offline', errors.unavailable],
+      ['busy', errors.unavailable]
+    ] as const) {
+      phone.saveContact = async () => {
+        throw new Failure(code, code === 'busy');
+      };
+      button(text.save)!.onPress();
+      await settled();
+      expect([problems(), fields()[1]!.value, told().value]).toEqual([[line], '12', true]);
+    }
+  }
+);
+// What is under a reply of the chat. Each time as the list draws it anew, after it had let go of the line.
+function underReply(at = 0) {
+  const [list] = page.all(FlatList);
+  const { type: Exchange, props } = list!.props.renderItem({ item: list!.props.data[at] });
+  const line = show(() => Exchange(props));
+  const shown = show(() => Feedback(line.all(Feedback)[0]!.props));
+  shown.all(Pressable)[0]!.props.onPress();
+  return {
+    texts: () => shown.all(Words).map(({ props }) => [props.children].flat().join('')),
+    choices: () => shown.all(Pressable).slice(1),
+    consent: () => shown.all(Toggle)[0]?.props,
+    reasons: () => shown.all(Problem).flatMap(({ props }) => (props.error ? failed(props.error) : [])),
+    press: (label: string) =>
+      shown
+        .all(Button)
+        .find(({ props }) => props.label === label)!
+        .props.onPress()
+  };
+}
+// What was said about the first reply, as the server keeps it. The web page changes it with `write`.
+function rating(first: object) {
+  const [line] = phone.replies as { feedback?: object }[];
+  const write = (feedback?: object) =>
+    void (line!.feedback = feedback && {
+      ...{ id: 'abcdef12-0000', category: 'wrong_memory', appeal: false, note: null, improve: false },
+      ...feedback
+    });
+  write(first);
+  const turns = phone.call;
+  const sent: unknown[] = [];
+  phone.call = async (method, path, body) => {
+    if (!path.endsWith('/feedback')) return structuredClone(await turns(method, path, body));
+    sent.push(body ?? method);
+    // What does not go along is deleted.
+    write(body as object | undefined);
+    return structuredClone(line!.feedback);
+  };
+  return { sent, write, kept: () => line!.feedback };
+}
+test('012.3 · 在网页上写的说明，手机上看得到。改选类别不会弄丢它和同意，能在手机上取消同意，滑走再回来还是新的', async () => {
+  const { reply } = server();
+  const text = feedbackCopy['zh-CN'];
+  reply('在。');
+  const note = '上次我说的是周四。';
+  const { sent } = rating({ note, improve: true });
+  page = show(Chat);
+  await settled();
+  expect(underReply().texts()).toContain(note);
+  expect(underReply().consent()).toMatchObject({ label: text.improve, hint: text.improveHint, value: true });
+  underReply().choices()[1]!.props.onPress();
+  await settled();
+  expect(sent).toEqual([{ category: 'inappropriate', note, improve: true }]);
+  expect(underReply().texts()).toContain('已记下：不合适。可以改选，也可以撤回。');
+  underReply().consent()!.onChange(false);
+  await settled();
+  expect(sent.at(-1)).toEqual({ category: 'inappropriate', note, improve: false });
+  expect(underReply().consent()!.value).toBe(false);
+  underReply().press(text.withdraw);
+  await settled();
+  expect(sent.at(-1)).toBe('DELETE');
+  expect(underReply().consent()).toBeUndefined();
+  expect(underReply().texts()).not.toContain(note);
+  // Without a note there is nothing to agree to, and nothing is sent along.
+  underReply().choices()[0]!.props.onPress();
+  await settled();
+  expect(sent.at(-1)).toEqual({ category: 'wrong_memory' });
+  expect(underReply().consent()).toBeUndefined();
+});
+test('012.3 · 手机上开着会话时，在网页上写了、改了或者撤回了说明：改选类别照现在的来，不恢复也不删掉，没看过的说明不算同意', async () => {
+  const { reply } = server();
+  reply('在。');
+  const note = '上次我说的是周四。';
+  const { sent, write, kept } = rating({ note, improve: true });
+  page = show(Chat);
+  await settled();
+  const choose = async (at: number) => {
+    underReply().choices()[at]!.props.onPress();
+    await settled();
+    return sent.at(-1);
+  };
+  // The consent is taken back there, then all of it.
+  write({ note });
+  expect(await choose(1)).toEqual({ category: 'inappropriate', note, improve: false });
+  write();
+  expect(await choose(2)).toEqual({ category: 'too_forward' });
+  // Written there after this page was read.
+  write({ note, improve: true });
+  expect(await choose(3)).toEqual({ category: 'wrong_tone', note, improve: true });
+  // Opened, it shows what is there now. Nothing is sent for that.
+  const before = sent.length;
+  write({ note: '其实是周五。' });
+  underReply();
+  await settled();
+  expect(underReply().texts()).toContain('其实是周五。');
+  const open = underReply();
+  await settled();
+  // Other words than the ones they see: those are shown first. Taking back goes for any.
+  write({ note: '改成周六。' });
+  open.consent()!.onChange(true);
+  await settled();
+  expect([sent.length, kept()]).toEqual([before, expect.objectContaining({ note: '改成周六。', improve: false })]);
+  expect(open.reasons()).toEqual([own.failures.changed]);
+  expect(underReply().texts()).toContain('改成周六。');
+  write({ note: '改成周日。', improve: true });
+  underReply().consent()!.onChange(false);
+  await settled();
+  expect(sent.at(-1)).toEqual({ category: 'wrong_memory', note: '改成周日。', improve: false });
+  // Without an answer about what is there, nothing is sent.
+  const { call } = phone;
+  phone.call = async (method, path, body) => {
+    if (path.includes('/turns')) throw new Failure('offline', true);
+    return call(method, path, body);
+  };
+  const count = sent.length;
+  const lost = underReply();
+  lost.choices()[0]!.props.onPress();
+  await settled();
+  expect([sent.length, lost.reasons()]).toEqual([count, [own.failures.offline]]);
+});
+test('012.5 · 手机上能对危机文案、安全提示和检查故障提示申诉；自述未成年的停用要去「投诉与退出」，这里没有', () => {
+  const offered = (kind: 'normal' | 'safe' | 'crisis' | 'fault' | 'minor') => {
+    const reply = { reply_id: 'r', client_message_id: 'r', input: '在吗', reply: '在。', kind };
+    page = show(() => Feedback({ reply: reply as never, changed() {}, read: async () => undefined }));
+    page.all(Pressable)[0]?.props.onPress();
+    return page.all(Pressable).slice(1).length;
+  };
+  expect((['normal', 'safe', 'crisis', 'fault', 'minor'] as const).map(offered)).toEqual([4, 1, 1, 1, 0]);
+});
+test('012.5 · 手机上对安全提示申诉后，编号和网页、值班后台写的一样，都是大写', async () => {
+  const { mine, reply } = server();
+  reply('请先到安全的地方。');
+  const feedback = { id: 'abcdef12-0000', category: 'inappropriate', appeal: true, note: null, improve: false };
+  Object.assign(mine.replies[0]!, { kind: 'safe', feedback });
+  page = show(Chat);
+  await settled();
+  expect(underReply().texts().join()).toContain('编号 ABCDEF12。');
+});
+
+// A page about the memory whose answers the test gives.
+const remembering = async (answer: (method: string, path: string) => unknown) => {
+  const memory = { enabled: true, facts: [], notes: [], candidates: [] };
+  phone.call = async (method, path) => (path === '/memory' && method === 'GET' ? memory : answer(method, path));
+  page = show(Memory);
+  await settled();
+};
+test.each(['offline', 'busy'])(
+  '103.7 · 手机上改记忆或删除没有明确答复（%s）：说没能确认结果，可能已经成功；被拒绝的照常说',
+  async code => {
+    const plan = { key: 'name', facts: 1, files: 0, turns: [1], extras: [], fragments: [], revision: 'r', cutoff: 1 };
+    let refusal = new Failure(code, true);
+    await remembering((_, path) => {
+      if (path === '/deletions/preview') return { ...plan, items: [] };
+      throw refusal;
+    });
+    const {
+      unconfirmed,
+      failures: { changed }
+    } = appCopy['zh-CN'];
+    expect(unconfirmed).toContain('没能确认结果，可能已经成功');
+    const allow = () => page.all(Toggle)[0]!.props.onChange(false);
+    allow();
+    await settled();
+    expect(reasons()).toEqual([unconfirmed]);
+    refusal = new Failure('changed', false);
+    allow();
+    await settled();
+    expect(reasons()).toEqual([changed]);
+    // Nothing was asked for but to look, so the plain sentence is right.
+    buttonOf(appCopy['zh-CN'].deleteAll)!.onPress();
+    await settled();
+    const confirm = () => page.all(Deletion)[0]!.props.confirm(plan);
+    refusal = new Failure(code, true);
+    confirm();
+    await settled();
+    expect(reasons()).toEqual([unconfirmed]);
+    // What is on the page stays, so that it can be tried again.
+    expect(page.all(Deletion)).toHaveLength(1);
+    refusal = new Failure('changed', false);
+    confirm();
+    await settled();
+    expect(reasons()).toEqual([changed]);
+    // Deleting everything goes another way, and says the same.
+    for (const [why, said] of [
+      [new Failure(code, true), unconfirmed],
+      [refusal, changed]
+    ] as const) {
+      refusal = why;
+      page.all(Deletion)[0]!.props.confirm({ ...plan, key: 'all' });
+      await settled();
+      expect(reasons()).toEqual([said]);
+    }
+  }
+);
+test('103.1 · 手机上等导出时断了一下接着等；数据有变化就说导出取消了；90 秒还没有才说没完成', async () => {
+  const { createExport, exportCancelled, errors } = memoryCopy['zh-CN'];
+  const answers: (() => unknown)[] = [
+    () => {
+      throw new Failure('offline', true);
+    },
+    () => ({ status: 202 }),
+    () => {
+      throw new Failure('not_found', false);
+    }
+  ];
+  phone.request = async () => answers.shift()!();
+  await remembering(() => ({ id: 'e' }));
+  buttonOf(createExport)!.onPress();
+  await settled();
+  expect([reasons(), buttonOf(createExport)!.busy]).toEqual([[], true]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect([reasons(), buttonOf(createExport)!.busy]).toEqual([[exportCancelled], false]);
+  phone.request = async () => {
+    throw new Failure('busy', true);
+  };
+  buttonOf(createExport)!.onPress();
+  await vi.advanceTimersByTimeAsync(89_000);
+  expect(reasons()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reasons()).toEqual([errors.exportFailed]);
+});
+
+test('505 · 手机上投诉写到一半离开这一页：再回来字和选的类别都在，提交以后就没有了', async () => {
+  phone.call = async method => (method === 'GET' ? [] : { id: 'a-1', due_at: '2027-01-08T02:00:00Z', days: 7 });
+  const chosen = () => page.all(Choices).map(({ props }) => props.value);
+  page = show(Help);
+  await settled();
+  page.all(Choices)[1]!.props.onChange('privacy');
+  page.all(Field)[0]!.props.onChangeText('我看到了别人的聊天');
+  page.close();
+  page = show(Help);
+  await settled();
+  expect([written(), chosen()]).toEqual([['我看到了别人的聊天'], ['complaint', 'privacy']]);
+  page.close();
+  // Stopped meanwhile: the words stay, and what they are about is chosen anew.
+  phone.state = { account: { stopped: 'minor' } };
+  page = show(Help);
+  await settled();
+  expect([written(), chosen()]).toEqual([['我看到了别人的聊天'], ['appeal', 'age']]);
+  page.close();
+  phone.state = {};
+  page = show(Help);
+  await settled();
+  buttonOf(protection.panel.submit)!.onPress();
+  await settled();
+  expect(texts().join()).toContain('a-1');
+  page.close();
+  page = show(Help);
+  await settled();
+  expect([written(), chosen()]).toEqual([[''], ['complaint', 'content']]);
+});
+
+test('505 · 手机上投诉正在提交时离不开这一页，免得回来以为没交，又交一次', async () => {
+  let answer: PromiseWithResolvers<object>;
+  phone.call = async method => (method === 'GET' ? [] : (answer = Promise.withResolvers<object>()).promise);
+  page = show(Help);
+  await settled();
+  page.all(Field)[0]!.props.onChangeText('我看到了别人的聊天');
+  expect(waysBack()).toEqual(open);
+  const submit = () => buttonOf(protection.panel.submit)!.onPress();
+  submit();
+  expect(waysBack()).toEqual(shut);
+  answer!.reject(new Failure('offline', true));
+  await settled();
+  expect([waysBack(), written()]).toEqual([open, ['我看到了别人的聊天']]);
+  submit();
+  answer!.resolve({ id: 'a-1', due_at: '2027-01-08T02:00:00Z', days: 7 });
+  await settled();
+  expect([waysBack(), written()]).toEqual([open, ['']]);
+});
+
+test('613.6 · 停用一次登录、解绑一台设备以前，写明几秒内就用不了，想再用要做什么', () => {
+  const login = { id: 'a', client: 'ios' as const, name: '旧手机', current: false, last_used: '2027-01-01T00:00:00Z' };
+  const device = { id: 'a', recall: false, remember: false, outdated: false };
+  for (const [linked, press, said] of [
+    [undefined, devicesText.stop, devicesText.stopText],
+    [device, devicesText.unlink, devicesText.unlinkText]
+  ] as const) {
+    page = show(() =>
+      Login({ login, device: linked, memory: true, receiver: '', busy: false, run: async () => true } as never)
+    );
+    expect(texts()).not.toContain(said);
+    buttonOf(press)!.onPress();
+    expect(texts()).toContain(said);
+    page.close();
+  }
 });

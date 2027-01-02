@@ -21,9 +21,14 @@ describe('625.1 · 音量和亮度的固定说法', () => {
     ['屏幕暗一点', { target: 'brightness', by: -20 }],
     ['把屏幕调亮一点', { target: 'brightness', by: 20 }],
     ['亮度调到一半', { target: 'brightness', to: 50 }],
-    ['make it brighter', { target: 'brightness', by: 20 }]
+    ['make it brighter', { target: 'brightness', by: 20 }],
+    ['聲音大一點', { target: 'volume', by: 20 }],
+    ['請把屏幕調暗一點', { target: 'brightness', by: -20 }],
+    ['音量調到兩成', { target: 'volume', to: 20 }]
   ])('%s', (text, wanted) => expect(order(text)).toEqual(wanted));
-  test.each(['拍张照', '重启', '开灯', 'Take a photo'])('做不了：%s', text => expect(order(text)).toBe('unsupported'));
+  test.each(['拍张照', '重启', '开灯', '拍張照', '關燈', 'Take a photo'])('做不了：%s', text =>
+    expect(order(text)).toBe('unsupported')
+  );
   test.each([
     '声音大一点我会害怕',
     '今天音乐会的声音好大',

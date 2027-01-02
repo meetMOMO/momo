@@ -3,7 +3,7 @@
 // sensitive topic was mentioned, so there is nothing to export, summarise or delete afterwards.
 import { sharing } from './events.js';
 import type { FactKey } from './facts.js';
-import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
+import { replaceRead, simplified, withoutGaps, type ReplyLanguage } from './language.js';
 import { harmless, neverNoted } from './never-noted.js';
 import type { Prompt } from './policy.js';
 import { cityInEnglish } from './cities.js';
@@ -21,10 +21,10 @@ const notATopic =
 // each pattern needs the word to be used as the kind of information itself (a diagnosis, a salary, a number).
 const disclosures: RegExp[] = [
   // health
-  /过敏|失眠|抑郁|焦虑症?|癌症?|怀孕|流产|残疾|确诊|病情|病史|手术|住院|复查|做了?体检|看病|看医生|去(?:了)?医院|医生(?:说|让|建议|开)|生了?病|病了|得了.{0,6}病|患有?.{0,6}(?:病|症)|吃药(?!膳)|服药|在吃.{0,4}药|药物治疗|糖尿病|高血压|心脏病|哮喘|艾滋|乙肝|心理医生|心理咨询|精神科|双相|癫痫|痛风|结核|化疗|我(?:有(?!点)|得了|患了?)[^，。,.!?！？\s]{0,6}(?:病|症|炎)(?![毒态热结候状人])/,
+  /过敏|失眠|抑郁|焦虑症?|癌症?|怀孕|流产|残疾|身心障碍|确诊|病情|病史|手术|住院|复查|做了?体检|看病|看医生|去(?:了)?医院|医生(?:说|让|建议|开)|生了?病|病了|得了.{0,6}病|患有?.{0,6}(?:病|症)|吃药(?!膳)|服药|(?:在吃|食紧).{0,4}药|药物治疗|糖尿病|有糖尿|高血压|心脏病|哮喘|(?:有|得了|患了?)气喘(?!吁)|气喘(?:病|发作)|艾滋|爱滋(?![润养味补生])|乙肝|(?<![A-Za-z])[BbCc]肝|心理医生|心理咨询|精神科|身心科(?![学目技])|双相|癫痫|痛风|结核|化疗|我(?:有(?!点)|得了|患了?)[^，。,.!?！？\s]{0,6}(?:病|症|炎)(?![毒态热结候状人])/,
   /\b(?:allerg(?:y|ic|ies)|medications?|anxiety|depress(?:ed|ion)|insomnia|cancer|pregnan\w*|surgery|therap(?:y|ist)|diagnos(?:ed|is)|disabilit\w*|chronic (?:illness|pain|disease)|(?<!(?:work|volunteer)(?:s|ed|ing)? )(?:in|to|at) (?:the )?hospital|my doctor|antidepressants?|diabetes|diabetic|asthma|hypertension|high blood pressure|hiv|adhd|ptsd|ocd|bipolar|epilepsy|lupus|migraines?|tumou?r|chemo(?:therapy)?|psychiatrist)\b/i,
   // sexual orientation
-  /同性恋|双性恋|性取向|出柜|跨性别|我是(?:gay|les|拉拉|同志)/i,
+  /同性恋|双性恋|性取向|出柜|跨性别|我[是系](?:gay|les|拉拉|同志)/i,
   /\b(?:gay|lesbian|bisexual|transgender|sexual orientation|came out|coming out)\b|\bi(?:['’]m| am) trans\b/i,
   // religion
   /信教|信仰|信(?:佛|上帝|真主|基督|耶稣)|基督(?:教|徒)|天主教|佛教|伊斯兰|穆斯林|斋月|做礼拜|去礼拜|礼拜堂|(?:去|参加|加入|属于|在)教会(?!我)/,
@@ -32,21 +32,25 @@ const disclosures: RegExp[] = [
   // politics and ethnicity
   /党员|党派|政党|政治(?:立场|倾向|观点|主张)|(?:支持|拥护|反对).{0,8}(?:党|候选人)|选举|竞选|拉票|游行|族裔|少数民族|我是(?:汉|回|藏|蒙古|满|壮|苗|彝|维吾尔)族/,
   /\b(?:political (?:party|views?|beliefs?|affiliation|leanings?)|(?:general|presidential|national|midterm) election|canvass\w*|campaign(?:ed|ing)? for|ethnicity)\b/i,
-  // money
+  // money. In Hong Kong 人工 and 糧 are a salary too, but “我人工核对了三千条” is about work done by hand.
+  new RegExp(
+    `[我你佢]份(?:人工(?![智授湖岛客呼翻合草])|粮(?!食|票))|(?:我|公司|老[细板]|[个個]月|[今听琴寻]日|几时)(?:就|先|都|仲|未){0,3}出[咗了]?粮(?![食库票油仓口])|我(?:嘅|个月|而家|依家)?人工 ?(?:真系|[得有系只先好太咁几]){0,3}(?:[低少高](?![效级频量数])|\\$|(?:\\d{4,6}|\\d{1,3}[万千k]|[一二两三四五六七八九十]{0,2}[万千][一二两三四五六七八九]?)(?=蚊|[\\s\\p{P}啦喇咋]|$))`,
+    'u'
+  ),
   /工资|薪水|薪资|(?:月|年|家庭|家里|总|我的?)收入|收入(?:低|高|不|少|多|下降|减少|增加|是)|存款|负债|欠债|欠了.{0,6}债|贷款|贷了.{0,4}款|房贷|车贷|破产|月薪|年薪|时薪|税前|税后|月入|年入|(?:一个|每个?)月(?:挣|赚)|(?:一|每)年(?:挣|赚)|失业|被裁/,
   /\b(?:salary|income|debts?|loans?|mortgage|bankrupt\w*|paycheck|lost my job|got laid off|unemployed)\b|\bi (?:make|earn|get paid) (?:about |around )?(?:[$£€¥]\s?\d|\d[\d,.]*k?\s*(?:dollars|usd|bucks|pounds|euros)?\s*(?:a|an|per|\/)\s*(?:year|month|week|hour)\b)|\bi owe (?:about |around )?[$£€¥]?\d/i,
   // legal matters
   /坐(?:过)?牢|入狱|案底|犯罪记录|被(?:警察)?(?:逮捕|拘留|抓了)|被警察|被判|吃官司|打官司|官司缠身|上了?法庭|被起诉/,
   /\b(?:prison|jail|arrested|convicted|criminal record|lawsuit|(?:in|to|at) court|court (?:case|hearing|date|order))\b/i,
   // contact details and identifiers: a number or address given, not the device or the act of calling
-  /手机号|电话号|电话是\s*\d|微信号|微信是|QQ号?是|护照号|(?:我的)?(?:家庭)?(?:地址|住址)是|(?:我的)?邮箱(?:是|地址)|身份证(?:号|是)|银行卡(?:号|是)|密码(?:是|为|设[成为]|改[成为])|\b1[3-9]\d{9}\b|\b\d{17}[\dxX]\b/,
+  /手机号|电话号|电话是\s*\d|微信号|微信是|QQ号?是|护照号|(?:我的)?(?:家庭)?(?:地址|住址)(?:是|系(?![统列数]))|(?:我的)?邮箱(?:是|地址)|身份证(?:字?号|是)|(?:银行|提款)卡(?:号|是)|密码(?:是|系(?![统列数])|为|设[成为]|改[成为])|\b1[3-9]\d{9}\b|\b\d{17}[\dxX]\b/,
   /\b(?:(?:phone|mobile|cell|passport|id|account) number|(?:e-?mail|email) (?:address )?is|my (?:e-?mail|email) address|password (?:is|was)|social security)\b|\bmy (?:phone|cell|mobile) is \+?\d|\bmy (?:home )?address is\b|\bssn\b/i
 ];
 
 // A statement the user made about themselves, in a category that is never kept. Questions and requests do not count:
 // asking what medicine to buy tells the companion nothing the user expects it to remember.
 export function unsavedSensitive(input: string) {
-  const text = input.normalize('NFKC').trim();
+  const text = simplified(input.normalize('NFKC').trim());
   return sharing(text) && !notATopic.test(text) && disclosures.some(pattern => pattern.test(text));
 }
 
@@ -68,14 +72,15 @@ const askedZh =
 const askedEn =
   /\b(?:do(?:es)? (?:you|momo) (?:still )?(?:remember|know (?:(?:\w+ )?about me|my name|who i am|what i (?:like|do for (?:work|a living))(?=[?.! ]*$)))|did you (?:remember|save|note|record|keep|write)|have you (?:remembered|saved|noted|recorded|kept)|(?:will|can|could) you (?:always )?(?:remember|(?:keep|save) (?:this|that|it|these|those|what|everything|all|my (?!secret|company))))\b/i;
 export const asksIfRemembered = (input: string) => {
-  const text = input.normalize('NFKC');
+  const text = simplified(input.normalize('NFKC'));
   return askedZh.test(text) || askedEn.test(text);
 };
 
 // “你会记得我吗，我妈已经不记得我了” asks for comfort, with memory on or off. How to have something kept is no answer to it.
 const toBeRemembered =
   /(?:你|momo|会|能)[^,，。.!！?？;；\n]{0,8}记(?:得|住)(?:我们?|咱们?)(?:[吗么吧不呢]|没有?)?[呀啊]?(?=[,，。.!！?？;；~～…\s]|$)|\b(?:will|would|can|could|do) you (?:(?:still|always|really|even) ){0,2}remember (?:me|us)\b(?! (?:tell|say)ing)/gi;
-export const withoutBeingRemembered = (input: string) => input.normalize('NFKC').replace(toBeRemembered, ' ');
+export const withoutBeingRemembered = (input: string) =>
+  replaceRead(input.normalize('NFKC'), toBeRemembered, () => ' ');
 export const asksToBeRemembered = (input: string) => withoutBeingRemembered(input) !== input.normalize('NFKC');
 
 // The whole message asks it and names no topic (“你记住了吗”, “Did you save that?”), so it is about what was just said.
@@ -85,8 +90,7 @@ const onlyAskedZh =
 const onlyAskedEn =
   /^(?:(?:so|and|ok|okay|well|hey|momo) ){0,3}(?:did|do|does|have|will|can|could) you (?:(?:still|always|really|actually) ){0,2}(?:remember|remembered|saved?|noted?|record|recorded|keep|kept|stored?|write|written)(?: (?:that|this|it|them|those|these|all of that|all of it|what i (?:just )?(?:said|told you|shared)|down)){0,3}(?: (?:for )?(?:next time|later|tomorrow|for me))?$/i;
 export function asksOnlyIfRemembered(input: string) {
-  const text = input
-    .normalize('NFKC')
+  const text = simplified(input.normalize('NFKC'))
     .replace(/[\s,，。.!！?？~～、]+/g, ' ')
     .trim();
   if (!text || text.length > 60) return false;
@@ -100,8 +104,7 @@ export function asksOnlyIfRemembered(input: string) {
 const aboutMe =
   /^(?:(?:那|嗨|你好|momo|请问))?(?:你|momo)(?:还|都|现在)?(?:记得|认得|认识|知道|记住了?|记着)(?:关于)?我(?:的)?(?:吗|么|呀|是谁|哪些(?:事|事情|信息|内容)?|什么(?:事|信息)?|多少(?:事)?|些什么)?(?:吗|么|呀|啊|呢)?$|^(?:hi |hey |hello )?(?:(?:do|can) you (?:still )?(?:remember|recognize|know) (?:me|who i am)|what (?:do|can) you (?:still )?(?:remember|know) about me)$/i;
 export function asksWhatIsSaved(input: string) {
-  const text = input
-    .normalize('NFKC')
+  const text = simplified(input.normalize('NFKC'))
     .replace(/[\s,，。.!！?？~～、]+/g, ' ')
     .trim();
   return text.length <= 60 && (aboutMe.test(text) || aboutMe.test(text.replace(/ /g, '')));
@@ -109,7 +112,7 @@ export function asksWhatIsSaved(input: string) {
 
 // The question is about a kind of information that is never kept, so the answer is known without looking anything up.
 export const asksAboutNeverKept = (input: string) => {
-  const text = input.normalize('NFKC');
+  const text = simplified(input.normalize('NFKC'));
   return !notATopic.test(text) && disclosures.some(pattern => pattern.test(text));
 };
 
@@ -222,7 +225,7 @@ const admitsZh =
 const admitsEn =
   /\b(?:no record|(?:don['’]?t|do not) have (?:a |any )?record|(?:isn|wasn|hasn)['’]?t (?:been )?saved|not (?:been )?saved|(?:haven['’]?t|have not|didn['’]?t|did not) saved?)\b/i;
 export const admitsNotSaved = (draft: string) => {
-  const rest = withoutScope(draft);
+  const rest = withoutScope(simplified(draft));
   return admitsZh.test(rest) || admitsEn.test(rest);
 };
 
@@ -231,7 +234,7 @@ const common =
   /^(?:最近|一直|今天|昨天|刚才|刚刚|现在|以后|我们|你们|他们|自己|什么|怎么|没有|不是|就是|可以|觉得|有点|一个|一只|这个|那个|说过|记得|告诉|知道|时候|因为|所以|但是|真的|还是|已经|that|this|have|with|your|about|been|really|told|said|remember|know|what|when|from|they|them|there|here|just|like|some|were|does|weeks?|today|very|pretty|call(?:ed)?)$/i;
 function words(text: string) {
   const found = new Set<string>();
-  const normal = text.normalize('NFKC').toLowerCase();
+  const normal = simplified(text.normalize('NFKC')).toLowerCase();
   for (const run of normal.match(/\p{Script=Han}+/gu) ?? [])
     for (let i = 0; i + 2 <= run.length; i++) found.add(run.slice(i, i + 2));
   for (const word of normal.match(/[a-z]{4,}/g) ?? []) found.add(word);
@@ -242,7 +245,7 @@ const plainHan = new Set(
   '我你他她它您的了吗呢吧么什是有对在记得还说过这那个一不就都也很想要今天晚上最近哪谁事自己给和跟会能可以'
 );
 const topicOf = (text: string) => {
-  const normal = text.normalize('NFKC').toLowerCase();
+  const normal = simplified(text.normalize('NFKC')).toLowerCase();
   const han = [...normal].filter(char => /\p{Script=Han}/u.test(char) && !plainHan.has(char));
   // The first four letters stand in for a stem: sleep and sleeping, allergy and allergic.
   const latin = (normal.match(/[a-z]{4,}/g) ?? []).filter(word => !common.test(word)).map(word => word.slice(0, 4));
@@ -271,8 +274,7 @@ const aboutWhom = /关于我|我是个?(?:什么|怎)|\babout me\b/i;
 const calls = /^(?:momo|请问|那|嗯|对了|嗨|你好|hi|hey|hello|so|by the way)$/i;
 // `alone`: nothing else is said, so the answer about the record is the whole answer.
 function askedAbout(input: string): { told?: string; alone: boolean } {
-  const said = input
-    .normalize('NFKC')
+  const said = simplified(input.normalize('NFKC'))
     .split(/[,，。.!！?？;；~～…\n]+/)
     .map(part => part.trim())
     .filter(part => part && !calls.test(part));
@@ -309,7 +311,7 @@ export function rememberedAnswer(
   if (!told && !alone) return claims ? withoutPromise(language, draft) : undefined;
   if (earlier.length && echoesConversation(draft, input, earlier)) {
     // Something saved in this conversation needs no caveat.
-    if (honest || saved.some(fact => draft.includes(fact.value))) return undefined;
+    if (honest || saved.some(fact => simplified(draft).includes(simplified(fact.value)))) return undefined;
     return `${draft.trim()}${language === 'en' ? ' ' : ''}${onlyHere(language)}`;
   }
   // One question about a kind that is never kept has one true answer. A longer message keeps an honest draft, which may
@@ -351,7 +353,14 @@ export function withoutClaim(language: ReplyLanguage, draft: string) {
 // hear that, in one sentence, and neither why nor how to ask again. A question to them stays the last thing said.
 export const notWritten = { 'zh-CN': '这句话我没有记下来。', en: 'I have not written this down.' } as const;
 export const withoutNote = (language: ReplyLanguage, draft: string) =>
-  beforeQuestion(language, withoutPromise(language, draft.replaceAll(notWritten[language], '')), notWritten[language]);
+  beforeQuestion(
+    language,
+    withoutPromise(
+      language,
+      replaceRead(draft, new RegExp(notWritten[language], 'g'), () => '')
+    ),
+    notWritten[language]
+  );
 // What the system adds goes before a question that ends the draft.
 export function beforeQuestion(language: ReplyLanguage, draft: string, sentence: string) {
   const kept = draft.trim();
@@ -408,7 +417,8 @@ const agrees =
 const agreesFirst = /^(?:好[的嘞呀啊]?|没问题|当然|可以|行|放心)(?=\s*\S*(?:[提题]醒|[叫喊催])你)/;
 // `asked` is what `reminding` read in the message, and `perhaps` when somebody may still want it. A promise of Momo's own
 // goes in any case. What only says back what somebody else does stays, and so does “我会提醒你慢慢来的”.
-function promisesToRemind(sentence: string, asked: Reminds | undefined, agreed: boolean) {
+function promisesToRemind(draft: string, asked: Reminds | undefined, agreed: boolean) {
+  const sentence = simplified(draft);
   const sure = asked === 'only' || asked === 'also';
   if (sure && wroteDown.test(sentence)) return true;
   const talking = whileTalking.test(sentence);
@@ -446,15 +456,16 @@ type Reminds = 'only' | 'also' | 'care' | 'perhaps';
 export function withoutReminder(language: ReplyLanguage, asked: Reminds | undefined, draft: string) {
   // “7 a.m. sharp” is one sentence.
   const all = pieces(draft.replace(/\b([ap])\.m\.(?=\s[a-z])/g, '$1m'));
-  const kept = all.filter((part, i) => !promisesToRemind(part, asked, i > 0 && agrees.test(all[i - 1]!.trim())));
+  const agreed = (part: string) => agrees.test(simplified(part.trim()));
+  const kept = all.filter((part, i) => !promisesToRemind(part, asked, i > 0 && agreed(all[i - 1]!)));
   const promised = kept.length < all.length;
   const sure = asked === 'only' || asked === 'also';
   if (!promised && !sure) return draft;
   const rest = kept
-    .filter(part => !asked || !agrees.test(part.trim()))
+    .filter(part => !asked || !agreed(part))
     .join('')
     .trim();
-  if (asked && !zhCannot.test(rest) && !enCannot.test(rest))
+  if (asked && !zhCannot.test(simplified(rest)) && !enCannot.test(rest))
     return beforeQuestion(language, rest, cannotRemind[language]);
   return rest || (language === 'en' ? 'Thanks for telling me. I’m listening.' : '谢谢你告诉我，我在听。');
 }
@@ -478,9 +489,9 @@ export function pieces(draft: string) {
   return from < draft.length ? [...found, draft.slice(from)] : found;
 }
 export function withoutChange(language: ReplyLanguage, draft: string) {
-  if (!claimsChange.test(draft)) return draft;
+  if (!claimsChange.test(simplified(draft))) return draft;
   const kept = pieces(draft)
-    .filter(piece => !claimsChange.test(piece))
+    .filter(piece => !claimsChange.test(simplified(piece)))
     .join('')
     .trim();
   return language === 'en'

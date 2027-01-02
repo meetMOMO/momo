@@ -1,5 +1,5 @@
 import { asksForRecord } from './facts.js';
-import type { ReplyLanguage } from './language.js';
+import { simplified, type ReplyLanguage } from './language.js';
 import { asksWhatIsSaved } from './unsaved.js';
 
 // A device in a room hears whoever is there (MOMO-US-624, D-28). It cannot tell voices apart, so a few requests get a
@@ -42,8 +42,7 @@ export function roomReply(
   // Without long-term memory there is nothing private to hold back, and nothing would be kept anyway.
   memory = true
 ): RoomReply | undefined {
-  const text = input
-    .normalize('NFKC')
+  const text = simplified(input.normalize('NFKC'))
     .trim()
     .replace(/(?<![。．.!！?？~～,，\s])[。．.!！?？~～,，\s]+$/u, '');
   if (text.length > 60) return;

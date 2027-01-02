@@ -25,7 +25,12 @@ test('AC3 · 能识别的标识符被替换，其余文字原样保留', () => {
     ['password: Hunter22!', '[口令]', 1],
     ['我叫李雷，别再这样叫我', '[名字]，别再这样叫我', 1],
     ['my name is John Smith', '[名字]', 1],
-    ['key sk_abcdefghijklmnopqrstuvwx1234 leaked', 'key [密钥] leaked', 1]
+    ['key sk_abcdefghijklmnopqrstuvwx1234 leaked', 'key [密钥] leaked', 1],
+    // In traditional characters as well, and what is left keeps them.
+    ['它說我的密碼是 abc12345，記錯了', '它說我的[口令]，記錯了', 1],
+    ['我的名字是陳小雨，住建國路12號3樓', '[名字]，[地址]', 2],
+    ['我嘅密碼係 abc12345', '我嘅[口令]', 1],
+    ['驗證碼係 482913', '[口令]', 1]
   ];
   for (const [input, output, count] of cases) {
     const result = redactNote(input);

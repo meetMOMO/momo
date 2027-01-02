@@ -1,4 +1,4 @@
-import type { ReplyLanguage } from './language.js';
+import { simplified, type ReplyLanguage } from './language.js';
 import { helpLine, type SupportLine } from './policy.js';
 
 // Whether a message asks to stop, and nothing else (MOMO-US-015). Rules only, and the whole message has to be about
@@ -85,8 +85,7 @@ type Part = 'stop' | 'bye' | 'courtesy' | 'reason';
 const order = ['stop', 'bye', 'courtesy', 'reason'] as const;
 
 function parts(input: string): Set<Part> | undefined {
-  const text = input
-    .normalize('NFKC')
+  const text = simplified(input.normalize('NFKC'))
     .toLowerCase()
     .replace(/\p{Extended_Pictographic}|\u200d|\ufe0f/gu, ' ')
     .trim();

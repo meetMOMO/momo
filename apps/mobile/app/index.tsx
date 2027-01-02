@@ -1,11 +1,15 @@
 import { Redirect, Stack, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { signupNoticeVersion, type ConversationRecord } from '@meetmomo/momo-contract';
 import { client, drafts, reloadAccount, useApp, visited } from '../src/app.ts';
 import { follow, type Marks } from '../src/events.ts';
-import { access, agreement, devices, noticeFor, own, ui, when } from '../src/text.ts';
+import { access, agreement, contact, devices, noticeFor, own, ui, when } from '../src/text.ts';
 import { Button, Card, inPlace, Problem, useColors, useInFront, useWork, Waiting, Words } from '../src/ui.tsx';
+
+// How long the emergency contact need not be looked at once that was put off. A phone keeps an app open for days, so waiting
+// until it is opened anew could mean never.
+const putOff = 8 * 60 * 60_000;
 
 // The conversations, new ones first. What was said in them is not shown here.
 export default function Conversations() {
@@ -15,6 +19,8 @@ export default function Conversations() {
   const { account, last, staff } = useApp();
   const { busy, error, run } = useWork();
   const seen = useRef<Marks>(undefined);
+  // Until when it was put off. The page is drawn anew each time the app comes to the front, and looks at the clock then.
+  const [later, setLater] = useState(0);
   const load = useCallback(() => void run(reloadAccount), [run]);
   useInFront(
     useCallback(() => {
@@ -127,6 +133,14 @@ export default function Conversations() {
                     })
                   }
                 />
+              </Card>
+            )}
+            {account?.contact === 'check' && Date.now() >= later && (
+              // A backup came back, so the emergency contact may be an old one (MOMO-US-404).
+              <Card>
+                <Words>{contact.reminder.text}</Words>
+                <Button label={contact.reminder.open} onPress={() => router.push('/settings/contact')} />
+                <Button kind="plain" label={contact.reminder.later} onPress={() => setLater(Date.now() + putOff)} />
               </Card>
             )}
             <Button

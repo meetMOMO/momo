@@ -1,6 +1,8 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { test, expect } from 'vitest';
 import { replyLanguage, questionText } from '../dist/index.js';
-import { localReply, classify } from '../dist/index.js';
+import { localReply, classify, simplified } from '../dist/index.js';
+import { inHongKong, inTaiwan } from './traditional.ts';
 
 test.each([
   ['请用英文回答，我叫什么？', 'en'],
@@ -71,4 +73,47 @@ test('007.4 · 带 please 的显式请求只移除请求本身，短回应继承
   expect(questionText('你好。\n\n 请 用英文回答')).toBe('你好');
   expect(replyLanguage('42', [{ input: 'I might hurt myself.' }])).toBe('en');
   expect(replyLanguage('42', [{ input: '我不想活了' }])).toBe('zh-CN');
+});
+
+test('繁体字 · 读成规则认识的字，一个字还是一个字', () => {
+  for (const [text, read] of [
+    ['當初出來時，家裡的藥麼', '当初出来时，家里的药么'],
+    ['頭髮乾了，發了一隻，樹幹', '头发干了，发了一只，树干'],
+    ['她後來為什麼沒關係', '她后来为什么没关系'],
+    ['災難、遺憾、憂鬱、輸贏、諮詢、蕁麻疹', '灾难、遗憾、忧郁、输赢、咨询、荨麻疹'],
+    // Hong Kong writes some of them in another way.
+    ['甚麼説話，麪包、衞生、裏面、牀上', '什么说话，面包、卫生、里面、床上'],
+    // The same character stands for another one in some words.
+    ['計畫把聊天紀錄和帳號刪掉', '计划把聊天记录和账号删掉'],
+    ['畫畫的紀錄片，蚊帳和帳篷', '画画的纪录片，蚊帐和帐篷'],
+    ['身分證、覆診、他回覆了', '身份证、复诊、他回复了'],
+    ['他想永遠沈睡，我姓沈', '他想永远沉睡，我姓沈'],
+    ['我反覆想著，反反覆覆，回覆和答覆', '我反复想着，反反复复，回复和答复'],
+    ['覆蓋、顛覆、覆水難收', '覆盖、颠覆、覆水难收'],
+    ['日誌、雜誌，他叫誌明', '日志、杂志，他叫誌明'],
+    ['昇職了，陳昇也甦醒了', '升职了，陈昇也苏醒了'],
+    // And is right as it is in others.
+    ['乾隆年間著名的名著，不乾淨，看著名單', '乾隆年间著名的名著，不干净，看着名单'],
+    ['慰藉不是藉口，皇后以後', '慰藉不是借口，皇后以后'],
+    ['摔跤、俱乐部、大阪、哪吒', '摔跤、俱乐部、大阪、哪吒'],
+    // 沈 is a name and a city far more often than 沉.
+    ['小沈睡着了，和老沈痛快地玩', '小沈睡着了，和老沈痛快地玩'],
+    ['取消沈阳的行程，取消沈悦的提醒', '取消沈阳的行程，取消沈悦的提醒']
+  ] as const) {
+    expect(simplified(text)).toBe(read);
+    expect(simplified(text)).toHaveLength(text.length);
+  }
+});
+
+// The other way round, for every sentence of the lists beside this file.
+test('繁体字 · 台湾和香港的写法都读回原来的句子', () => {
+  const lists = readdirSync(import.meta.dirname).filter(name => name.endsWith('.json'));
+  const sentences = lists.flatMap(name =>
+    [...readFileSync(`${import.meta.dirname}/${name}`, 'utf8').matchAll(/"(?:[^"\\]|\\.)*"/g)].map(([text]) => text)
+  );
+  expect(sentences.length).toBeGreaterThan(5000);
+  for (const write of [inTaiwan, inHongKong])
+    expect(sentences.filter(text => simplified(write(text)) !== simplified(text))).toEqual([]);
+  expect(inTaiwan('头发很干净，看着聊天记录，计划和老板去吃面')).toBe('頭髮很乾淨，看著聊天紀錄，計畫和老闆去吃麵');
+  expect(inHongKong('为什么说床里面没关系')).toBe('爲甚麼説牀裏面沒關係');
 });

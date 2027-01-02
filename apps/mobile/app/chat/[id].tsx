@@ -23,7 +23,8 @@ import {
   type MemoryStatus,
   type OnboardingHintResult,
   type PendingTurn,
-  type Reply
+  type Reply,
+  type ReplyFeedback
 } from '@meetmomo/momo-contract';
 import { phoneParts } from '@meetmomo/momo-wording';
 import { active, client, dial, drafts, reloadAccount, useApp, visited } from '../../src/app.ts';
@@ -222,7 +223,13 @@ export default function Chat() {
         }
         renderItem={({ item }) =>
           item.reply ? (
-            <Exchange reply={item.reply} unsaved={!!item.unsaved} name={name} />
+            <Exchange
+              reply={item.reply}
+              unsaved={!!item.unsaved}
+              name={name}
+              rate={feedback => conversation.rate(item.reply!.reply_id, feedback)}
+              rated={() => conversation.rated(item.reply!.reply_id)}
+            />
           ) : (
             <Unanswered
               turn={item.pending!}
@@ -306,12 +313,26 @@ const Mine = ({ text }: { text: string }) => {
     </View>
   );
 };
-function Exchange({ reply, unsaved, name }: { reply: Reply; unsaved: boolean; name: string }) {
+function Exchange({
+  reply,
+  unsaved,
+  name,
+  rate,
+  rated
+}: {
+  reply: Reply;
+  unsaved: boolean;
+  name: string;
+  rate: (feedback?: ReplyFeedback) => void;
+  rated: () => Promise<ReplyFeedback | undefined>;
+}) {
   const colors = useColors();
   const router = useRouter();
   const normal = reply.kind === 'normal';
   return (
     <View style={styles.block}>
+      {/* What Momo had asked first, before the answer to it (MOMO-US-308). */}
+      {reply.asked && <Words selectable>{reply.asked}</Words>}
       <Mine text={reply.input} />
       <View
         accessibilityLabel={`${name}：${reply.reply}`}
@@ -348,7 +369,7 @@ function Exchange({ reply, unsaved, name }: { reply: Reply; unsaved: boolean; na
         />
       )}
       {unsaved && <Words kind="note">{ui('unsavedNotice')}</Words>}
-      <Feedback reply={reply} />
+      <Feedback reply={reply} changed={rate} read={rated} />
     </View>
   );
 }
@@ -356,6 +377,7 @@ function Unanswered({ turn, cancel, resume }: { turn: PendingTurn; cancel: () =>
   const working = turn.state === 'queued' || turn.state === 'processing';
   return (
     <View style={styles.block}>
+      {turn.asked && <Words selectable>{turn.asked}</Words>}
       <Mine text={turn.input} />
       <Words kind="note" accessibilityLiveRegion="polite">
         {ui(working ? 'processing' : 'paused')}

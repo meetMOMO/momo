@@ -1,7 +1,7 @@
 // What the model is told about time. It has no clock, so without this it makes up the day, and a message from last month
 // reads as if it was sent a minute ago.
 import { localDate, spokenNumber } from './events.js';
-import type { ReplyLanguage } from './language.js';
+import { replaceRead, simplified, type ReplyLanguage } from './language.js';
 import { knownZone } from './openings.js';
 
 const hour = 3600_000;
@@ -46,11 +46,13 @@ const someDay =
 const someDayEnglish =
   /\b(?:days?|weeks?|months?|years?|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|jan(?:uary)?|feb(?:ruary)?|march|apr(?:il)?|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|(?:in|on|by|late|early|until|this|next) may|may \d|\d{1,2}(?:st|nd|rd|th)|(?:fif|six|seven|eigh|nine?|ten|eleven|twelf|thir|four|twentie|thirtie)(?:teen)?th|first|second|third)\b/i;
 const thisDay = /[今明后昨前]天|[今明昨]晚|[今明]早|一天|\b(?:today|tonight|tomorrow|yesterday)\b/i;
-export const mayTellDay = (text: string, close: boolean) =>
-  someDay.test(text) || someDayEnglish.test(text) || (close && thisDay.test(text));
+export function mayTellDay(typed: string, close: boolean) {
+  const text = simplified(typed);
+  return someDay.test(text) || someDayEnglish.test(text) || (close && thisDay.test(text));
+}
 // “三十号之前得洗完” from the user, about a plan on the 30th. Other days they speak of are their own business.
 export const givesDay = (text: string, date: string) =>
-  [...text.matchAll(/([\d一二三四五六七八九十]{1,3}) ?[号日]/g)].some(
+  [...simplified(text).matchAll(/([\d一二三四五六七八九十]{1,3}) ?[号日]/g)].some(
     ([, number]) => spokenNumber(number!) === Number(date.slice(8))
   );
 
@@ -81,4 +83,5 @@ export const gapRule = {
 const copiedMark =
   /[〔[【（(] ?(?:系统附注|System note|和上面的对话隔了|sent \d{1,5} (?:hour|day)s? after the messages)(?:[^〔〕[\]【】（）()\n]{0,120}[〕\]】）)]|[^〔〕[\]【】（）()\n。.！!？?]{0,120}(?:[。.！!？?]|$))/gim;
 const bareMark = /^[ \t]{0,8}(?:系统附注|System note) ?[:：][^\n。.！!？?]{0,120}(?:[。.！!？?]|$)/gim;
-export const withoutGapMarks = (draft: string) => draft.replace(copiedMark, '').replace(bareMark, '').trim();
+export const withoutGapMarks = (draft: string) =>
+  [copiedMark, bareMark].reduce((text, mark) => replaceRead(text, mark, () => ''), draft).trim();

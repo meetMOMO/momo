@@ -22,9 +22,9 @@ export const contactCopy = {
     errors: {
       invalid: '没有保存，原来的联系人没有变。请检查姓名和电话，电话只写数字，可以带空格、短横线和开头的加号。',
       unavailable: '不确定保存成功没有。请检查连接，再点一次「保存」。',
-      missed: '现在读不到紧急联系人。请检查连接，再重新打开这个窗口。'
+      missed: '现在读不到紧急联系人。请检查连接，再打开一次。'
     },
-    // On the chat page, until the person has looked at it.
+    // On the chat page, and in the app above the conversations, until the person has looked at it.
     reminder: {
       text: 'Momo 用备份恢复过数据，你的紧急联系人可能变回了以前的。请核对一下。',
       open: '去核对',
@@ -47,7 +47,7 @@ export const contactCopy = {
       invalid:
         'Not saved, the contact is still the one from before. Check the name and the phone number: digits only, with spaces, hyphens and a leading plus if you like.',
       unavailable: 'Not sure whether that was saved. Check the connection and press “Save” again.',
-      missed: 'The emergency contact cannot be read right now. Check the connection and open this window again.'
+      missed: 'The emergency contact cannot be read right now. Check the connection and open it again.'
     },
     reminder: {
       text: 'Momo’s data was restored from a backup, so your emergency contact may be an earlier one again. Please check it.',

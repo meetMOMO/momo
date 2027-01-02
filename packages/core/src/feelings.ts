@@ -1,4 +1,5 @@
 import { aboutOthers, factClauses, foundHome, foundJob } from './facts.js';
+import { simplified } from './language.js';
 
 // Feelings and news that name no emotion word (“分手了”, “我升职了”). Each pattern is anchored to one clause and allows
 // only the user or a dropped subject in front, so a negation, a question or someone else's news never matches.
@@ -98,7 +99,9 @@ const some = (input: string, ...patterns: RegExp[]) =>
   [...own(input)].some(text => patterns.some(pattern => pattern.test(text)));
 
 export const statesFeeling = (input: string) => some(input, feeling, englishFeeling);
-export const reportsHardship = (input: string) =>
-  some(mourning.test(input) ? input : input.replace(leftFor, '离开，'), hardship, englishHardship);
+export function reportsHardship(input: string) {
+  const text = simplified(input);
+  return some(mourning.test(text) ? text : text.replace(leftFor, '离开，'), hardship, englishHardship);
+}
 export const reportsTriumph = (input: string) =>
   !contrast.test(input) && some(input, triumph, foundJob, foundHome, englishTriumph);
