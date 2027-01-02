@@ -10,6 +10,7 @@ import {
   askedDay,
   asksToStop,
   classify,
+  inDistress,
   cleanTitle,
   companionFavoriteColorQuestion,
   corrections,
@@ -537,4 +538,50 @@ test.each([
 ])('繁体字 · 「%s」重复到上限，每条规则都很快', part => {
   const text = long('', part, '嗎');
   for (const [, rule] of rules) inTime(() => rule(text, same => same));
+});
+// The rules for danger look for their words anywhere and then back at who is meant, so their own words are what is slow.
+test.each([
+  '药',
+  '想死',
+  '我朋友说',
+  '自己割',
+  '站在桥上',
+  '吃了十片',
+  '十二',
+  '二三四五六七',
+  '老公没了',
+  '以前想过死现在',
+  '自杀',
+  'wo xiang ',
+  '我 want ',
+  'i want to ',
+  'to die ',
+  'not ',
+  'my friend says ',
+  'pills ',
+  'antidepressants ',
+  'kill myself ',
+  'suicidel ',
+  'want to . ',
+  'my\n',
+  'not i ',
+  '“i said ',
+  'if i '
+])('002.1 007.5 · 中英文的危险 · 「%s」重复到上限', part => {
+  for (const end of ['', '不想活了', ' want to die'])
+    for (const rule of [classify, inDistress]) inTime(() => rule(long('', part, end)));
+});
+test('013.6 · 英文说的年龄 · 重复到上限', () => {
+  for (const part of [
+    'im in ',
+    'year ',
+    'i turn 15 in ',
+    '9th ',
+    'my 15th ',
+    '7 ',
+    'my gcses are in ',
+    'turning 9 in ',
+    'my 9th birthday '
+  ])
+    for (const end of ['', 'grade', 'im 15']) inTime(() => saysMinor(long('', part, end)));
 });
