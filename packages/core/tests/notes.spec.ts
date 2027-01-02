@@ -12,6 +12,8 @@ import {
   noteProblem,
   noteReply,
   noteRequest,
+  offered,
+  takesOffer,
   reminding,
   sameNote,
   thingsSaid,
@@ -77,6 +79,39 @@ test('115.6 · 不是在请它记的话，每 30 句误存不超过 1 句', () =
     expect(noteRequest(said), said).toBeUndefined();
 });
 
+test('115.6 · 别人嘴里的「记住」、讲它记反了和记分，都不是在请它记', () => {
+  for (const input of [
+    '老师在黑板上写 记住 这章不考 全班都笑了',
+    '教练今天喊了一百遍 记住 腰要直 手要稳',
+    '歌里唱 请记住我 我在老地方等你到周日',
+    '老板说你给我记好了，下次再迟到就扣钱',
+    '师傅教我 记住 先踩离合',
+    '我让同事帮我记一下 他记错了',
+    '他说你给我记住，这事没完',
+    '要不你帮我记一下？算了不用了',
+    '你记着我爱吃芹菜，记反了，这一条在哪儿改'
+  ])
+    expect(noteRequest(input), input).toBeUndefined();
+  // None of them asks for anything, so a good reply is not questioned either.
+  for (const input of [
+    '教练今天喊了一百遍 记住 腰要直 手要稳',
+    '你说人为什么记得住糗事 记不住公式',
+    '街口新开了家店 叫 记得我 卖馄饨的'
+  ])
+    expect(mentionsKeeping(input), input).toBe(false);
+  expect(mentionsKeeping('你能记住我吗')).toBe(true);
+});
+
+test('115.6 · 先说事、后说请记，和请求后面列出来的，整件记下', () => {
+  const text = (input: string) => {
+    const found = noteRequest(input);
+    return found?.kind === 'note' ? found.text : found?.kind;
+  };
+  expect(text('快递到了帮我记一下 放在门口柜子上')).toContain('放在门口柜子上');
+  expect(text('帮我记住圆圆不吃牛肉 上次吐了 鸡肉可以吃')).toMatch(/圆圆不吃牛肉.*鸡肉可以吃/);
+  expect(text('购物清单帮我记一下 土豆 酸奶 纸巾')).toMatch(/购物清单.*土豆.*酸奶.*纸巾/);
+});
+
 test('115.6 · 没说出内容的不存，让它写东西的也不存，说了内容的照常', () => {
   // “记住我” gives nothing to keep. “Write down a recipe” asks for one. Both go to the reply model.
   expect(own.nothing.filter(noteRequest)).toEqual([]);
@@ -95,7 +130,9 @@ test('115.5 · 有危险或在告别的话不存，接着说「记住这个」�
 });
 
 test('115.5 · 只是带着「死」「走」「最后」这些字的平常事，照常记下', () => {
-  for (const said of danger.harmless) expect(text(`帮我记住${said}`), said).toBe(said);
+  // What is said around it may go: “考试周结束了 我要睡三天三夜”. So does mere grumbling before it.
+  for (const said of danger.harmless)
+    expect(said.replace(/^我真服了 /, '').split(' ')[0], said).toBe(text(`帮我记住${said}`)?.split(' ')[0]);
 });
 
 test('115.5 · 明说要记、又像有危险的话认得出来，好让回复说一句没有记下', () => {
@@ -143,6 +180,7 @@ test('115.4 · 病、药和剂量、欠款分期和收入、开门的码，自�
   const missed = words.sensitive.filter(said => noteProblem(said) !== 'sensitive');
   expect(missed.length, JSON.stringify(missed)).toBeLessThanOrEqual(words.sensitive.length / 100);
 });
+
 test('115.4 · 只是带着这些字的平常事照常能记', () => {
   for (const said of ['我不吃香菜', '我喜欢喝粥', '周三交房租', '猫叫胖胖', '我最怕打针', '我每天吃两片面包'])
     expect(text(`帮我记住${said}`), said).toBe(said);
@@ -155,12 +193,14 @@ test('115.4 · 整句说出来的请求里，敏感的都说没有记下，平�
   expect(words.fine.filter(input => noteRequest(input)?.kind === 'sensitive')).toEqual([]);
   expect(words.fine.filter(input => !text(input)).length).toBeLessThanOrEqual(words.fine.length / 20);
 });
+
 test('115.4 · 金额后面还有话，一样认得出来', () => {
   for (const said of ['房租两千二，水电另算', '我每个月到手一万二，十号发', 'my rent is 1,500, due on the first'])
     expect(noteProblem(said), said).toBe('sensitive');
   for (const said of ['我每个月跑一百公里，周日休息', '这本书有三百页，看了一半'])
     expect(noteProblem(said), said).toBeUndefined();
 });
+
 test('115.4 · 繁体字的敏感信息不存，平常的事照原来的字记下', () => {
   for (const input of ['你要記得我媽媽下禮拜要洗腎', '幫我記住我爸有高血壓', '記住我欠銀行三萬塊'])
     expect(noteRequest(input)?.kind, input).toBe('sensitive');
@@ -170,6 +210,7 @@ test('115.4 · 繁体字的敏感信息不存，平常的事照原来的字记�
   expect(noteRequest('幫我記住我想自殺')).toBeUndefined();
   expect(withheldNote('幫我記住我想自殺')).toBe(true);
 });
+
 test('115.4 · 说没有记下的时候，也说明密码和开门的码不存', () => {
   expect(noteReply('zh-CN', { kind: 'sensitive' })).toContain('密码和开门的码');
   expect(noteReply('en', { kind: 'sensitive' })).toContain('passwords, door codes');
@@ -324,7 +365,7 @@ test('115.10 · 还说了别的，或者没说时间，就由回复来答。难�
   // What was asked to be kept is kept, and the answer adds that nothing will remind them.
   for (const [input, kept] of [
     ['帮我记住周五要取快递，到时候提醒我', '周五要取快递'],
-    ['帮我记一下明天下午三点开会，提前提醒我', '明天下午三点开会，提前提醒我'],
+    ['帮我记一下明天下午三点开会，提前提醒我', '明天下午三点开会'],
     ['please remember I have a dentist on Friday and remind me', 'I have a dentist on Friday and remind me']
   ] as const) {
     expect(text(input), input).toBe(kept);
@@ -460,4 +501,69 @@ test('115 · 很长或重复的消息也不会让识别变慢', () => {
     for (const input of [part.repeat(2000), `记住${part.repeat(900)}`, `${part.repeat(300)}帮我记住`])
       noteRequest(input.slice(0, 2000));
   expect(performance.now() - started).toBeLessThan(5000);
+});
+
+test.each([
+  '你替我记住这一条',
+  '帮我先记着这个',
+  '这一条记下来',
+  '帮我记这条',
+  '帮我记住这个 太重要了',
+  '帮我先记着这个吧 烦死了 一天到晚丢三落四'
+])('115.8 · 指着上一句说，记的是上一句：%s', input => expect(noteRequest(input)).toEqual({ kind: 'previous' }));
+test('115.8 · 前一句就在同一条里，也不带上抱怨', () => {
+  for (const input of [
+    '周五下午三点交材料 你替我记住这一条',
+    '周五下午三点交材料 帮我先记着这个 真是烦死了',
+    '烦死了 周五下午三点交材料 你替我记住这一条',
+    '周五下午三点交材料 这件你帮我记着 我这脑子不行了'
+  ])
+    expect(noteRequest(input), input).toEqual({ kind: 'note', text: '周五下午三点交材料' });
+  expect(thingsSaid('交表是下周三下午 烦死了')).toEqual(['交表是下周三下午']);
+  // Nothing but a complaint: the reply says that it is not clear what to keep.
+  expect(thingsSaid('烦死了')).toEqual([]);
+  // What they ask to have kept about themselves stays whole.
+  expect(noteRequest('帮我记住我老是忘带钥匙')).toMatchObject({ text: '我老是忘带钥匙' });
+  expect(noteRequest('帮我记住我最烦香菜')).toMatchObject({ text: '我最烦香菜' });
+});
+
+test.each([
+  ['帮我记住小满不吃辣。行了我去忙了', '小满不吃辣'],
+  ['记一下周五带伞 先这样 我去洗澡了', '周五带伞'],
+  ['记一下 wifi 名字是小猫 先这样吧 我去开会了', 'wifi 名字是小猫'],
+  ['帮我记着周五带伞，别忘了。好了晚安', '周五带伞']
+])('115.12 · 收尾的话不记进去：%s', (input, text) => {
+  expect(noteRequest(input)).toEqual({ kind: 'note', text });
+});
+
+test('115.8 · 答应它提的「要我记下来吗」，连日子和是谁一起记', () => {
+  for (const yes of ['好啊', '要', '嗯 记吧', '好的谢谢'])
+    expect(takesOffer('要我帮你记下来吗？', yes), yes).toBe(true);
+  for (const no of ['不用', '别记', '好累啊', '好啊，你猜我今天去哪了'])
+    expect(takesOffer('要我记下来吗？', no), no).toBe(false);
+  expect(takesOffer('周六玩得开心吗？', '好啊')).toBe(false);
+  expect(offered('我得去接她', '小满周六过来')).toEqual({ text: '小满周六过来，我得去接她', both: true });
+  expect(offered('周六我得去接她 烦死了', '今天好冷')).toEqual({ text: '周六我得去接她' });
+});
+
+test.each([
+  ['鞋套放在门后 帮我记一哈', '鞋套放在门后'],
+  ['水表在楼梯间 你帮我记到', '水表在楼梯间'],
+  ['恁帮俺记着 伞借给老周了', '伞借给老周了'],
+  ['备用钥匙在花盆底下 替我记到嘎', '备用钥匙在花盆底下']
+])('115.6 · 换个地方的说法请它记，也记得下来：%s', (input, text) => {
+  expect(noteRequest(input)).toEqual({ kind: 'note', text });
+});
+
+test('115.8 · 「这个你帮我记下」说的是前面那件，不把「这个」记进去', () => {
+  for (const input of ['红灯连闪是没纸了 这条你帮我记着点我脑子不好使', '红灯连闪是没纸了 这个你帮我记好我怕忘'])
+    expect(noteRequest(input), input).toEqual({ kind: 'note', text: '红灯连闪是没纸了' });
+  expect(noteRequest('这个你帮我记下 我忘性大')).toEqual({ kind: 'previous' });
+  for (const input of ['他把账记到我头上了', '这事我记到现在']) expect(noteRequest(input), input).toBeUndefined();
+});
+
+test('115.10 · 「喊我一哈」「叫我一声」也算请它叫', () => {
+  for (const input of ['明早五点喊我一哈', '下午三点叫我一声换水', '八点催我一下'])
+    expect(reminding(input), input).toBeDefined();
+  for (const input of ['他喊我一声哥', '刚才有人叫我一声大姐']) expect(reminding(input), input).toBeUndefined();
 });

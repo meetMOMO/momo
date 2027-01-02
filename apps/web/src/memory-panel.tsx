@@ -718,7 +718,8 @@ function Note({
           </span>
         )}
         {refused && <p role="alert">{text.notes.refused[refused]}</p>}
-        {note.held && <p>{text.notes.held}</p>}
+        {note.held && <p>{text.notes.stopped}</p>}
+        {!note.held && note.now?.map((plan, i) => <p key={i}>{text.notes.now(plan)}</p>)}
         <p>
           {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')} · {day(language, note.created_at)}
           {note.edited_at && ` · ${text.notes.reworded}`}

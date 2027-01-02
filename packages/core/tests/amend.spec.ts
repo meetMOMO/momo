@@ -3,12 +3,15 @@ import { describe, expect, test } from 'vitest';
 import {
   bareColor,
   canonicalColor,
+  changeQuestion,
+  saysMoreThanIt,
   colorInText,
   denies,
   proposals,
   simplified,
   spokeOfColor,
   withSubject,
+  alsoCancels,
   amendAnswer,
   amendAsked,
   amendment,
@@ -582,6 +585,7 @@ test.each([
 ])('119.3 · 更正喜欢的颜色，换个说法也算 %s', said => {
   expect(colorAfter(said)).toBe('蓝色');
 });
+
 test.each([
   '我妈最喜欢的颜色其实是蓝色',
   '我朋友最喜欢的颜色不是紫色，是蓝色',
@@ -630,6 +634,7 @@ test.each([
 ])('119.6 · 别人的、东西的、问句、愿望和要写的字，不改喜欢的颜色 %s', said => {
   expect(colorAfter(said)).toBe('紫色');
 });
+
 test('119.3 · 只说「是蓝色」，没有别的话才可能是在说喜欢的颜色', () => {
   for (const said of [
     '说错了，是蓝色',
@@ -676,6 +681,7 @@ test.each([
 ])('119.3 · 刚说到喜欢的颜色，只说「是蓝色」也算 %s · %s · %s', (said, input, reply) => {
   expect(colorAfter(said, '紫色', { input, reply })).toBe('蓝色');
 });
+
 test.each([
   // The answer to what Momo asked about a thing.
   ['不是，是蓝色的', gave, '紫色很好看。你今天的衣服也是紫色吗？'],
@@ -699,6 +705,7 @@ test.each([
 ])('119.6 · 说的是东西或者别人，只说「是蓝色」不改 %s · %s · %s', (said, input, reply) => {
   expect(colorAfter(said, '紫色', { input, reply })).toBe('紫色');
 });
+
 test('119.6 · 没有记着颜色时，首饰和要写的字', () => {
   const first = (said: string) =>
     colorInText(said) ? undefined : proposals(said, at).find(({ key }) => key === 'color')?.value;
@@ -707,6 +714,7 @@ test('119.6 · 没有记着颜色时，首饰和要写的字', () => {
   // What Momo writes may be about the user. It only never takes the place of what is on record.
   expect(first('帮我写个自我介绍，我最喜欢的颜色是蓝色')).toBe('蓝色');
 });
+
 test('119.3 · 爱好用同样的说法更正也算', () => {
   const hobbies = (said: string) => {
     const wrong = misstatement(said);
@@ -733,6 +741,7 @@ test('119.3 · 爱好用同样的说法更正也算', () => {
   ])
     expect(hobbies(said), said).toEqual([]);
 });
+
 test('119.3 · 名字写的是繁体字，更正时还是那几个字', () => {
   expect(misstatement('说错了，我叫小劉')).toMatchObject({ text: '我叫小劉' });
 });
@@ -1001,6 +1010,7 @@ test.each([
 ])('115.6 · 平常说到记得和记录，不算要求记住 · %s', said => {
   expect(mentionsKeeping(said)).toBe(false);
 });
+
 test.each([
   '记住了吗',
   '你记着啊，下周三',
@@ -1030,4 +1040,70 @@ test.each([
   'i want you to remember this'
 ])('115.6 · 像是要求记住的都算，没记下就要说 · %s', said => {
   expect(mentionsKeeping(said)).toBe(true);
+});
+
+test('119.2 · 只解释是哪个字，也对得上记着的名字', () => {
+  const saved = [
+    { kind: 'person' as const, id: 'p', name: '韩彬', aliases: ['我同事'], relation: 'colleague' as const }
+  ];
+  expect(amendment('不是彬，是文武斌的斌', saved, new Date('2027-01-12T02:00:00Z'), 'Asia/Shanghai')).toMatchObject({
+    kind: 'change',
+    change: { field: 'name', before: '韩彬', after: '韩斌' }
+  });
+  // Another first letter: whose name it is is said, or nothing changes.
+  const colleague = { ...saved[0]!, name: '邱然' };
+  const change = (input: string) => amendment(input, [colleague], new Date('2027-01-12T02:00:00Z'), 'Asia/Shanghai');
+  expect(change('同事名字写错了，是裘然')).toMatchObject({ change: { before: '邱然', after: '裘然' } });
+  expect(change('我同学名字写错了，是裘然')).toBeUndefined();
+  expect(change('我名字写错了，是裘然')).toBeUndefined();
+});
+
+test('119.8 · 改成看医生，又说到病痛，新内容不保留', () => {
+  const plan = { kind: 'event' as const, id: 'e', title: '跟老同学逛街', date: '2027-01-15' };
+  const now = new Date('2027-01-12T02:00:00Z');
+  const change = (input: string) => amendment(input, [plan], now, 'Asia/Shanghai');
+  expect(change('说错了，不是跟老同学逛街，是去看牙医，牙疼得不行')?.kind).not.toBe('change');
+  expect(change('说错了，不是跟老同学逛街，是去看电影')).toMatchObject({ kind: 'change', change: { after: '看电影' } });
+});
+
+test('119.13 · 更正名字时还说了别的，问句短短地跟在回应后面，也认得出是在问', () => {
+  const change: NamedChange = {
+    target: { kind: 'event', id: 'e' },
+    field: 'title',
+    label: '跟晓芸去挑窗帘',
+    before: '跟晓芸去挑窗帘',
+    after: '跟晓云去挑窗帘'
+  };
+  const question = '要把「跟晓芸去挑窗帘」改成「跟晓云去挑窗帘」吗？回「对」我就改。';
+  expect(changeQuestion('zh-CN', change)).toBe(question);
+  expect(amendAsked(`打字快了谁都这样。${question}`)).toBe('ask');
+  expect(amendAsked(`It happens. ${changeQuestion('en', change)}`)).toBe('ask');
+  expect(amendAsked('要把窗帘换掉吗？')).toBeUndefined();
+  for (const input of ['说错了 是晓云不是晓芸 我打字从来不看屏幕', '是下周六不是周五 我那天还得加班到半夜'])
+    expect(saysMoreThanIt(input), input).toBe(true);
+  // How they found out, thanks and laughing say no more.
+  for (const input of [
+    '说错了，是下周日',
+    '不对 我又看了一眼短信 是下周日',
+    '是晓云不是晓芸 哈哈哈哈',
+    '我说错了 是周三 谢谢你啦',
+    '是下周日不是周五，地方和钟点都不变',
+    'sorry, typo, it is Ann not Anna'
+  ])
+    expect(saysMoreThanIt(input), input).toBe(false);
+});
+
+test('119.12 · 回答取消的那句里又说了别的，也算答应', () => {
+  for (const input of ['唉 取消 人家都忙成那样了', '嗯 取消吧 下回再约']) expect(alsoCancels(input), input).toBe(true);
+  for (const input of ['没说要取消', '不是取消 就这一回', '取消什么 取消', '取消 好不好？', '订单取消了'])
+    expect(alsoCancels(input), input).toBe(false);
+});
+
+test('119.2 · 「俺说反了」和后面的「你记的对吗」不耽误更正', () => {
+  const note = { kind: 'note' as const, id: 'n', text: '十五栋三楼的大爷爱下棋', at };
+  for (const input of ['那个大爷 是五栋不是十五栋 俺说反了', '那个大爷 是五栋不是十五栋 我说反了 你记的对吗']) {
+    expect(mentionsCorrecting(input), input).toBe(true);
+    expect(amendment(input, [note], at, zone), input).toMatchObject({ change: { after: '五栋三楼的大爷爱下棋' } });
+  }
+  expect(mentionsCorrecting('是五栋不是十五栋吗')).toBe(false);
 });

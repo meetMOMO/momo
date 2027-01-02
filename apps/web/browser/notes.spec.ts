@@ -297,6 +297,32 @@ test('119.8 · 停用的那条写明原因，由用户决定继续用还是删�
   await expect(page.locator('.fact-row', { hasText: '参加面试' })).toHaveCount(0);
 });
 
+test('106.11 · 原话里的安排后来变了，记忆页在那条下面写明现在是怎样，手机宽度也放得下', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  const server = await mock(page);
+  server.notes = [
+    kept('n1', '下周五家长会带上成绩册', { now: [{ title: '去开家长会', date: '2026-12-26' }] }),
+    kept('n2', '周日去爬山', { now: ['waits'] }),
+    kept('n3', '周六公司年会', { now: ['off'] }),
+    kept('n4', '我养了两盆茉莉'),
+    kept('n5', '周六爬山 周日家庭聚餐', { now: [{ title: '爬山', off: true }] })
+  ];
+  await page.goto('/chat/c1');
+  await page.getByRole('button', { name: '会话与设置', exact: true }).click();
+  await page.getByRole('button', { name: '记忆与数据' }).click();
+  await expect(page.locator('#pending-n5')).toContainText('里面的「爬山」后来没有留下，不再当成要做的事。');
+  await expect(page.locator('#pending-n1')).toContainText('下周五家长会带上成绩册');
+  await expect(page.locator('#pending-n1')).toContainText(
+    '里面的安排后来改了，现在是 2026-12-26「去开家长会」，以这个为准。'
+  );
+  await expect(page.locator('#pending-n2')).toContainText('里面的安排后来改过，新的内容在等你确认。');
+  await expect(page.locator('#pending-n3')).toContainText('里面的安排后来没有留下，不再当成要做的事。');
+  await expect(page.locator('#pending-n4')).not.toContainText('后来');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/note-now-phone.png` });
+});
+
 test('115.7 · 记忆有一次没读到，正在改写的那条和安排的新标题都还在', async ({ page }) => {
   const server = await mock(page);
   server.notes = [kept('n1', '我周末常去河边跑步')];

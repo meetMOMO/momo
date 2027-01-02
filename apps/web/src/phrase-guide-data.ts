@@ -153,8 +153,8 @@ export const phraseGuide: Section[] = [
     id: 'facts',
     title: t('记住资料', 'Remembered details'),
     summary: t(
-      '开启长期记忆后，只从你本人明确说出的话里提取。到「记忆与数据」查看：新记录先显示「待确认」，几秒后变为「当前」。',
-      'With long-term memory on, details come only from what you clearly say about yourself. Check Memory & data: a new record shows Pending confirmation, then Current a few seconds later.'
+      '开启长期记忆后，只从你本人明确说出的话里提取。到「记忆与数据」查看：新记录先显示「待确认」，几秒后变为「当前」。顺口提到的名字、城市和颜色，要你在那里确认后才会记住。',
+      'With long-term memory on, details come only from what you clearly say about yourself. Check Memory & data: a new record shows Pending confirmation, then Current a few seconds later. A name, city or color you only mention is kept once you confirm it there.'
     ),
     needs: ['memory'],
     rules: [
@@ -184,8 +184,8 @@ export const phraseGuide: Section[] = [
         id: 'city',
         title: t('现居地', 'Current city'),
         effect: t(
-          '新城市会结束旧的居住记录，以前住过的仍能追问。只记名单上的城市，大城市里好认的区记成所在的城市，县和小镇不记。',
-          'A new city ends the previous record; earlier cities can still be asked about. Only cities on a fixed list are kept. A well-known district counts as its city, a town does not.'
+          '说搬了家，新城市会结束旧的居住记录，以前住过的仍能追问。没说搬家只提到另一个城市，会等你确认。只记名单上的城市，大城市里好认的区记成所在的城市，县和小镇不记。',
+          'Once you say you moved, the new city ends the previous record; earlier cities can still be asked about. Another city without a word about moving waits for you. Only cities on a fixed list are kept. A well-known district counts as its city, a town does not.'
         ),
         hits: [
           { text: '我住在苏州' },
@@ -506,6 +506,7 @@ export const phraseGuide: Section[] = [
           { text: '明天下午我要去面试' },
           { text: '我明天有面试' },
           { text: '我们准备下周日去爬山' },
+          { text: '周五晚上跟老同学吃饭 他从外地过来' },
           { text: 'I’m going to a concert next Saturday.' },
           { text: 'I have an interview tomorrow at 3pm' }
         ],
@@ -518,12 +519,16 @@ export const phraseGuide: Section[] = [
       },
       {
         id: 'reschedule',
-        title: t('改期', 'A new date'),
+        title: t('改期和取消', 'A new date, or called off'),
         effect: t(
-          '提出「改期」候选，确认后替换原来的安排。要先确认过一件名称相近的安排。',
-          'Suggests a new date that replaces the plan once confirmed. A confirmed plan with a similar name must exist.'
+          '还在等确认的安排，直接改好或拿掉。确认过的，改期提出「改期」候选，取消会先问一次。两件都像时不改。',
+          'A plan that still waits is changed or removed at once. For a confirmed one, a new date is suggested, and calling it off is asked about once. Nothing changes when two plans fit.'
         ),
-        hits: [{ text: '演唱会改到下周日了', note: t('先确认过「看演唱会」', 'After confirming 看演唱会') }]
+        hits: [
+          { text: '演唱会改到下周日了', note: t('先说过「看演唱会」', 'After telling it about 看演唱会') },
+          { text: '演唱会不去了', note: t('先说过「看演唱会」', 'After telling it about 看演唱会') }
+        ],
+        misses: [{ text: '演唱会取消了吗', note: t('只是在问', 'Only a question') }]
       },
       {
         id: 'eventMention',
@@ -569,13 +574,13 @@ export const phraseGuide: Section[] = [
     id: 'people',
     title: t('身边的人', 'People in your life'),
     summary: t(
-      '用中文直接说出爸爸或妈妈喜欢的颜色，无需配置抽取模型。其他人物关系仍需抽取模型。所有候选都由你确认后才会用到。转述、假设、玩笑和「别人的朋友」通常会被过滤。',
-      'You can state a parent’s favorite color directly in Chinese without an extraction model. Other relationship suggestions still require one. Only confirmed details are used. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually filtered out.'
+      '用中文说到家人、同事、朋友的名字，或者他们喜欢的颜色，无需配置抽取模型也能提出。配置后认得出的更多。所有候选都由你确认后才会用到。转述、假设、玩笑和「别人的朋友」通常会被过滤。',
+      'Names of family, colleagues and friends, and colors they like, are picked up in Chinese without an extraction model. With one, more is noticed. Only confirmed details are used. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually filtered out.'
     ),
     server: {
       summary: t(
-        '用中文直接说爸爸或妈妈喜欢什么颜色，就能记下来。服务器没装识别模型时，身边人的其他事认得出的会少一些。记下的内容要你确认后才会用。转述、假设、玩笑和「别人的朋友」一般会跳过。',
-        'Say in Chinese what color your mum or dad likes and it is picked up. Without a recognition model on the server, less is noticed about other people. Nothing is used until you confirm it. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually skipped.'
+        '用中文说到家人、同事、朋友的名字，或者他们喜欢什么颜色，就能记下来。服务器没装识别模型时，认得出的会少一些。记下的内容要你确认后才会用。转述、假设、玩笑和「别人的朋友」一般会跳过。',
+        'Say in Chinese what family, colleagues and friends are called, or what color they like, and it is picked up. Without a recognition model on the server, less is noticed. Nothing is used until you confirm it. Reported speech, hypotheticals, jokes and other people’s acquaintances are usually skipped.'
       )
     },
     needs: ['memory', 'people', 'extractModel'],
@@ -637,13 +642,13 @@ export const phraseGuide: Section[] = [
     id: 'traits',
     title: t('生活习惯', 'Habits and routine'),
     summary: t(
-      '同样由抽取模型提出。明说是长期的，说一次就会提出；只是经常提到的，要在两个相隔 24 小时以上的会话里都说过。只是今天、这一次的一般不会提出。',
-      'Also suggested by the extraction model. A clear long-term statement is enough once; something you mention often must come up in two conversations at least 24 hours apart. One-off remarks are usually skipped.'
+      '同样由抽取模型提出，没有配置时只认得出爱吃和不吃什么。明说是长期的，说一次就会提出；只是经常提到的，要在两个相隔 24 小时以上的会话里都说过。只是今天、这一次的一般不会提出。',
+      'Also suggested by the extraction model. Without one, only food and drink you like or avoid are noticed. A clear long-term statement is enough once; something you mention often must come up in two conversations at least 24 hours apart. One-off remarks are usually skipped.'
     ),
     server: {
       summary: t(
-        '明说是长期的，说一次就会提出；只是经常提到的，要在两个相隔 24 小时以上的会话里都说过。只是今天这一次的一般不会提出。服务器没装识别模型时，认得出的会少一些。',
-        'A clear long-term statement is enough once; something you mention often must come up in two conversations at least 24 hours apart. One-off remarks are usually skipped. Without a recognition model on the server, less is noticed.'
+        '明说是长期的，说一次就会提出；只是经常提到的，要在两个相隔 24 小时以上的会话里都说过。只是今天这一次的一般不会提出。服务器没装识别模型时，只认得出爱吃和不吃什么。',
+        'A clear long-term statement is enough once; something you mention often must come up in two conversations at least 24 hours apart. One-off remarks are usually skipped. Without a recognition model on the server, only food and drink you like or avoid are noticed.'
       )
     },
     needs: ['memory', 'traits', 'extractModel'],

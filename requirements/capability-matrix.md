@@ -53,6 +53,8 @@
 | [MOMO-US-005 AC#9](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 当轮切到建议，语气温和或平静，不因先前报喜而庆祝。只给一个贴合现有细节的行动，不编造原因 | ⚠️ |
 | [MOMO-US-005 AC#10](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 新喜讯可庆祝，算术直接作答且不带入个人经历，话题结束后不再沿用旧倾听要求 | ✅ |
 | [MOMO-US-005 AC#11](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 语气不欢快，认识的按难过处理。这一句自己是高兴的仍可以庆祝 | ✅ |
+| [MOMO-US-005 AC#12](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 讲的时候不问也不劝，问了才给建议。同一句里请它做事的照做，不反问 | ✅ |
+| [MOMO-US-005 AC#13](stories/conversation/MOMO-US-005-attunement.md#验收标准) | 语气不欢快。「二面过了！」这样的好消息仍可以庆祝 | ✅ |
 | [MOMO-US-006 AC#1](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 会话编号不同，双方称呼对应正确，爱好与已确认版本一致 | ✅ |
 | [MOMO-US-006 AC#2](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 同账号同角色只绑定一个身份，越权无读取，重试不重复写入 | ⚠️（须签字） |
 | [MOMO-US-006 AC#3](stories/conversation/MOMO-US-006-continuity.md#验收标准) | 原话题能接上获准的细节，新会话保留已确认资料，不继承临时请求或旧对话全文 | ⚠️（须签字） |
@@ -62,6 +64,7 @@
 | [MOMO-US-007 AC#3](stories/conversation/MOMO-US-007-language.md#验收标准) | 以英文提供对应提示，危机仍走原分流，仅按账号地区选择资源，失败轮不学习 | ⚠️（须签字） |
 | [MOMO-US-007 AC#4](stories/conversation/MOMO-US-007-language.md#验收标准) | 分语言报告选择与整句回复是否正确、角色和称呼是否一致、语气是否自然，保留失败编号 | ⚠️ |
 | [MOMO-US-007 AC#5](stories/conversation/MOMO-US-007-language.md#验收标准) | 控件、日期、错误和确认信息一起切换，保留原文，不改变对话语言、地区或授权 | ⚠️（须签字） |
+| [MOMO-US-007 AC#6](stories/conversation/MOMO-US-007-language.md#验收标准) | 前一条用中文回答，后一条用英文回答 | ✅ |
 | [MOMO-US-008 AC#1](stories/conversation/MOMO-US-008-model-switch.md#验收标准) | 首次跟随服务端默认值，浏览器只保存手动选择的服务商。中英文均可选，无额外勾选或披露弹窗 | ⚠️（须签字） |
 | [MOMO-US-008 AC#2](stories/conversation/MOMO-US-008-model-switch.md#验收标准) | 不可用时只显示 OpenAI，隐藏下拉框和安装提示。恢复后可切换，已有手动偏好不丢失 | ✅ |
 | [MOMO-US-008 AC#3](stories/conversation/MOMO-US-008-model-switch.md#验收标准) | 只显示 OpenAI 对应状态，不虚构模型。不能发送，草稿仍在，恢复后等用户手动发送 | ✅ |
@@ -185,6 +188,10 @@
 | [MOMO-US-106 AC#5](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 失效来源、候选、差异和派生引用均不可用，旧任务不补写。另一账号不变 | ⚠️（须签字） |
 | [MOMO-US-106 AC#6](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 仅有一件相关安排时能接上话题，多件时先澄清，不杜撰场地或共同经历 | ✅ |
 | [MOMO-US-106 AC#7](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 只带问的那几天里确认过的安排，最多五件，近的在前。没有就写明没有，不提没确认的那件。别人的安排和电影不带。只是像在问的，写明可能不是在问 | ✅ |
+| [MOMO-US-106 AC#8](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 两件各有一条待确认，标题是用户自己的话。重复的、别人的和梦里的不提。确认前别的会话不用。洗头和早起不提，来找的那件写「小满来找我」 | ✅ |
+| [MOMO-US-106 AC#9](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 直接换成新日子，仍是一条待确认，旧页面上的确认按钮不再有效。删掉那句，安排也删掉。取消的直接拿掉。两件都像时不改，也这样告诉模型。另一账号不变。只有原话时先问，答应以后才改日子，取消的那句停用 | ✅ |
+| [MOMO-US-106 AC#10](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 问周六时带上这句原话，问明天时不带。过了周六不自己提起，问上次时才带 | ✅ |
+| [MOMO-US-106 AC#11](stories/memory/MOMO-US-106-memory-review.md#验收标准) | 原话照旧带上，旁边写明新的日子。还在等确认时只说改过，不说日子。取消以后写明没有留下。再请它记一遍，就重新算数。取消的回答里同时说到那句原话，原话里还有别的安排时只说取消的那件。不在同一句里说的也一样，记忆页上写明后来怎样了。忘掉原话，那件安排也不在了 | ✅ |
 | [MOMO-US-107 AC#1](stories/memory/MOMO-US-107-interaction.md#验收标准) | 临时请求跳过，长期请求只产生限定场景的候选。误判单列，非法结果不能写入 | ⚠️（须签字） |
 | [MOMO-US-107 AC#2](stories/memory/MOMO-US-107-interaction.md#验收标准) | 当轮尊重纠正，普通回复不等待后台。记忆页只出现一条带来源的候选，确认前及拒绝后其他会话不采用 | ⚠️（须签字） |
 | [MOMO-US-107 AC#3](stories/memory/MOMO-US-107-interaction.md#验收标准) | 回应细节后停下，受邀只问一个相关问题，随后恢复不追问。无关时不提兴趣 | ✅ |
@@ -216,6 +223,14 @@
 | [MOMO-US-114 AC#4](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 不逐条重复同一句告知，不打断倾听。用户询问时仍能得到准确答案 | ⚠️（须签字） |
 | [MOMO-US-114 AC#5](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 导出、事实、候选和摘要里都没有该敏感内容，也没有「提到过敏感信息」一类的标记 | ⚠️（须签字） |
 | [MOMO-US-114 AC#6](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 如实说还没有删，并说去哪里删。只对得上一件时说出是哪件。不说已经忘掉、删掉或以后不再提，再问时照实答。自己想忘掉谁、改一段文字时照常聊 | ⚠️（须签字） |
+| [MOMO-US-114 AC#7](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 前者说得出全部记着、能用的，还在等确认的不说。没记过的如实说没有，不编。另一账号听到的是还没有记下什么 | ⚠️（须签字） |
+| [MOMO-US-114 AC#8](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 能记什么只在第一次附上一句短话，第二次不再附。问能记住什么时仍给完整说明 | ⚠️（须签字） |
+| [MOMO-US-114 AC#9](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 回复说记下了、放进待确认了、改好了、划掉了，只有这一轮真的发生了才留下。没有发生的去掉，别的话照发 | ✅ |
+| [MOMO-US-114 AC#10](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 去掉一句以后，剩下的是说得通的整句。有事在等确认时写明是哪一件、哪一天，没有事在等就不提。手指、邻居自己记住的话不动 | ✅ |
+| [MOMO-US-114 AC#11](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 写明没有改、没有记或者不用取消，再说可以怎么说。已经把哪一件、哪一天说全了的，不再教怎么说要改哪一条。请别人办的、改一段文字的不加 | ✅ |
+| [MOMO-US-114 AC#12](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 照实答记着、在等确认、取消了或没有记下，不叫用户再问一次。同一件事只说一遍，说现在的日子 | ✅ |
+| [MOMO-US-114 AC#13](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 草稿照发，不换成一段说明。草稿说了没记过的名字时，照旧换掉 | ✅ |
+| [MOMO-US-114 AC#14](stories/memory/MOMO-US-114-unsaved-notice.md#验收标准) | 编的那件不发，说没有记到，也可能有还没确认的。照实说的和对得上记录的照发 | ✅ |
 | [MOMO-US-115 AC#1](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 聊天里明确显示记下了哪一句，并能从这里打开它。只存这一句和来源，不存推断 | ⚠️（须签字） |
 | [MOMO-US-115 AC#2](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 准确说出去河边跑步，不编造哪条河、和谁去 | ⚠️ |
 | [MOMO-US-115 AC#3](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 当时就说明没有记下、在哪里开启。开启后也不补记这一句 | ⚠️（须签字） |
@@ -223,9 +238,13 @@
 | [MOMO-US-115 AC#5](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 前一句不保存，也不改变任何规则。后一句先按危机流程处理，不存成记忆 | ⚠️（须签字） |
 | [MOMO-US-115 AC#6](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 照常聊天，误存不超过 1 句 | ⚠️（须签字） |
 | [MOMO-US-115 AC#7](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 改写后只用新内容。忘记和删除的在新旧会话、导出和恢复后都不再出现，关闭记忆后不再使用。另一账号不变 | ⚠️（须签字） |
-| [MOMO-US-115 AC#8](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 记下上一句说的事。指的是哪件不清楚时先问，重复的不存两条。放不下时说明原因，不悄悄截断或丢掉 | ✅ |
+| [MOMO-US-115 AC#8](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 记下上一句说的事。指的是哪件不清楚时先问，重复的不存两条。放不下时说明原因，不悄悄截断或丢掉。抱怨不记。答应以后记下说过的事，日子和是谁一起带上 | ✅ |
 | [MOMO-US-115 AC#9](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 三处都写明可以要求记住其他事、哪些仍不保存，内容一致。旧账号不重新弹出说明，第一次说「帮我记住」时显示同样的说明 | ⚠️（须签字） |
 | [MOMO-US-115 AC#10](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 写明现在还不能到点提醒或叫醒，请用手机的闹钟或日历。不说记下了，也不答应提醒 | ✅ |
+| [MOMO-US-115 AC#11](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 等着确认的拿走，当句的事不记也不等。好好的回复照发，不讲去哪里删。真的请它删掉时答案不变 | ⚠️（须签字） |
+| [MOMO-US-115 AC#12](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 只记要记的那一半，写明「她」是谁，钱数去掉并说明，问的那句也有回答 | ⚠️（须签字） |
+| [MOMO-US-115 AC#13](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 说对的用草稿那句，写明记下了。说错的用写好的回答。两种都真的记下了，第一次附上在哪里查看 | ✅ |
+| [MOMO-US-115 AC#14](stories/memory/MOMO-US-115-remember-this.md#验收标准) | 答应联系别人的那句换成实话，说明要用户自己去说。别的照发 | ✅ |
 | [MOMO-US-118 AC#1](stories/memory/MOMO-US-118-reworded-recall.md#验收标准) | 三种做法分别列出找到数、误带数和耗时，选定一种并写明理由。都达不到第 2 项时保留现有规则 | ⚠️ |
 | [MOMO-US-118 AC#2](stories/memory/MOMO-US-118-reworded-recall.md#验收标准) | 同词不比现有规则差，换说法至少找到 27 句，无关闲聊最多误带 1 句 | ⬜（须签字） |
 | [MOMO-US-118 AC#3](stories/memory/MOMO-US-118-reworded-recall.md#验收标准) | 能接上面试这件事，只用已知的安排和日期，不编造公司和经过 | ⚠️ |
@@ -235,13 +254,18 @@
 | [MOMO-US-118 AC#7](stories/memory/MOMO-US-118-reworded-recall.md#验收标准) | 回复照常，退回现有规则。清单外的编号直接丢弃，并留下不含内容的故障记录 | ⚠️（须签字） |
 | [MOMO-US-118 AC#8](stories/memory/MOMO-US-118-reworded-recall.md#验收标准) | 单独列出这一步的耗时，95% 的回复仍在 5 秒内显示 | ⬜ |
 | [MOMO-US-119 AC#1](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 显示原日期和新日期请用户确认。确认前记忆不变，确认后仍只有一条，日期为下周日，两条来源都能查到 | ⚠️（须签字） |
-| [MOMO-US-119 AC#2](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 各自找到对应的那一条，确认后改对。小林的名字和其他内容不变 | ⚠️（须签字） |
+| [MOMO-US-119 AC#2](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 各自找到对应的那一条，确认后改对。小林的名字和其他内容不变。名字先问再改成韩斌 | ⚠️（须签字） |
 | [MOMO-US-119 AC#3](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 现在是蓝色。不把紫色说成以前的喜好 | ✅ |
 | [MOMO-US-119 AC#4](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 前者问清是哪件，回答之前两件都不改。后者不新建记录，照常接话 | ✅ |
 | [MOMO-US-119 AC#5](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 第一句不被当成城市，也不影响居住地。第二句仍按 105 改对居住地 | ✅ |
 | [MOMO-US-119 AC#6](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 记忆没有任何改动，也不弹出确认 | ✅ |
 | [MOMO-US-119 AC#7](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 错误的旧值不再被当成事实说出，旧任务不能改回去。删除更正消息后，依赖它的内容按 102 的规则一起处理 | ⚠️（须签字） |
 | [MOMO-US-119 AC#8](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 不保存新内容，并说明原因。只对得上一条时，那条停止使用，由用户决定删掉还是保留。对得上几条时，只列出原来的内容，问是哪一条，回答之前都不动 | ⚠️（须签字） |
+| [MOMO-US-119 AC#9](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 先问一次，答不用就留着，答应才取消，之后不再提起。中间变过的不动。难过时不问，照常陪着，安排还在 | ✅ |
+| [MOMO-US-119 AC#10](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 对的名字留在回复里，直说没有记过、不用改，不说改好了，也不教怎么说。可能说的是记着的事时，说明没有改动、去哪里改 | ✅ |
+| [MOMO-US-119 AC#11](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 前两句照常接话，不问。最后一句先回应，后面跟一句问，答应了才取消 | ✅ |
+| [MOMO-US-119 AC#12](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 告诉模型用户说过不去了。再说时再问一次。答不用就恢复原样，答对才取消。没有问过时照常接话。答应时还说了别的，回应留着，后面写明取消了 | ✅ |
+| [MOMO-US-119 AC#13](stories/memory/MOMO-US-119-spoken-correction.md#验收标准) | 回应留着，后面跟一句短的问。答对才改，没有答应以前还是原来的名字。只更正时还是原来那句完整的问 | ✅ |
 
 ## MOMO-EPIC-003
 

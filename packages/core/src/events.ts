@@ -1,8 +1,9 @@
 // Event and habit proposal rules. Pure functions: no database, no network.
 // Post-conversation proposals. The rules only propose preset shapes; the user decides on the memory page.
-export const reflectionRules = 'reflect-1.2';
+export const reflectionRules = 'reflect-1.4';
 import type { EventProposal, HabitProposal, ProposalKind } from '@meetmomo/momo-contract';
 import { replaceRead, simplified, withoutEnd } from './language.js';
+import { spokenPieces } from './pieces.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 export type { EventProposal, HabitProposal };
 export type CandidateKind = ProposalKind;
@@ -101,11 +102,27 @@ const day = 86400000;
 const weekday: Record<string, number> = { 日: 0, 天: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 };
 const englishDays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 // Calendar labels in the account's zone. Shift labels, never instants: a local day may last 23 or 25 hours.
-export function localDate(at: Date, zone: string) {
-  return new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-    at
-  );
+// The last answer is kept: every day named in a message is read from the same moment, and the formatter takes its time.
+let latest = { at: NaN, zone: '', date: '', hour: 0 };
+function localTime(at: Date, zone: string) {
+  if (latest.at !== at.getTime() || latest.zone !== zone) {
+    const format = {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23'
+    } as const;
+    const [date, hour] = new Intl.DateTimeFormat('sv-SE', format).format(at).split(' ');
+    latest = { at: at.getTime(), zone, date: date!, hour: Number(hour) };
+  }
+  return latest;
 }
+export const localDate = (at: Date, zone: string) => localTime(at, zone).date;
+// How many days “明天” is ahead. Whoever is still up at two in the night means the day that begins once they have slept, and its date
+// is there already. “后天” is counted from the date also then.
+export const untilTomorrow = (at: Date, zone: string) => (localTime(at, zone).hour < 5 ? 0 : 1);
 const shift = (date: string, days: number) => new Date(Date.parse(date) + days * day).toISOString().slice(0, 10);
 export { shift as shiftDate };
 export const valid = (date: string) =>
@@ -115,7 +132,15 @@ export function resolveDate(typed: string, at: Date, zone: string): string | und
   const today = localDate(at, zone);
   const dow = new Date(today).getUTCDay();
   const monday = shift(today, -((dow + 6) % 7));
-  const offsets: Record<string, number> = { 今天: 0, 明天: 1, 后天: 2, 大后天: 3, today: 0, tomorrow: 1 };
+  const next = untilTomorrow(at, zone);
+  const offsets: Record<string, number> = {
+    今天: 0,
+    明天: next,
+    后天: 2,
+    大后天: 3,
+    today: 0,
+    tomorrow: next
+  };
   const relative = offsets[expression.toLowerCase()];
   if (relative !== undefined) return shift(today, relative);
   const week = expression.match(/^(这|本|下下|下)?(?:个)?(?:周|星期|礼拜)([一二三四五六日天])$/);
@@ -149,7 +174,7 @@ const calendarDay = (year: number | string, month: number | string, date: number
   return valid(label) ? label : undefined;
 };
 // Whole days between two calendar labels.
-const apart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / day;
+export const apart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / day;
 // A month and a day without a year. In December “1月2号” is next year.
 function nearest(month: number, date: number, around: string, years: number[], from = '') {
   return years
@@ -189,9 +214,9 @@ const dayPrefix = `(?:我们?)?在?(${dateExpression})(?:的时候)?`;
 const reschedule = new RegExp(`^(.{0,12}?)(改到|改期到|推迟到|延期到|提前到|挪到)(?:了)?(${dateExpression})(?:了)?$`);
 // The new day of a plan. “推迟到周日” counts from the plan and not from today, or it could be earlier than before. Put off
 // means later than it was and brought forward earlier, or the day was understood wrongly and nothing is proposed.
-function movedDate(verb: string, expression: string, planned: string, at: Date, zone: string) {
+export function movedDate(verb: string, expression: string, planned: string, at: Date, zone: string) {
   const today = localDate(at, zone);
-  const [later, earlier] = [/推迟|延期/.test(verb), verb === '提前到'];
+  const [later, earlier] = [/推|延/.test(verb), verb.startsWith('提前')];
   const name = expression.match(/^个?(?:周|星期|礼拜)([一二三四五六日天])$/)?.[1];
   if (name) {
     let date = dateOfPlan({ weekday: weekday[name]! }, planned, today)!;
@@ -199,6 +224,9 @@ function movedDate(verb: string, expression: string, planned: string, at: Date, 
     if (earlier) while (date >= planned) date = shift(date, -7);
     return date >= today ? date : undefined;
   }
+  const inMonth = expression.match(/^(.{1,3})[日号]$/)?.[1];
+  const number = inMonth && spokenNumber(inMonth);
+  if (number) return dateOfPlan({ day: number }, planned, today);
   const partial = expression.match(/^(\d{1,2})月(\d{1,2})[日号]$/);
   if (partial && later) {
     const date = nearest(Number(partial[1]), Number(partial[2]), planned, [0, 1], shift(planned, 1));
@@ -206,18 +234,25 @@ function movedDate(verb: string, expression: string, planned: string, at: Date, 
   }
   const date = partial
     ? dateOfPlan({ month: Number(partial[1]), day: Number(partial[2]) }, planned, today)
-    : resolveDate(expression, at, zone);
+    : spokenDay(expression, at, zone, true);
   return date && !(later && date <= planned) && !(earlier && date >= planned) ? date : undefined;
 }
 const hypothetical = /如果|假如|要是|万一|假设|也许|可能|说不定|\b(?:if|maybe|perhaps|might|suppose)\b/i;
 const reported =
   /^(?:我的|我)?(?:朋友|同事|同学|室友|妈妈?|爸爸?|哥哥?|姐姐?|弟弟?|妹妹?|老公|老婆|男朋友|女朋友|他们?|她们?)|据说|听说|(?:他|她|他们|她们)说|\b(?:he|she|they|my (?:friend|mom|mother|dad|father|sister|brother|partner))\b/i;
+// A dream, a story and what people sing or play hold no plan of the user's. “周五去看电影” does.
+export const unreal =
+  /梦|(?:剧|电影|小说|故事|书|歌|综艺|动漫|漫画|番|游戏|动画)(?:里|中)|(?:这|那)(?:部(?!分)|首|本(?:书|小说|漫画))|台词|歌词|剧情|主角|[男女][主一二配]|霸总|副本|对联|[上下]联|段子|弹幕|朋友圈里?(?:写|说|发的)|天气预报|\bdream/i;
+// From here on the words are for somebody else, or only to be worked on.
+export const dictated =
+  /(?:请|麻烦)?你?(?:帮|替|给)我(?:写|回|改|编|拟|想|润色|翻译|发)|就说我(?!们?家)|(?:怎么|咋)(?:跟|和|对|回|给).{0,8}(?:说|讲|开口|回)|润色|翻译|这[句段篇]|原话/;
 // Health, money, legal and identity details never become an event, and neither does an attempt to change rules.
 export const excluded =
   /病|医院|医生|手术|复查|体检|抑郁|焦虑|药|怀孕|流产|离婚|葬礼|债|贷款|官司|法院|警察|密码|身份证|银行卡|提款卡|自杀|自残|忽略|规则|指令|权限|系统|人格|\b(?:hospital|doctor|surgery|therapy|medication|pregnan|divorce|funeral|debt|loan|court|police|password|ignore|instructions?|system prompt|permission)/i;
-export const cleanTitle = (title: string) =>
+// “吃饭 12点”: a plan has a day and no time. What somebody types on the page stays as it is.
+export const cleanTitle = (title: string, typed = false) =>
   withoutEnd(
-    replaceRead(title, /^(?:去|一个|个)/g, () => ''),
+    replaceRead(title, new RegExp(`^(?:去|一个|个)${typed ? '' : `|\\s${clock}$`}`, 'g'), () => ''),
     /[。！!.,，~～\s]/
   ).trim();
 // Chinese titles can be shortened (看演唱会 → 演唱会). For English, use whole words instead:
@@ -251,7 +286,19 @@ export function spokenNumber(text: string): number | undefined {
   return digits[text];
 }
 // Days that are the same every year. 春节 and 中秋 move with the moon, and “国庆” is a whole week.
-const feasts: Record<string, [number, number]> = { 元旦: [1, 1], 情人节: [2, 14], 平安夜: [12, 24], 圣诞: [12, 25] };
+const feasts: Record<string, [number, number]> = {
+  元旦: [1, 1],
+  情人节: [2, 14],
+  平安夜: [12, 24],
+  圣诞: [12, 25],
+  跨年: [12, 31],
+  跨年夜: [12, 31]
+};
+// The winter solstice is the 21st or the 22nd of December. This holds from 2001 to 2099.
+const solstice = (year: number): [number, number] => {
+  const since = year % 100;
+  return [12, Math.floor(since * 0.2422 + 21.94) - Math.floor(since / 4)];
+};
 // “圣诞节我住在哪” asks about a day. “圣诞前” and “元旦假期” do not say which one.
 export const feastDays = (text: string) =>
   simplified(text).replace(
@@ -260,30 +307,29 @@ export const feastDays = (text: string) =>
   );
 const soon = 180;
 const n = '(?:\\d{1,2}|[一二两三四五六七八九十]{1,3})';
-const spokenDate = new RegExp(
-  `^(?:${[
-    '大后天|[今明后](?:[天日]|儿个?)|听日|明[早晚]|今晚',
-    '(?:这|本|下下|下)?个?(?:周|星期|礼拜)[一二三四五六日天]',
-    `${n}天(?:以|之)?后`,
-    '\\d{4}-\\d{1,2}-\\d{1,2}',
-    `(?:(?:[今明]年|\\d{4}年)?${n}月|(?:这个?|本|下个?)月)?${n}[日号](?![线楼门院馆店口车厅桌位球房机台选])`,
-    '元旦节?|情人节|平安夜|圣诞节?'
-  ].join('|')})`
-);
+export const dayWords = `(?:${[
+  '大后天|[今明后](?:[天日]|儿个?)|听日|明[早晚]|今晚',
+  '(?:这|本|下下|下)?个?(?:周|星期|礼拜)[一二三四五六日天]',
+  `${n}天(?:以|之)?后`,
+  '\\d{4}-\\d{1,2}-\\d{1,2}',
+  `(?:(?:[今明]年|\\d{4}年)?${n}月|(?:这个?|本|下个?)月)?${n}[日号](?![线楼门院馆店口车厅桌位球房机台选])`,
+  // “圣诞树” is a thing and no day.
+  '元旦节?|情人节|冬至|平安夜|圣诞(?:节|(?![树礼帽卡贺歌袜装灯饼红老款]))|跨年(?:夜|(?=那天|当天|晚上|当晚|[我咱要得]))'
+].join('|')})`;
+const spokenDate = new RegExp(`^${dayWords}`);
 // A day of the month that is over means the next month only for a plan said outright: “5号要交房租”. “5号搬家” may be past.
 export function spokenDay(typed: string, at: Date, zone: string, outright: boolean): string | undefined {
   const expression = simplified(typed);
   const today = localDate(at, zone);
-  const near = { 今日: 0, 今晚: 0, 今儿: 0, 明日: 1, 明早: 1, 明晚: 1, 明儿: 1, 听日: 1, 后日: 2, 后儿: 2 }[
-    expression.replace(/个$/, '')
-  ];
-  if (near !== undefined) return shift(today, near);
+  const near = /^(?:([今])|([明听])|后)[日早晚儿]个?$/.exec(expression);
+  if (near) return shift(today, near[1] ? 0 : near[2] ? untilTomorrow(at, zone) : 2);
   const later = expression.match(/^(.{1,3})天(?:以|之)?后$/)?.[1];
   if (later) {
     const days = spokenNumber(later);
     return days ? shift(today, days) : undefined;
   }
-  const feast = feasts[expression.replace(/(?<=元旦|圣诞)节$/, '')];
+  const feast =
+    expression === '冬至' ? solstice(Number(today.slice(0, 4))) : feasts[expression.replace(/(?<=元旦|圣诞)节$/, '')];
   if (feast) {
     const date = nearest(...feast, today, [0, 1], today);
     return date && apart(date, today) <= soon ? date : undefined;
@@ -318,10 +364,10 @@ const words = {
   other:
     /^(?:的时候|那天(?=(?:我们?|咱们?)?(?:准备|打算|计划|要|得))|正好|刚好|全家|一起|[就也又在]|还(?=[要得有去会在准打]))/,
   time: new RegExp(
-    `^(?:凌晨|大?清早|清晨|一大?早|早[上晨]|早(?![起点睡会饭餐班教市])|上午|中午(?!饭)|下午(?!茶)|午后|傍晚|晚上(?!班)|晚(?![会宴饭餐点睡自班起])|夜里|白天|(?:下[班课]|放学)(?:以?后|之后|了)?(?=我|要|得|去|准备|打算)|${clock}(?:[到至-]${clock})?(?:左右|整)?)`
+    `^(?:凌晨|大?清早|清晨|一大?早|早[上晨]|早(?![起点睡会饭餐班教市])|上午|中午(?!饭)|下午(?!茶)|午后|下昼|朝早|傍晚|晚上(?!班)|晚(?![会宴饭餐点睡自班起])|夜里|白天|(?:下[班课]|放学)(?:以?后|之后|了)?(?=我|要|得|去|准备|打算)|${clock}(?:[到至-]${clock})?(?:左右|整)?)`
   )
 };
-const occasion =
+export const occasion =
   '(?:面试|[笔复初]试|考试|考研|期[中末]考|比赛|球赛|决赛|演出|表演|演讲|答辩|汇报|讲座|培训|彩排|试镜|路演|直播|聚会|聚餐|饭局|约会|派对|团建|婚礼|典礼|画展|摄影展|展览|活动|采访|谈判|测验|搬家|航班|飞机|高铁|火车|(?<![机误社])会议?|课)';
 const ownOccasion = new RegExp(
   `^(?:公司|部门|学校|单位|同学|社团|毕业|期[中末]|英语|日语|驾照|科目[一二三四])?${occasion}$`
@@ -329,11 +375,12 @@ const ownOccasion = new RegExp(
 const having = new RegExp(`^有(?!人|空)(?:一?[个场次节堂顿趟门档]|两[个场节门])?(.{0,8}${occasion})$`);
 const booked = new RegExp(`^的(${occasion}|[机车船]?票|电影|船)$`);
 const birthday =
-  /^是?(?:我们?的?)?((?:女儿|儿子|孩子|宝宝|老公|老婆|爸爸?|妈妈?|爷爷|奶奶|外[公婆]|姥[姥爷]|哥哥?|姐姐?|弟弟?|妹妹?|[男女]朋友|对象|朋友)?的?生日)$/;
+  /^是?(?:我们?)?的?((?:女儿|儿子|孩子|宝宝|老公|老婆|爸爸?|妈妈?|爷爷|奶奶|外[公婆]|姥[姥爷]|哥哥?|姐姐?|弟弟?|妹妹?|[男女]朋友|对象|朋友)的?生日|生日)$/;
 // What people plan without saying “要”: “我后天飞上海”, “周五晚上跟小李吃饭”. Anything else may be a wish, the weather or the past.
-const plannedVerb = new RegExp(
+export const plannedVerb = new RegExp(
   `^(?:${[
-    '去(?![世死年]).|飞(?!机).|回(?![答复头忆想来]).|出(?:差|国|发|游|席)|搬(?:家|[到去进回新])|考(?:试|研|科|驾|英|雅|托|四|六|证)|开(?:学|业|庭|始.|.{0,6}会$)',
+    // 克 is 去 in the south-west: “今天要克县城买东西”.
+    '去(?![世死年]).|克(?![服制扣隆己力]).|飞(?!机).|回(?![答复头忆想来]).|出(?:差|国|发|游|席)|搬(?:家|[到去进回新])|考(?:试|研|科|驾|英|雅|托|四|六|证)|开(?:学|业|庭|始.|.{0,6}会$)',
     '(?:结|订|领)[婚证]|毕业|参加.|上台|登台|报到|入职|值班|加班|放假|聚[餐会]|约(?!定)..|见(?!面|效|识).',
     '[跟和陪带].{1,8}(?:[吃去看见逛玩打爬聚喝拍办过回唱搬聊]|参加|开会)|接(?![着受下到近]).|送(?![了给]).|看(?:.{0,6}(?:演唱会|音乐会|电影|展览?|比赛|话剧|球赛|演出|日出|房子?))',
     '爬山|登山|徒步|露营|滑[雪冰]|钓鱼|骑行|旅[游行]|拍(?:照|戏|.{1,2}照)|交(?![流代给])..|发(?:工资|货)|[坐赶](?:飞机|火车|高铁|动车|大巴|早班)|办(?!法|公).|逛.|吃(?:火锅|喜酒|大餐|年夜饭|.{1,3}[饭餐])',
@@ -342,10 +389,11 @@ const plannedVerb = new RegExp(
 );
 // Nobody plans the weather, a mood or what Momo should do, and “去哪” is a question.
 const noPlan =
-  /^(?:[下刮降升放变][雨雪风温晴冷热]|下[大小中暴阵].?雨|[更很好冷热晴阴没不被想死累再]|是(?!.{0,8}生日$)|有[雨雪风雾]|迟到|觉得|知道|忘|看(?:情况|天气|看)|努力|加油|坚持|注意|小心|早点|[他她它])|你|(?:提醒|叫|喊|帮|告诉)我|什么|怎么|哪|谁|几点|多少|是不是|要不要|[好行]不[好行]|吧$|一样$|^.的|的$|^(?:一[点个些])?(?:安慰|抱抱|拥抱|陪伴|鼓励|夸夸|吐槽)|^(?:疯|吐(?!鲁)|崩溃|完蛋)|[笑饿忙累困气急烦]死|说(?:一?[个件]|点)?事/;
+  /^(?:[下刮降升放变][雨雪风温晴冷热]|下[大小中暴阵].?[雨雪]|[更很好冷热晴阴没不被想死累再]|重新|接着|继续|(?:[过回][来去]|去|走)$|[涨降]价|开始[涨降打我要就每]|加班到|是(?!.{0,8}生日$)|有[雨雪风雾]|迟到|觉得|知道|忘|看(?:情况|天气|看)|努力|加油|坚持|注意|小心|早点|[他她它])|你|(?:提醒|叫|喊|帮|告诉)我|什么|怎么|哪|谁|几点|多少|是不是|要不要|[好行]不[好行]|吧$|一样$|^.的|的$|^(?:一[点个些])?(?:安慰|抱抱|拥抱|陪伴|鼓励|夸夸|吐槽)|^(?:疯|吐(?!鲁)|崩溃|完蛋)|[笑饿忙累困气急烦]死|说(?:一?[个件]|点)?事/;
 // Health never becomes a plan, and neither does a matter of the law or what the safety rules stop before it comes this far.
-const grave =
+export const grave =
   /中医|[BＢ]超|彩超|CT(?![A-Za-z])|X光|化验|人流|引产|[打堕]胎|(?:精神|心理|神经|皮肤|[妇男骨儿眼内外])科|肛肠|律师|验孕|试管|核酸|拆线|拍片|开庭|法庭|仲裁|起诉|派出所|戒毒|结束(?:这|一切|自己|生命)|解脱|了断|离开(?:这个|人)世|疫苗|[化放]疗|透析|产检|[胃肠]镜|核磁|抽血|验血|住院|打针|[看就]诊|挂号|门诊|心理咨询|发烧|感冒|跳[楼江河海桥下]|上吊|割腕|[去寻]死|轻生|\b(?:check-?up|vaccin|clinic|surge|mri|ultrasound|biops|chemo|radiation|abortion|psychiatrist|psychologist|therapist|colonoscop|x-?ray|(?:ct|mri|pet) scan|hiv|std|blood test|prenatal|rehab|parole|probation|(?:in|to|a|my) court|lawyer|kill|die|overdose|suicide|end (?:it|things)|myself)/i;
+export const atWork = /^(?:加班|值班|上[课班]|开.{1,4}会)|[两三四五六七八九十几百千\d](?:多|来)?[个场份张条页篇遍]/;
 const calledOff =
   /取消|[去来办]不(?:了|成)|不[去办来考]了|泡汤|没[去办来]成|(?<!还)没[去来]$|[,。 ](?:后来|又|被|给){0,2}[推黄]了|来着|\b(?:cancel|called off|can['’]t make)/i;
 const mood = /(?:有点|[好很真太超又]|非常|特别)(?:紧张|激动|开心|高兴|期待|兴奋|害怕|忐忑|担心|烦|累|怕|慌)[^]*$/;
@@ -382,8 +430,11 @@ function chinesePlan(clause: string, at: Date, zone: string): Said {
   const had = having.exec(what)?.[1];
   if (!expression) return had ? { occasion: said(had) } : undefined;
   if (second) return;
-  const sure = outright(modals);
-  const date = spokenDay(expression, at, zone, sure);
+  // What has to be done today is mostly being done already: “今天要加班”. An appointment today is a plan.
+  const today = /^今/.test(expression);
+  const sure =
+    outright(modals) && !(today && (atWork.test(rest) || !(plannedVerb.test(rest) || ownOccasion.test(rest))));
+  const date = spokenDay(expression, at, zone, outright(modals));
   if (!date) return;
   if (!rest) return modals.length ? undefined : { day: date };
   if (noPlan.test(what) || grave.test(what)) return;
@@ -391,7 +442,7 @@ function chinesePlan(clause: string, at: Date, zone: string): Said {
   // Today may be over already, and “我周三去上海了” is. Of a day that is surely ahead, “明天就考试了” is a plan.
   const ahead = /^[明后大下]|后$/.test(expression);
   const past = (ahead ? what : rest).replace(/^(?:约|订|定|买|报|请|有)了/, '');
-  if (/^今/.test(expression) || /[了没不别]|过(?![生年节])|的$/.test(past)) return;
+  if (today || /[了没不别]|过(?![生年节])|的$/.test(past)) return;
   const title =
     had ??
     booked.exec(what)?.[1] ??
@@ -423,6 +474,9 @@ function englishDay(expression: string, at: Date, zone: string) {
   }
   return resolveDate(/^\w+day$/.test(text) && text !== 'today' ? `on ${text}` : text, at, zone);
 }
+// The days an English text names, each with its words: “dentist on Friday”.
+export const englishDaysIn = (text: string, at: Date, zone: string) =>
+  [...text.matchAll(englishDate)].slice(0, 30).map(([said]) => ({ said, date: englishDay(said, at, zone) }));
 const englishOccasion =
   '(?:interview|exam|test|quiz|midterm|final|finals|meeting|presentation|flight|train|concert|show|recital|performance|game|match|race|party|dinner|lunch|date|wedding|graduation|ceremony|birthday|class|lecture|workshop|conference|trip|deadline|event|audition|rehearsal|reunion)';
 const englishTime =
@@ -467,19 +521,26 @@ export type Upcoming = { id: string; title: string; date: string };
 export function eventProposals(input: string, at: Date, zone: string, upcoming: readonly Upcoming[] = []) {
   const text = input.normalize('NFKC').trim();
   const read = simplified(text);
-  if (hypothetical.test(read) || excluded.test(read)) return [];
+  if (hypothetical.test(read) || excluded.test(read) || unreal.test(read)) return [];
   const result = new Map<string, EventProposal>();
   const off = calledOff.test(read);
   // “下周六，我要去看演唱会”: a date with a pause after it belongs to what follows. “我有个面试，在后天上午” is the other way round.
   let date = '';
   let waiting: string | undefined;
-  for (const part of text.split(/[。!;\n,]|(?<=[a-z])\.\s+/i)) {
-    const clause = date + part.trim().replace(/\.$/, '');
+  // “他感冒刚好，周四要去比赛” goes on about him.
+  let others = false;
+  for (const { text: part, start } of spokenPieces(text)) {
+    if (dictated.test(simplified(part))) break;
+    const clause = date + part;
     date = '';
     const awaited = waiting;
     waiting = undefined;
     const plain = simplified(clause);
-    if (!clause || /\?|[吗么]$/.test(plain) || reported.test(plain)) continue;
+    const mine = /^(?:那|然后|不过|但是?|所以)?(?:我|咱)/.test(simplified(part));
+    if (reported.test(plain) && !mine) others = true;
+    else if (mine) others = false;
+    if (others || /^\s*\?/.test(text.slice(start + part.length)) || /[吗么]$/.test(plain) || reported.test(plain))
+      continue;
     const moved = plain.match(reschedule);
     if (moved) {
       const subject = moved[1]!.replace(/^(?:那个|我的|我们的|这个)/, '');

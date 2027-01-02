@@ -14,6 +14,8 @@ import {
   englishPreference,
   factKeys,
   factRequest,
+  inDoubt,
+  likelyFacts,
   localDate,
   denies,
   mentions,
@@ -145,9 +147,11 @@ export async function proposeTold(tx: Transaction, t: Source, list: Proposal[], 
           }
         ]
   );
-  // What is saved already needs no decision.
+  // What is saved already needs no decision, and what waits already needs no second one.
   const { rows } = await tx.execute<{ key: string; value: string }>(sql`select key,value from memory_items
-    where user_id=${t.user_id} and kind='fact' and state in ('pending','confirmed') and (valid_until is null or valid_until>${at})`);
+    where user_id=${t.user_id} and kind='fact' and state in ('pending','confirmed') and (valid_until is null or valid_until>${at})
+    union all select fact->>'key',fact->>'value' from memory_items m cross join lateral jsonb_array_elements(m.proposal->'facts') fact
+      where m.user_id=${t.user_id} and m.kind='told' and m.state='collecting' and m.consent_version=${t.memory_version} and m.data_version=${t.data_version}`);
   const fresh = facts.filter(fact => !rows.some(({ key, value }) => key === fact.key && value === fact.value));
   if (!fresh.length) return;
   await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,consent_version,data_version,created_at)
@@ -191,8 +195,10 @@ export type Fact = {
 export async function memoryList(tx: Transaction, at: Date, stored = false) {
   const facts = (
     await tx.execute<
-      Fact & { created_at: string }
-    >(sql`select f.created_at,f.key as fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id
+      Fact & { created_at: string; changing: boolean }
+    >(sql`select f.created_at,f.key as fact_key,f.item,f.value,f.source_no,f.turn_id,f.state,f.valid_from,f.valid_until,t.conversation_id,
+      f.key='color' and exists(select 1 from memory_items w where w.user_id=f.user_id and w.kind='told' and w.state='collecting' and w.source_no>f.source_no
+        and w.data_version=a.data_version and w.consent_version=a.memory_version and w.proposal @> '{"facts":[{"key":"color"}]}') as changing
     from memory_items f join turns t on t.id=f.turn_id join accounts a on a.user_id=t.user_id join conversations c on c.id=t.conversation_id and c.revoked_at is null
     where f.kind='fact' and not (f.value is null and f.retracted is not null) and (a.memory or ${stored}) and a.deleted_at is null and (t.state='committed' or (t.state='removed' and (
       (t.removed_at>=t.received_at+interval '90 days' and not exists(select 1 from deletions d where d.user_id=t.user_id and t.source_no=any(d.sources)))
@@ -200,7 +206,7 @@ export async function memoryList(tx: Transaction, at: Date, stored = false) {
     order by f.source_no desc,f.item desc`)
   ).rows;
   const seen = new Set<string>();
-  return facts.map(({ created_at, ...f }) => {
+  return facts.map(({ created_at, changing, ...f }) => {
     const version = `${f.fact_key}/${f.item}`;
     const latest = !seen.has(version);
     seen.add(version);
@@ -208,7 +214,8 @@ export async function memoryList(tx: Transaction, at: Date, stored = false) {
     const overdue = f.state === 'blocked' || (f.state === 'pending' && at.getTime() - Date.parse(created_at) > day);
     const active =
       latest && !overdue && f.value !== null && (!f.valid_until || Date.parse(f.valid_until) > at.getTime());
-    const uncertain = (f.fact_key === 'preference' || f.fact_key === 'color') && age >= 180 * day;
+    // “以后换成青色吧” waits for the user. Until then the color from before is not told as if nothing had been said.
+    const uncertain = changing || ((f.fact_key === 'preference' || f.fact_key === 'color') && age >= 180 * day);
     // An unconfirmed or revoked value never resurfaces, not even as the label of a withdrawal.
     return {
       ...f,
@@ -794,7 +801,9 @@ export async function buildContext(
     comparisonColor,
     outdated,
     keys: [...keys],
-    proposals: enabled ? proposed : [],
+    // A second name or city that the message does not say has changed waits with what was said in passing.
+    proposals: enabled ? proposed.filter(fact => !inDoubt(fact, t.input, { name: savedName, city: knownCity })) : [],
+    likely: enabled ? likelyFacts(t.input, at, { name: savedName, city: knownCity, color: knownColor }) : [],
     // For a device that may keep things without being told what is already known (MOMO-US-624). No correction is applied
     // for it, so where the user says they live waits for them like the rest.
     stated: [...read.filter(fact => !proposed.includes(fact)), ...proposed],

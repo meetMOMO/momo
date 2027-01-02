@@ -117,3 +117,15 @@ test('繁体字 · 台湾和香港的写法都读回原来的句子', () => {
   expect(inTaiwan('头发很干净，看着聊天记录，计划和老板去吃面')).toBe('頭髮很乾淨，看著聊天紀錄，計畫和老闆去吃麵');
   expect(inHongKong('为什么说床里面没关系')).toBe('爲甚麼説牀裏面沒關係');
 });
+
+test.each([
+  ['今天的meeting开得我 totally speechless 老板一直在讲my performance', 'zh-CN'],
+  ['hi momo 今天好累啊 不想上班', 'zh-CN'],
+  ['what the hell 今天又加班到十点半 我真的服了', 'zh-CN'],
+  ['i人今天又被拉去 team building 了 救命', 'zh-CN'],
+  ['I live in 杭州市西湖区文三路', 'en'],
+  ['Can you teach me 怎么做红烧肉好吃', 'en'],
+  ['I met 陈小雨 and 李思远 at 西湖', 'en']
+])('007.6 · 大半是中文的话夹着英文，照样用中文回答 %s', (input, language) =>
+  expect(replyLanguage(input)).toBe(language)
+);

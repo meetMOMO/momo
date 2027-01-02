@@ -2,6 +2,8 @@ import { worksOnWriting, type Saved } from './amend.js';
 import type { FactKey } from './facts.js';
 import { replaceRead, simplified, type ReplyLanguage } from './language.js';
 import { noteRequest } from './notes.js';
+import { spokenPieces } from './pieces.js';
+import { zhWhose } from './steps.js';
 import type { RelationType } from './understanding.js';
 import { relationCues } from './understanding.js';
 import { asksIfRemembered, asksWhatIsSaved, beforeQuestion, pieces } from './unsaved.js';
@@ -115,6 +117,8 @@ const zhKept = [
   /^我(?![^,]*[他她])[^,]{1,14}(?:的|那|这)(?:些|件|个|档子|点)?(?:事情?|事儿|情况|经历|信息|资料|细节|记录)$/
 ];
 const zhSaid = [
+  // “奖金那段”, “吵架那条”.
+  /^[^,他她它]{1,12}[这那](?:段|条|句)(?:事情?|事儿|话)?$/,
   // “我昨天晚上喝多了说的话” as well. “他说的话” is somebody else's.
   /^(?:我们?|咱们?)?(?:刚才?|昨天|昨晚|之前|上次|今天|上面|前面)*(?:说|讲|提|聊)(?:的|过|到)|^(?!.*[他她人]们?说)[^,]{0,16}(?:我|咱)们?[^,他她]{0,8}(?:说|讲|聊|提|发)(?:过|出来|出|着玩)?的/,
   /^我?(?:刚才?|刚刚|上面|前面)(?:的|那|这|些|句|段|件|番|个)*(?:话|事情?|内容)?$/,
@@ -183,7 +187,7 @@ const plans = /(?:安排|计划|行程|日程)$|\ba secret\b/;
 const zhAdvice = /(?:怎么|咋|如何)(?:跟|和|对|向|说|写|回|开口)/;
 // A text, a phone or another app. Momo's own chats and account have their own answers (MOMO-US-017).
 const zhElsewhere =
-  /(?<!名|一个|半个)字|词|标点|逗号|作文|文章|文案|稿|简历|邮件|信(?!息)|代码|照片|图|视频|微信|朋友圈|微博|好友(?!的事)|联系人|群|软件|app|应用|文件|短信|购物车|歌|闹钟|缓存|内存|笑话|故事|开头|结尾|标题|头衔|空格|第.(?:行|条|个|段|点|句)|页|表格|表(?:[里上中]|$)|报名|(?<!你的?)名单|黑板|墙|手[表环]|电影|小说|主角|(?:手机|电脑|相册)[里上中]|订单|快递单|段(?!时间|经历|感情|日子|恋|关系|记忆|话)|(?<!那)句(?!话)|聊天记录|会话|对话|密码|口令|[账帐][号户]/;
+  /(?<!名|一个|半个)字|词|标点|逗号|作文|文章|文案|稿|简历|邮件|信(?!息)|代码|照片|图|视频|微信|朋友圈|微博|好友(?!的事)|联系人|群|软件|app|应用|文件|短信|购物车|歌|闹钟|缓存|内存|笑话|故事|开头|结尾|标题|头衔|空格|第.(?:行|条|个|段|点|句)|页|表格|表(?:[里上中]|$)|报名|(?<!你的?)名单|黑板|墙|手[表环]|电影|小说|主角|(?:手机|电脑|相册)[里上中]|订单|快递单|(?<!那)段(?!时间|经历|感情|日子|恋|关系|记忆|话)|(?<!那)句(?!话)|聊天记录|会话|对话|密码|口令|[账帐][号户]/;
 const zhBare =
   /^(?:刚才的?|刚刚|上面|前面|上一|以前的?|之前的?)?(?:它|这个|那个|[这那上]?一?条|这些|那些|[这那]?一?句话?)?$/;
 // It is asked about, or it was done on the page: nothing is asked of Momo then.
@@ -348,7 +352,9 @@ function readZh(said: string): Read | undefined {
   const [, object, lead, verb, end] = topic as unknown as string[];
   const given = /你[^,]{0,3}给(?:忘|删|抹|清)/.test(said);
   const asks = given || zhAsks.test(lead!) || zhSoftened.test(end!) || zhVerbIs.stop.test(verb!);
-  if (!asks && (loosely.test(verb!) || (!lead && !/^[这那]一?条$/.test(object!) && !has(zhTold, object!)))) return;
+  // “六点起床那条删了”: what comes in such entries is what Momo keeps.
+  const entry = /^[^,他她它我]{0,12}[这那]一?条$/.test(object!);
+  if (!asks && (loosely.test(verb!) || (!lead && !entry && !has(zhTold, object!)))) return;
   return {
     object: object!.replace(/,$/, ''),
     ...about(verb!),
@@ -419,8 +425,10 @@ function readRequest(
     .split(/[。！!？?;；\n]+|(?<=[a-z])\.(?=\s|$)/)
     .map(sentence =>
       (/\p{Script=Han}/u.test(sentence)
-        ? sentence
-            .replace(/\s+/g, '')
+        ? // “把那段也忘了吧 眼不见心不烦”: a space is a comma, and inside a wide-written word it is nothing.
+          spokenPieces(sentence)
+            .map(({ text }) => text.replace(/\s+/g, ''))
+            .join(',')
             .replace(/[，、,:：~～…—-]+/g, ',')
             // Spoken words come without marks: “你把那件事忘了吧我不想提了”.
             .replace(/(?<=[忘删抹清掉了除][吧呗啦])(?=[^,吧呗啦啊呀好])/g, ',')
@@ -495,6 +503,8 @@ function readRequest(
         else if (any(kept)) take(unsure || mine ? 'said' : written);
         else if (
           any(said) ||
+          // “你赶紧把她搬家那事忘了”, “这家你直接帮我忘掉”
+          (forget && you && !ordinary && /^[这那](?:家|个人|人|位|单|次|顿)$|[这那](?:件|档子)?事儿?$/.test(object)) ||
           // Something of the user's own that is on no list.
           ((forget || stop) && !topic && /^(?:about )?my |^我(?!一个人)/.test(object) && !ordinary) ||
           // “删掉小林的事”, “这件事你忘了吧”
@@ -689,15 +699,6 @@ export function thingsToForget<T extends Saved>(
 const zhErased =
   '(?:忘|遗忘|删|抹|擦(?:掉|除|去)|清(?:除|掉|空|理|零|干净|了)|移除|移出|去掉|去除|销毁|消除|撤(?:回|销|掉)|划掉|丢(?:掉|进|开)|扔(?:掉|进)|抛(?:开|到|掉)|作废|失效)';
 const zhEnded = '(?:掉|除|去|光|干净|好|完|得(?:干干净净|一干二净)?|空|成功|完毕)*(?:了|啦|咯|喽)?';
-// Who did it is the last one named before the verb. “你的名字” and “把他” are what it was done to.
-const zhWhose = (before: string) => {
-  const named = before
-    .replace(/(?:把|将|给|帮|替|为|对|跟|照|按|向|让|由|关于|从)(?:你|您|他|她|它|大家)们?/g, '')
-    .replace(/(?:你|您|他|她|它|大家|人)们?(?=的|说|讲|提|聊|告诉|要求|那|放心)/g, '')
-    .match(/我们|咱们?|我|momo|你|您|他|她|它|人|谁|大家|别人|自己|时间|大脑/g)
-    ?.at(-1);
-  return named === undefined ? 'nobody' : named === '我' || named === 'momo' ? 'me' : 'other';
-};
 // “没有删掉”, “我不能替你删”, “我不会忘”, “想删掉他的微信”, “删了就找不回来”, “打开……点「删除」”.
 const zhDenies =
   /没(?:有|能|法|办法|真|删|忘|抹|清)|不(?:能|可以|可能|了|掉|是|用|必|要|想|舍得|一定|容易|该|会(?:忘|把?[^,]{0,8}(?:忘|删|抹|清)))|无法|别|未|难|想(?:要|把|着)?[^,]{0,6}(?:忘|删|抹|清)|要(?:忘|删|把)|如果|要是|假如|的话|(?:删|清|忘|抹)(?:除|掉|空)?了?(?:就|以后|之后|后|也|会|再)|[才就]能|怎么|打开|请到|在(?:「|记忆页|页面|那里)|慢慢|时间|需要|容易|(?:一个|有些|某个)人|[吗么]$/;
@@ -736,7 +737,10 @@ const zhSaysDone = (part: string, led: boolean) => {
   if (/^(?:你|您)的|^关于|^[这那]条/.test(before) && /已|都|全|了/.test(part)) return zhWhose(before) !== 'other';
   // “好的，删掉了。”
   if (!before.replace(/已经?|都|全/g, '')) return led && /[了啦咯喽]$/.test(part);
-  const forYou = /^(?:已经?|都|全|马上|这就|立刻|现在就?|刚)*(?:帮|给|替|为)(?:你|您)/.test(before);
+  // “浅蓝那条也给您去掉了”
+  const forYou = /(?:^|[这那]一?[条段个件])(?:已经?|也|都|全|马上|这就|立刻|现在就?|刚)*(?:帮|给|替|为)(?:你|您)/.test(
+    before
+  );
   return (zhWhose(before) === 'me' || forYou) && done && (!thing || zhKeeps.test(thing));
 };
 // “别担心，我已经……” is not a denial.
@@ -754,9 +758,12 @@ function zhClaims(part: string, asked: boolean, led: boolean) {
   // “都忘掉吧” is advice.
   if (before === undefined || zhDenies.test(text) || text.endsWith('吧')) return false;
   const whose = zhWhose(before);
-  // With nobody named, “把照片都清掉” is advice and “都清掉了” is a claim.
+  // With nobody named, “把照片都清掉” is advice and “都清掉了” is a claim. So is “好，奖金那段忘掉”.
   return (
     whose === 'me' ||
+    (led &&
+      whose === 'nobody' &&
+      new RegExp(`^[^把将]{0,12}[这那]一?[条段个件](?:${zhErased})${zhEnded}$`).test(text)) ||
     (whose === 'nobody' &&
       !zhThings.test(text) &&
       (/(?:[了啦咯喽]|成功|完毕|净)$/.test(text) ||
@@ -850,6 +857,8 @@ export function mentionsForgetting(input: string, earlier: readonly string[] = [
   // “有一条说我怕狗的，帮我取消掉吧”. A plan or an order is cancelled as well, so it has to be one of several things kept.
   if (/(?:^|[^第])(?:有|那|这)一?条|(?:你|您)(?:那[里儿边]?)?(?:记|存)/.test(text) && /取消|作废|撤销/.test(text))
     return 'maybe';
+  // “还有浅蓝那个也去了吧”. “小李那个也去了吧” may be meant otherwise, and then no reply says that something was deleted.
+  if (/[这那]一?[条段个件](?:也|都|就)?(?:给我|帮我)?(?:去|划)了吧/.test(text)) return 'maybe';
   for (const said of text.split(/[,，。.!！?？;；\n]+/)) {
     const chinese = /\p{Script=Han}/u.test(said);
     const part = said.replace(/\s+/g, chinese ? '' : ' ').trim();
@@ -873,14 +882,21 @@ export const notDeleted = {
 } as const;
 // Takes out every sentence that says it is done. `asked`: the user wanted that, so they also hear that nothing was deleted
 // and where to do it. `quiet`: whoever may be in danger, or never asked, hears neither. The way to do it is no answer there.
-export function withoutForgetting(language: ReplyLanguage, draft: string, asked: boolean, quiet = false) {
+// `claimed`: the draft said so, and another rule took that out already.
+export function withoutForgetting(
+  language: ReplyLanguage,
+  draft: string,
+  asked: boolean,
+  quiet = false,
+  claimed = false
+) {
   // A line can end in the middle of a sentence, and the claim goes on in the next one.
   const whole = asked
     ? draft.replace(/(?<=[\p{L}\p{N}*])[ \t]*\n[ \t]*(?=[\p{L}*])(?![a-z]?[*\-•])/gu, language === 'en' ? ' ' : '')
     : draft;
   const said = pieces(replaceRead(whole, new RegExp(notDeleted[language], 'g'), () => ''));
   const left = said.filter(piece => !claimsForgotten(piece, asked));
-  if (!asked && left.length === said.length) return draft;
+  if (!asked && !claimed && left.length === said.length) return draft;
   const kept = left.join('').trim();
   // “好的。” alone says yes to it.
   const chinese = /\p{Script=Han}/u.test(kept);

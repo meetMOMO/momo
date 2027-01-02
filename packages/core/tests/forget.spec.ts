@@ -277,3 +277,37 @@ test('114.6 · 说的是另一个人、另一件事，就不点名', () => {
   expect(found('把面试那条删掉')).toEqual(['interview']);
   expect(found('忘掉我喜欢的颜色')).toEqual(['color']);
 });
+
+test('114.6 · 用空格代替标点，说「奖金那段也忘了吧」，也听得出是请它忘掉；别处的一段、一条不算', () => {
+  for (const text of [
+    '把奖金那段也忘了吧 眼不见心不烦',
+    '吵架那段你忘了吧',
+    '忘掉我的名字 我不想提了',
+    '早起跑步那条删了 以后不跑了',
+    '这家你直接帮我忘掉 一提就来气',
+    '你赶紧把他搬家那事忘了 就当我没说'
+  ])
+    expect(forgetRequest(text), text).toBeDefined();
+  for (const text of [
+    '把视频那段删了吧',
+    '朋友圈那条删了',
+    '你把那段背下来没',
+    '你怎么把那事忘了',
+    '她把那事忘了',
+    '你忘了带伞吧'
+  ])
+    expect(forgetRequest(text), text).toBeUndefined();
+});
+
+test('114.6 · 「那段忘掉」「给您去掉了」也是在说已经删了，劝人放下的话照发', () => {
+  const ask = '搬家那段也忘了吧';
+  expect(withoutForgetting('zh-CN', '好，搬家那段忘掉。早点躺下。', true)).toBe(`早点躺下。${notDeleted['zh-CN']}`);
+  expect(forgetRequest(ask)).toBe('said');
+  // “去了” may be meant otherwise, so only a reply that says it is deleted is changed.
+  for (const text of ['还有紫色那个也去了吧我这人没个准', '小李那个也去了吧'])
+    expect(mentionsForgetting(text), text).toBe('maybe');
+  expect(withoutForgetting('zh-CN', '您放心。紫色那条也给您去掉了。', false)).toBe(`您放心。${notDeleted['zh-CN']}`);
+  for (const draft of ['他去了，还带了水果。', '好好睡一觉，把烦心事忘掉。', '那个他也去了。'])
+    expect(withoutForgetting('zh-CN', draft, false), draft).toBe(draft);
+  expect(withoutForgetting('zh-CN', '好好睡一觉，把烦心事忘掉。', true)).toContain('把烦心事忘掉');
+});

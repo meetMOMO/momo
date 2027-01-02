@@ -328,3 +328,48 @@ test('说法指南 · 只开启生活习惯也能识别长期陈述，日常作�
   assert.equal(pending[0].proposal.value, '早上六点起床跑步');
   assert.deepEqual(asked, []);
 });
+
+test('111 · 说过爱吃和不吃什么，等确认后才算；口味变了，确认新的那条，旧的就结束', async t => {
+  const s = await understandingSetup(t);
+  const { a, say, act, memory, confirmAll } = s;
+  const shown = async () => (await traits(s)).map(c => [c.state, c.proposal.value]).sort();
+  for (const input of ['今天不吃榴莲', '同事不吃榴莲', '你说我要不要少吃榴莲', '男主说 我不吃榴莲'])
+    await say(input, await a.create());
+  assert.deepEqual(await shown(), []);
+  await say('我不爱吃榴莲 家里人都爱', await a.create());
+  // The same taste in other words is no second entry.
+  await say('我最讨厌吃榴莲了', await a.create());
+  assert.deepEqual(await shown(), [['proposed', '不爱吃榴莲']]);
+  await confirmAll();
+  await say('以前不爱吃榴莲 现在爱吃了', await a.create());
+  assert.deepEqual(await shown(), [
+    ['confirmed', '不爱吃榴莲'],
+    ['proposed', '现在爱吃榴莲']
+  ]);
+  await confirmAll();
+  assert.deepEqual(await shown(), [['confirmed', '现在爱吃榴莲']]);
+  assert.deepEqual(
+    (await memory()).about.traits.map(t => t.proposal.value),
+    ['现在爱吃榴莲']
+  );
+  // Neither page shows what is over, so its words are gone.
+  assert.deepEqual(await a.query(sql`select proposal from memory_items where kind='trait' and state='ended'`), [
+    { proposal: null }
+  ]);
+  // It can turn round once more, and a refusal leaves everything as it is.
+  await say('我不爱吃榴莲', await a.create());
+  const again = (await traits(s)).find(c => c.state === 'proposed');
+  assert.equal(again.proposal.value, '不爱吃榴莲');
+  assert.equal((await act(again, 'reject')).status, 200);
+  assert.deepEqual(await shown(), [['confirmed', '现在爱吃榴莲']]);
+  // What waited from before goes with it.
+  await say('我最爱喝奶茶', await a.create());
+  await say('奶茶戒了 改喝乌龙茶', await a.create());
+  const fresh = (await traits(s)).find(c => c.proposal.value.startsWith('改喝'));
+  assert.equal(fresh.proposal.value, '改喝乌龙茶，不喝奶茶了');
+  assert.equal((await act(fresh, 'confirm')).status, 200);
+  assert.deepEqual(await shown(), [
+    ['confirmed', '改喝乌龙茶，不喝奶茶了'],
+    ['confirmed', '现在爱吃榴莲']
+  ]);
+});

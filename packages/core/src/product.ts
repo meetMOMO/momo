@@ -548,8 +548,19 @@ function read(input: string) {
     ((elsewhere[language].test(compact) || elsewhere[1].test(text)) && !aboutMomo[language].test(compact));
   return { compact, language, has, ordinary } as const;
 }
+// “你平时会记我说的话？”, “我讲的话你是不是全都记着啊”: the whole message asks whether everything is kept.
+const keepsAll = [
+  /^(?:那么?|对了|话说|所以)?(?:你|您|momo)(?:平时|平常|一直|以后|会不会|会|是不是|都|全|真的?)*[记存留录](?:着|下来?|录|住)?我(?:平时|平常)?(?:[跟和对]你)?[说讲聊发]过?的?(?:每句话|话|东西|事|内容)?(?:[吗么吧不]|没有?)?[啊呀呢]?$/,
+  /^(?:那么?|对了|话说|所以)?我(?:平时|平常)?(?:[跟和对]你)?[说讲聊发]过?的(?:每一?句话?|话|东西|事|内容)?(?:你|您|momo)(?:平时|平常|一直|以后|会不会|会|是不是|都|全|真的?)+[记存留录](?:着|下来?|录|住)?(?:[吗么吧不]|没有?)?[啊呀呢]?$/
+];
+const asksIfAllKept = (input: string) => {
+  const text = simplified(input.normalize('NFKC')).toLowerCase().trim();
+  if (text.length > 40) return false;
+  const said = text.replace(/[\s,，。.!！?？~～…]+/g, '');
+  return keepsAll.some(rule => rule.test(said)) && /[?？]$|是不是|会不会|[吗么吧不没有][啊呀呢]?$/.test(text);
+};
 export function productQuestion(input: string, before: readonly string[] = []): ProductQuestion | undefined {
-  const found = ruledQuestion(input);
+  const found = ruledQuestion(input) ?? (asksIfAllKept(input) ? { topic: 'kept', asked: false } : undefined);
   // “你不会告诉别人吧” names neither Momo nor a chat, and the answer is who can read along.
   if ((found && found.topic !== 'unknown') || !asksForSecrecy(input, before) || inDistress(input)) return found;
   const feeling = feelingIn(input.normalize('NFKC'));

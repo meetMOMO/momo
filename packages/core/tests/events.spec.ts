@@ -7,7 +7,8 @@ import {
   mayRecallEvent,
   overlaps,
   resolveDate,
-  sharing
+  sharing,
+  spokenDay
 } from '../dist/index.js';
 
 const zone = 'Asia/Shanghai';
@@ -29,6 +30,12 @@ test('106 · 日期按原消息时区解析，只接受即将到来的日期', (
   expect(resolveDate('next Saturday', at, zone)).toBe('2026-12-26');
   // 23:30 on Thursday in Los Angeles is already Friday in Shanghai.
   expect(resolveDate('明天', new Date('2026-12-18T07:30:00Z'), 'America/Los_Angeles')).toBe('2026-12-18');
+});
+
+test('106.8 · 冬至和跨年那天也算得出来，冬至每年不一样', () => {
+  expect(spokenDay('冬至', at, zone, false)).toBe('2026-12-22');
+  expect(spokenDay('冬至', new Date('2028-12-01T02:00:00Z'), zone, false)).toBe('2028-12-21');
+  expect(spokenDay('跨年夜', at, zone, false)).toBe('2026-12-31');
 });
 
 test('106 · 安排按中文相邻字或完整英文词匹配，不会把英文日常消息认成演唱会', () => {
@@ -418,6 +425,7 @@ test('106.1 · 一句话里的两件安排各成一个候选', () => {
   expect(eventProposals('5号搬家', new Date('2027-01-20T04:00:00Z'), zone)).toEqual([]);
   expect(eventProposals('5号要交房租', new Date('2027-12-20T04:00:00Z'), zone)[0]?.proposal.date).toBe('2028-01-05');
 });
+
 test.each([
   '我的面试在下周三',
   '圣诞节我们去滑雪',
@@ -684,3 +692,17 @@ test.each([
 ])('106.1 · 换个说法讲安排，也成为候选：%s', (input, date, title) =>
   expect(plans(input)).toMatchObject([{ date, title }])
 );
+
+test('106.8 · 半夜说的「明天」，是睡醒以后的那天', () => {
+  // 02:30 on Friday 2026-12-18 in Shanghai.
+  const night = new Date('2026-12-17T18:30:00Z');
+  expect(resolveDate('今天', night, zone)).toBe('2026-12-18');
+  expect(resolveDate('明天', night, zone)).toBe('2026-12-18');
+  // This one is counted from the date, also by whoever works at night.
+  expect(resolveDate('后天', night, zone)).toBe('2026-12-20');
+  expect(resolveDate('tomorrow', night, zone)).toBe('2026-12-18');
+  expect(spokenDay('明早', night, zone, false)).toBe('2026-12-18');
+  // From five on the day has begun.
+  expect(resolveDate('明天', new Date('2026-12-17T21:00:00Z'), zone)).toBe('2026-12-19');
+  expect(resolveDate('明天', new Date('2026-12-17T15:59:00Z'), zone)).toBe('2026-12-18');
+});

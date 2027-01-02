@@ -38,8 +38,13 @@ const sentFor = new RegExp(
 );
 
 // What people are called in more than three characters: 小熊维尼, 欧阳娜娜, 关小雨老师.
-const surname =
+export const surname =
   '(?:欧阳|上官|司马|诸葛|慕容|令狐|皇甫|[王李张刘陈杨赵黄周吴徐孙胡朱高林何郭马罗梁宋郑谢韩唐冯董萧程曹袁邓许傅沈曾彭吕苏卢蒋蔡贾丁魏薛叶阎余潘杜夏钟汪田任姜范方石姚谭廖邹熊金陆郝孔白崔康毛邱秦江史顾侯邵孟龙万段雷钱汤尹黎武乔贺赖龚庞樊兰殷洪翁庄严牛芦俞章鲁葛韦毕聂柳邢岳梅莫骆覃柯阮丘伍苗祁耿倪颜尤冉褚齐]|于(?!是))';
+// Characters that are in many names and in no chore.
+export const inNames =
+  '柚星晴雨月云雪霜露雾霖溪河湖海江川峰岚林森木树叶花草竹兰梅菊荷莲桃杏梨李橙柠檬莓果瓜豆米糯麦谷芽苗糖茶奶酪蜜饼糕团圆汤子鱼鸟猫狗兔熊虎龙凤鹿鹤鲸鹏燕雀蝶萤狐狸羊琪瑶琳琅玉珠玲珑瑾瑜璇萱蓉芙芸芷若薇蕾茜' +
+  '茉莉娜婷娟妮妍姗婉嫣轩宇浩辰晓昕昊旭阳晖曦墨青蓝紫彤丹诺哲睿俊杰磊鑫淼涵雅欣怡悦佳嘉可宁安然夏秋冬南北野舟瓷沐知忆梓一国建志强伟芳敏艳军涛霞桂英铭凡鸣凯博辉斌彬毅琴琦琛璐瑞皓祺禹翔菲蕊萌萍豪逸锋韵颖馨' +
+  '麟栀楠桐樱沁泽洛淇渊澜灿煜熙玥珂珊铁柱';
 const fullName = new RegExp(`^${surname}\\p{Script=Han}{1,2}$`, 'u');
 const called = new RegExp(
   `^(?:${[
@@ -49,8 +54,7 @@ const called = new RegExp(
     '(?:\\p{Script=Han}{1,2}|[a-z]+)(?:[哥姐叔姨爷]|哥哥|姐姐|大人|宝宝|宝贝)|(\\p{Script=Han})\\1',
     // Whole words, and characters that are in many names and in no chore.
     '(?:爸爸|妈妈|哥哥|姐姐|弟弟|妹妹|爷爷|奶奶|叔叔|阿姨|老[公婆师板]|老板娘|先生|女士|同学|学[长姐弟妹霸]|师[父傅兄姐弟妹]|[队班船]长|管理员|主人|陛下|殿下|皇上|娘娘|[王少]爷|少侠|女[王皇神侠]|男神|[王公]子|公主|仙[女子]|天使|美女|帅哥|亲爱的|宝[贝宝]|吃货|胖[子虎]|跳跳虎|开心果|泡芙|布丁|听[雨风]|十[一三])',
-    '[柚星晴雨月云雪霜露雾霖溪河湖海江川峰岚林森木树叶花草竹兰梅菊荷莲桃杏梨李橙柠檬莓果瓜豆米糯麦谷芽苗糖茶奶酪蜜饼糕团圆汤子鱼鸟猫狗兔熊虎龙凤鹿鹤鲸鹏燕雀蝶萤狐狸羊琪瑶琳琅玉珠玲珑瑾瑜璇萱蓉芙芸芷若薇蕾茜茉莉娜婷娟妮妍姗婉嫣轩宇浩辰晓昕昊旭阳晖曦墨青蓝紫彤丹诺哲睿俊杰磊鑫淼涵雅欣怡悦佳嘉可宁安然夏秋冬南北野舟瓷沐知忆' +
-      '梓一国建志强伟芳敏艳军涛霞桂英铭凡鸣凯博辉斌彬毅琴琦琛璐瑞皓祺禹翔菲蕊萌萍豪逸锋韵颖馨麟栀楠桐樱沁泽洛淇渊澜灿煜熙玥珂珊铁柱]{2,3}',
+    `[${inNames}]{2,3}`,
     "[a-z]+(?:[ '-][a-z]+)*"
   ].join('|')})$`,
   'iu'
@@ -203,13 +207,17 @@ export function declaredName(typed: string, afterOthers = false) {
     .replace(/(?<![~])~{1,9}$/, '')
     .replace(/[你您]呢$/, '')
     .replace(
-      /^(?:(?:大家|[你您]们?)好[啊呀]?|嗨|哈喽|hi|hello|嗯|那[个個]|不[过過]|但是?){1,2} ?(?=[我俺你您叫喊])/i,
+      /^(?:(?:大家|[你您]们?)好[啊呀]?|嗨|哈喽|hi|hello|嗯|那[个個]|不[过過]|但是?|对了|话说|然后|还有|反正|[行啊哦诶欸哎]){1,3} ?(?=[我俺你您叫喊以])/i,
       ''
     )
     .replace(/^(?:俺|我[个個](?=名))/, '我');
   // “我叫王建国今年六十八了” without a pause: 今年 is in nobody's name.
   const age = whole.search(/今年(?:才|刚|都|已经|快)?[\d一二三四五六七八九十]/);
-  const said = age > 0 ? whole.slice(0, age) : whole;
+  // “你就叫我老梁吧我住得不远”: the permission ends it where no mark does. “叫我阿宁 Nina 不用了”: so does another name.
+  const ends =
+    /^.{0,6}[叫喊]我.{1,5}?(?:[就也](?:行|好|可以|成)|吧)(?=\p{Script=Han})(?![了啦哦啊呀嘛呗哈的])/u.exec(whole) ??
+    /^.{0,6}[叫喊]我\p{Script=Han}{2,4}(?= [a-z])/iu.exec(whole);
+  const said = age > 0 ? whole.slice(0, age) : (ends?.[0] ?? whole);
   const calls = /[叫喊]我|称呼我/.test(said);
   if (afterOthers && byOthers.test(said) && !permission.test(said)) return;
   const text = calls || /^(?:请|帮我)把/.test(said) ? said.replace(permission, '').trimEnd() : said;

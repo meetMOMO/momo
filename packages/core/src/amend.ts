@@ -11,9 +11,12 @@ import {
   valid
 } from './events.js';
 import { proposals } from './facts.js';
-import { asWritten, simplified, type ReplyLanguage } from './language.js';
+import { asWritten, asYouAndMe, simplified, type ReplyLanguage } from './language.js';
 import { noteProblem, noteRequest } from './notes.js';
 import { canonicalColor, colorMention, colorStatement, englishPreference } from './preferences.js';
+import { respelled, respeltChar } from './kin.js';
+import { spokenPieces } from './pieces.js';
+import { visitForHealth } from './plans.js';
 import { personLabelAllowed, relationCues, relationEn, relationZh } from './understanding.js';
 import { unsavedKind } from './unsaved.js';
 
@@ -37,7 +40,12 @@ export type Amendment =
 // How many things a question may name.
 const most = 5;
 // “1 月 9 号” is one word, although a space before a Chinese character usually ends a clause. “哦不对，” is “不对，”.
-const plainText = (input: string) => withoutStart(simplified(input.normalize('NFKC')));
+// “你记的对吗” behind a correction asks whether Momo has it, and doubts nothing.
+const plainText = (input: string) =>
+  withoutStart(asYouAndMe(simplified(input.normalize('NFKC')))).replace(
+    /[\s,，。]你(?:那[边儿]?)?记得?的?(?:可对|对[吗不没]|对不对)[?？]?$/,
+    ''
+  );
 const withoutStart = (text: string) =>
   text
     .trim()
@@ -563,7 +571,9 @@ function amended(text: string, saved: readonly Saved[], at: Date, zone: string |
   const settle = (changes: Change[]): Amendment | undefined => {
     const unique = changes.filter((c, i) => changes.findIndex(d => d.target.id === c.target.id) === i);
     // The new words are the same for each of them. What may not be kept of one is not repeated for any.
-    if (unique.some(change => changeProblem(change) === 'sensitive')) {
+    const never = (change: Change) =>
+      changeProblem(change) === 'sensitive' || (change.field === 'title' && visitForHealth(change.after, text));
+    if (unique.some(never)) {
       // Only a plan or a note can be put on hold. A person cannot, and none is called what is never kept.
       const things = unique
         .filter(({ target }) => target.kind !== 'person')
@@ -578,6 +588,16 @@ function amended(text: string, saved: readonly Saved[], at: Date, zone: string |
   };
   const events = saved.filter(item => item.kind === 'event');
   const people = saved.filter(item => item.kind === 'person');
+  // “不是彬，是文武斌的斌” about somebody who is saved.
+  const named = people.flatMap(({ id, name, relation }) => (name ? [{ id, name, relation }] : []));
+  const rename = ({ id, name: before }: { id: string; name: string }, after: string) =>
+    settle(personLabelAllowed(after) ? [{ target: { kind: 'person', id }, field: 'name', before, after }] : []);
+  const char = respeltChar(
+    text,
+    named.map(({ name }) => name)
+  );
+  const whose = named.filter(({ name }) => name === char?.name);
+  if (char && whose.length === 1) return rename(whose[0]!, char.now);
   if (zone && new RegExp(dateWord.source, 'iu').test(text)) {
     const moved = settle(dates(text, events, people, slipped, at, zone));
     if (moved) return moved;
@@ -693,6 +713,9 @@ function amended(text: string, saved: readonly Saved[], at: Date, zone: string |
       );
       if (found) return found;
     }
+  // “同事名字写错了，是裘然”: another first letter, and it is said whose name it is.
+  const other = slipped && !denied.length && /名字|姓名/.test(text) && !own.test(text) && respelled(text, named);
+  if (other) return rename(other, other.now);
 }
 
 // The answer to “要改成……吗”, and nothing longer: a sentence about something else leaves the question open.
@@ -719,6 +742,20 @@ export function amendAnswer(input: string): 'yes' | 'no' | undefined {
     )
   )
     return 'no';
+}
+
+// To “要取消……吗” “取消” is a yes.
+export function offAnswer(input: string) {
+  const text = simplified(input.normalize('NFKC')).replace(/[,，。.!！~～\s]+/g, '');
+  if (/^(?:对|嗯+|好)?(?:取消|cancelit)(?:吧|掉|了|它)?$/i.test(text)) return 'yes';
+  return /^先?(?:别|不用?|不要|没)取消/.test(text) ? 'no' : amendAnswer(input);
+}
+// “唉 取消 人家都忙成那样了” is one as well, right behind that question. Anywhere else it may be about anything.
+const justCancel = /^(?:对|嗯|好|那)?(?:就)?取消(?:吧|掉|了|它)?$/;
+const noCancel = /(?:别|不用?|不要|没[有说]?|不是|谁说|什么).{0,4}取消|取消什么|(?:[吗呢]|[好行对]不[好行对])$/;
+export function alsoCancels(input: string) {
+  const said = spokenPieces(simplified(input.normalize('NFKC'))).map(({ text }) => text);
+  return said.some(one => justCancel.test(one)) && !said.some(one => noCancel.test(one));
 }
 
 // ── What was misstated about the user ─────────────────────────────────────────────────────────────────────────
@@ -945,9 +982,9 @@ export function colorInText(input: string, stored?: string | null) {
   });
 }
 // `earlier`: what the user wrote before in this conversation, latest last. Right after “帮我写个通知”, “时间不是周六，是周日” is
-// about the notice, unless it says that something was wrong.
+// about the notice, unless it says that something was wrong. “你那边能改吗” behind it asks Momo to put it right and doubts nothing.
 export const mentionsCorrecting = (input: string, earlier: readonly string[] = []): boolean => {
-  const text = plainText(input);
+  const text = plainText(input).replace(/(?:你[那这]?[边儿]?)?(?:能|可以|好)改(?:一下|过来)?[吗不]?$/, '');
   if (editing.test(text)) return false;
   if (slip.test(text)) return !notMine.test(text);
   if (!mayAmend(text)) return false;
@@ -963,6 +1000,8 @@ export type NamedChange = Change & { label: string };
 export type AmendOutcome =
   | { kind: 'ask' | 'done' | 'byhand'; change: NamedChange }
   | { kind: 'which' | 'all'; changes: NamedChange[] }
+  // A confirmed plan that somebody says is off. `notes`: what they asked to have remembered about it, which is over with it.
+  | { kind: 'off' | 'dropped'; title: string; date: string; notes?: readonly string[] }
   | { kind: 'kept' }
   // What the question was about has changed since, or was decided elsewhere.
   | { kind: 'gone' }
@@ -1007,6 +1046,10 @@ const result = (change: NamedChange, language: ReplyLanguage) => {
       ? `「${change.label}」是你的${to}`
       : `「${to}」`;
 };
+// How the answer begins once something was called off or put right.
+const cancelledMarks = ['取消了，', 'Cancelled: '] as const;
+const changedMarks = ['改好了，', 'Changed: '] as const;
+export const doneMarks = [...cancelledMarks, ...changedMarks, '都改好了：'];
 const withheldZh = '新的内容没有存。健康、财务、证件、联系方式、密码和开门的码这类敏感信息我都不保存。';
 const withheldEn =
   'I did not keep the new version. Health, finances, identity numbers, contact details, passwords, door codes and other sensitive information are never kept.';
@@ -1021,11 +1064,34 @@ export function amendReply(language: ReplyLanguage, outcome: AmendOutcome) {
       return en
         ? `Which one do you mean? ${outcome.changes.map((c, i) => `${i + 1}. Change ${changeText(c, language)}.`).join(' ')} Say “the first” and I will change that one. Until then nothing changes.`
         : `你说的是哪一件？${outcome.changes.map((c, i) => `${i + 1}. ${changeText(c, language)}。`).join('')}说「第一件」我就改那一件，没说之前都不动。`;
+    case 'off': {
+      const day = changeValue('date', outcome.date, language);
+      return en
+        ? `Should I cancel “${outcome.title}” on ${day}? Say “yes” and I will cancel it. Until then it stays. You can also decide under “Memory & data”.`
+        : `要取消 ${day}的「${outcome.title}」吗？回「对」我就取消，没回之前还在。也可以在「记忆与数据」里决定。`;
+    }
+    case 'dropped': {
+      const day = changeValue('date', outcome.date, language);
+      const notes = outcome.notes ?? [];
+      if (en)
+        return `${cancelledMarks[1]}“${outcome.title}” on ${day} no longer counts as a plan.${
+          notes.length
+            ? ` The plan in what you asked me to remember, ${notes.map(text => `“${text}”`).join(' and ')}, no longer counts either. You can delete those words under “Memory & data”.`
+            : ''
+        }`;
+      return `${cancelledMarks[0]}${day}的「${outcome.title}」不再算你的安排。${
+        notes.length
+          ? `你让我记住的${notes.map(text => `「${text}」`).join('和')}也不再当成要做的事，想删掉就到「记忆与数据」。`
+          : ''
+      }`;
+    }
     case 'done':
-      return en ? `Changed: ${result(outcome.change, language)}.` : `改好了，${result(outcome.change, language)}。`;
+      return en
+        ? `${changedMarks[1]}${result(outcome.change, language)}.`
+        : `${changedMarks[0]}${result(outcome.change, language)}。`;
     case 'all':
       return en
-        ? `Changed: ${outcome.changes.map(c => result(c, language)).join('; ')}.`
+        ? `${changedMarks[1]}${outcome.changes.map(c => result(c, language)).join('; ')}.`
         : `都改好了：${outcome.changes.map(c => result(c, language)).join('；')}。`;
     case 'kept':
       return en ? 'All right, I left it as it was.' : '好，那就不改，还是原来的。';
@@ -1049,9 +1115,40 @@ export function amendReply(language: ReplyLanguage, outcome: AmendOutcome) {
         : `${withheldZh}你说的是哪一件？${outcome.befores.map((text, i) => `${i + 1}. 「${text}」。`).join('')}说「第一件」我就先停用那一件，没说之前都不动。`;
   }
 }
+// The same question in one sentence, for the end of a reply that answers what happened: “周五那场球我不去了 室友出车祸了”.
+export function offQuestion(language: ReplyLanguage, { title, date }: { title: string; date: string }) {
+  const day = changeValue('date', date, language);
+  return language === 'en'
+    ? `Should I cancel “${title}” on ${day}? Say “yes” and I will cancel it.`
+    : `要取消 ${day}的「${title}」吗？回「对」我就取消。`;
+}
+// The same for one thing that was put right, behind a reply to the rest of the message.
+export function changeQuestion(language: ReplyLanguage, change: NamedChange) {
+  return language === 'en'
+    ? `Should I change ${changeText(change, language)}? Say “yes” and I will change it.`
+    : `要把${changeText(change, language)}吗？回「对」我就改。`;
+}
+// “说错了 是晓云不是晓芸 我打字从来不看屏幕”: they say more than what was wrong, and that wants an answer as well. How they found out is no more.
+const aboutIt =
+  /是|不叫|应该|才对|[错混岔反]|改|更正|纠正|口误|瞎说|不对|[记存谢]|麻烦|不好意思|对不起|抱歉|刚才|刚刚|[看问查翻]了|短信|通知|日历|不变|没变|照[旧常]|一样|[哈嘿呵嘻]{3}|\b(?:not|(?:it|that|s?he)(?:['’]?s| is| was)|wrong|typo|mistake|meant|misspoke|mistyped|correction|change|fix|check(?:ed)?|thanks?|sorry)\b/i;
+export const saysMoreThanIt = (input: string) =>
+  spokenPieces(simplified(input.normalize('NFKC'))).some(
+    ({ text }) =>
+      !aboutIt.test(text) &&
+      text.search(dateWord) < 0 &&
+      (text.match(/\p{Script=Han}/gu)?.length ?? 0) + text.split(' ').length > 4
+  );
 // Whether a reply asked about a change, so that “对” or “第一件” after it is never left to a model.
-export function amendAsked(reply: string): 'ask' | 'which' | undefined {
-  if (/^要把.*回「对」我就改|^Should I change .* Say “yes” and I will\./s.test(reply)) return 'ask';
+export function amendAsked(reply: string): 'ask' | 'which' | 'off' | undefined {
+  const from = (...starts: string[]) => reply.slice(Math.max(...starts.map(start => reply.lastIndexOf(start)), 0));
+  const end = from('要取消 ', 'Should I cancel ');
+  if (/^要取消 .*回「对」我就取消|^Should I cancel .* Say “yes” and I will cancel/s.test(end)) return 'off';
+  if (
+    /^要把.*回「对」我就改|^Should I change .* Say “yes” and I will(?:\.| change)/s.test(
+      from('要把', 'Should I change ')
+    )
+  )
+    return 'ask';
   // The question may come after what was left out, and its choices before how to answer.
   const asks = (kept: string, question: string, answer: string) => {
     const at = reply.startsWith(kept) ? reply.indexOf(question, kept.length) : reply.startsWith(question) ? 0 : -1;

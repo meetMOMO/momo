@@ -1,5 +1,5 @@
 // MOMO-US-106: which days a question about the user's own plans asks for. Pure functions, like the rules in events.ts.
-import { localDate, shiftDate, spokenDay, spokenNumber } from './events.js';
+import { localDate, shiftDate, spokenDay, spokenNumber, untilTomorrow } from './events.js';
 import { simplified, withoutGaps } from './language.js';
 
 // Calendar days, both included. Without an end, everything that is still to come.
@@ -7,7 +7,7 @@ export type Days = { from: string; to?: string };
 
 const number = '(?:\\d{1,2}|[一二两三四五六七八九十]{1,3})';
 const zhDay = new RegExp(
-  `^(?:大后天|[今明后](?:[天日晚早]|儿个?)|(?:这个?|本|下个?|下下个?)?周[一二三四五六日天]|${number}天(?:以|之)?后|(?:${number}月)?${number}[日号]|元旦节?|情人节|平安夜|圣诞节?)`
+  `^(?:大后天|[今明后](?:[天日晚早]|儿个?)|(?:这个?|本|下个?|下下个?)?周[一二三四五六日天]|${number}天(?:以|之)?后|(?:${number}月)?${number}[日号]|元旦节?|情人节|冬至|平安夜|圣诞节?)`
 );
 const zhWeek = /^(这个?|本|下下个?|下个?)?周(末)?/;
 const zhMonth = /^(这个?|本|下个?)月/;
@@ -142,7 +142,8 @@ function whenDays(when: RegExpExecArray, at: Date, zone: string): Days | undefin
     const ahead = when[5] === 'next' ? 1 : 0;
     return when[6] === 'month' ? monthDays(today, ahead) : weekDays(today, ahead, when[6] === 'weekend');
   }
-  const near = when[1] ? 2 : when[2] ? Number(when[2] === 'tomorrow') : undefined;
+  const next = untilTomorrow(at, zone);
+  const near = when[1] ? 2 : when[2] ? (when[2] === 'tomorrow' ? next : 0) : undefined;
   const date =
     near === undefined ? when[4] && spokenDay(`${when[3] ?? 'on'} ${when[4]}`, at, zone, true) : shiftDate(today, near);
   return date ? { from: date, to: date } : when[4] ? undefined : { from: today };
@@ -244,7 +245,7 @@ function daysIn(clause: string, at: Date, zone: string): Days | undefined {
     .replace(/(\d{1,2})(?=(?:到|至|-)\d{1,2}[日号])/g, '$1号')
     .replace(/(周[一二三四五六日天][到至-])(?=[一二三四五六日天])/g, '$1周');
   for (let i = 0; i < clause.length && i < 80; i++) {
-    if (!/[大今明后这本下周元情平圣跨月从现最近接未往过\d一二两三四五六七八九十]/.test(clause[i]!)) continue;
+    if (!/[大今明后这本下周元情冬平圣跨月从现最近接未往过\d一二两三四五六七八九十]/.test(clause[i]!)) continue;
     const rest = clause.slice(i);
     const found = chineseDays(rest, at, zone) ?? moreChineseDays(rest, at, zone);
     if (!found) continue;
@@ -288,8 +289,9 @@ function englishDays(clause: string, at: Date, zone: string): Days | undefined {
   return first && to && to > first.from ? { from: first.from, to } : first;
 }
 
+// “后天我还有什么”, “就这两件事吧” and “练车几点来着” name no plan. “这周有什么新歌” asks for something else.
 const zhOwn =
-  /安排|按排|行程|日程|计划|档期|有[^没,]{0,5}事|(?:没|冇)[^,]{0,3}事|有东西|[约排定订](?:了|好|过|人|着)|答应|得闲|闲不闲|闲[吗么着]|有空|没空|空[着不的]|占|满[不吗了]|忙不忙|忙[吗么]|撞[期车]|有(?:没有|什么)?(?:事|约)|(?:要|得|打算|本来|准备)[^,]{0,4}[干做办忙](?:些|点)?(?:什么|嘛)(?=$|来着|[呀啊呢的吗了]|事)/;
+  /有(?:些|点|个|的)?什么(?=$|来着|[呀啊呢的吗了])|[几一两]件事|几点(?:的|开始|去|到|见|集合)?来着|排[了着]?什么|安排|按排|行程|日程|计划|档期|有[^没,]{0,5}事|(?:没|冇)[^,]{0,3}事|有东西|[约排定订](?:了|好|过|人|着)|答应|得闲|闲不闲|闲[吗么着]|有空|没空|空[着不的]|占|满[不吗了]|忙不忙|忙[吗么]|撞[期车]|有(?:没有|什么)?(?:事|约)|(?:要|得|打算|本来|准备)[^,]{0,4}[干做办忙](?:些|点)?(?:什么|嘛)(?=$|来着|[呀啊呢的吗了]|事)/;
 const zhAsks =
   /[吗么]|没(?:有)?[呀啊呢的]{0,2}$|吧$|什么|哪|几[个件]|谁|来着|有没有|有没得|是不是|[忙空闲满]不[忙空闲满]|得不得|[^不]不$|未$|帮我(?:再|先)?[看查翻念报]|[看查翻念报]一?[下眼]|忘了|^(?:查|报)|我(?:这边|自己)?的(?:行程|日程|安排)$/;
 const zhFrames =
@@ -359,7 +361,7 @@ export function dayAhead(input: string, at: Date, zone: string): string | undefi
     const when = enWhen.exec(clause);
     if (when) {
       const rest = `${clause.slice(0, when.index)}${clause.slice(when.index + when[0].length)}`.trim();
-      if (enFeels.test(rest) && when[2] === 'tomorrow') return shiftDate(localDate(at, zone), 1);
+      if (enFeels.test(rest) && when[2] === 'tomorrow') return shiftDate(localDate(at, zone), untilTomorrow(at, zone));
       continue;
     }
     let rest = clause.replace(/^(?:我|一?想到|一?想起)+/, '');

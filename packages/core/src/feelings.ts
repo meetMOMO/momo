@@ -1,5 +1,6 @@
 import { aboutOthers, factClauses, foundHome, foundJob } from './facts.js';
 import { simplified } from './language.js';
+import { spokenPieces } from './pieces.js';
 
 // Feelings and news that name no emotion word (“分手了”, “我升职了”). Each pattern is anchored to one clause and allows
 // only the user or a dropped subject in front, so a negation, a question or someone else's news never matches.
@@ -19,7 +20,7 @@ const leftFor =
 const mourning = /丧|葬|殡|墓|坟|火化|守灵|后事|最后|去世|过世|天堂|一路走好|想[他她它]|想念/;
 const pet = '(?:小|老)?(?:猫咪|猫猫|猫|狗狗|狗子|狗|兔子|仓鼠|鹦鹉)';
 const exam =
-  '(?:面试|考试|笔试|考研|考公|考编|期末|补考|答辩|科目[一二三四]|驾照|比赛|创业|申请|手术)(?:又|还是|居然|竟然|也|都|最后)?';
+  '(?:面试|[终初复一二三]面|考试|笔试|复试|考研|考公|考编|期末|补考|答辩|科目[一二三四]|驾照|比赛|创业|申请|手术)(?:又|还是|居然|竟然|也|都|最后)?';
 
 // The user's own state, said outright.
 const feeling = new RegExp(
@@ -69,7 +70,8 @@ const triumph = new RegExp(
     '拿到了?[^,]{0,10}?(?:offer|录取|驾照|奖|证书|冠军|第一)',
     '收到了?[^,]{0,10}?(?:offer|录取)',
     '被[^,没不]{0,10}?录取了',
-    `${exam}(?:终于|总算|顺利)?(?:过了|通过了|考过了|上岸了|考上了)`,
+    // “水务公司终面过了”: whose interview it was is not said, and nobody else is named.
+    `(?:(?![^,]{0,6}(?:他|她|朋友|同学|同事))[\\p{Script=Han}]{1,8}(?:公司|单位|学校|大学|局|厂|院))?${exam}(?:终于|总算|顺利)?(?:过了|通过了|考过了|上岸了|考上了)`,
     // A bare “我毕业了” or “我结婚了” is usually background, not today's news.
     '(?<=今天|刚|终于|总算|顺利)(?:毕业|结婚|领证|订婚)了'
   ]
@@ -105,3 +107,60 @@ export function reportsHardship(input: string) {
 }
 export const reportsTriumph = (input: string) =>
   !contrast.test(input) && some(input, triumph, foundJob, foundHome, englishTriumph);
+
+// MOMO-US-005: “你别问 让我说两句”, “不用劝我 听着就行”, “一下问这么多 头都晕了”. No questions and no advice, until they ask for
+// something. Each pattern takes a whole piece of the message, so what somebody else says or should do is not meant.
+const lead =
+  '^(?:先|那|就|也|都|啥|唉|哎呀?|好了|行了|算了|拜托|求你|麻烦|momo|今天|现在|这会儿?|你|请|能不能|可不可以)*';
+const close = '(?:了|啊|呀|哈|哦|嘛|吧|呢|啦|行吗|好吗|好不好|行不行)*$';
+const dont =
+  '(?:别|不要|不用|不必|不需要|甭|不想让|少|唔好|唔使)(?:你|再|老|总|急着|忙着|先|一直|光|跟我|给我|对我|帮我|替我|为我|着急)*';
+const speak = '(?:说|讲|骂|念叨|叨叨|唠叨|唠|吐槽|发泄)';
+const awhile = '(?:完|会儿?|一会儿?|[两几]句|个够)';
+const heard = [
+  `${lead}(?:什么)?${dont}(?:追问|多问|问)(?:我|问题|[两几]句|这个|这些|(?:那么|这么)多|东问西问)*${close}`,
+  // “别问她叫什么”, “别问我怎么不回家过年”.
+  `${lead}${dont}问(?:我|咱|她|他|这|那).{1,14}$`,
+  `${lead}${dont}(?:劝|开导|安慰|哄|分析|说教|教育|教|评价|评论|批评|出招|支招|出主意|想办法|想辙|讲(?:大)?道理|讲方法|灌鸡汤|打鸡血|指点)(?:我|咱|俺)*${close}`,
+  `${lead}(?:只|光|陪我|在旁边)*听(?:着|听)?(?:我|你)?${speak}?${awhile}?(?:就|就好|就行|就成|就可以|就够)+${close}`,
+  `${lead}(?:只|光|陪我|好好|安静地?)+听着${close}`,
+  `${lead}(?:只|光|陪我)*听我${speak}${awhile}${close}`,
+  `${lead}让我(?:自己)?(?:先|好好|安静地?)*(?:${speak}${awhile}|缓缓|缓一?会儿?|缓一缓)${close}`,
+  `${lead}我(?:自己)?(?:只是|只|就是|就)想?(?:安静地?)?(?:说说|讲讲|唠唠|念叨念叨|说出来|${speak}(?:会儿?|[两几]句)|吐个?槽|吐槽一下|发个?牢骚|发泄一下)(?:而已|罢了)?${close}`,
+  '^我[说讲]你听(?:着|就行|就好)?$',
+  `^(?:我)?(?:不想|懒得|没力气)(?:再)?回?答(?:你)?(?:的)?(?:问题|这些)${close}`,
+  `^(?:你|momo|怎么|咋)*(?:一下子?|一次|一口气|每次)?(?:就|都|也)?(?:问题?|提问)[得的]?(?:也|实在)*(?:这么|那么|太|好|真|忒|有点儿?|一大)老?[多堆串]${close}`
+].map(pattern => new RegExp(pattern, 'i'));
+const byOthers = /[他她]们?(?:说|让|跟我|对我|叫我)|如果|要是|假如|万一/;
+// `questions`: something is asked for as well, so there is an answer to give, and no question back: “一下问这么多 头都晕了
+// 你帮我写句祝福就行”.
+export function wantsQuiet(input: string): 'heard' | 'questions' | undefined {
+  const text = simplified(input.normalize('NFKC'));
+  // “你不用劝我你听着就行” comes in one breath.
+  const pieces = spokenPieces(text).flatMap(({ text }) => text.split(/(?<=[我了吧])(?=[你您](?:就|只|先)?听)/));
+  const asks = (piece: string) => heard.some(rule => rule.test(piece));
+  // “她说 你别问”. “别问 问就是后悔” is a figure of speech.
+  const told = (at: number) => byOthers.test(pieces[at - 1] ?? '') || byOthers.test(pieces[at]!);
+  if (!pieces.some((piece, at) => asks(piece) && !told(at)) || /问就是/.test(text)) return;
+  const wants =
+    /[?？]$|(?:帮|给|替|教)我(?!出主意|讲|建议)|你(?:觉得|说|看)(?!你)|^(?:你|就|请|麻烦)*(?:直接|直说|有话直说|实话|说(?:点|句)?(?:实话|真话|真的))|告诉我|怎么办$/;
+  return (/[?？]\s*$/.test(text) && !asks(pieces.at(-1)!)) || pieces.some(piece => !asks(piece) && wants.test(piece))
+    ? 'questions'
+    : 'heard';
+}
+
+// “白高兴了”, “刚高兴完”, “高兴了二十分钟”, “本来挺开心的 结果…”: the joy is named because it is gone.
+const glad = '(?:高兴|开心|乐|激动)';
+const turned =
+  '[\\s,，。.]{0,3}(?:结果|谁知|谁想到|没想到|哪知|转头|突然|忽然|但|可是|不过|(?:现在|下午|晚上|然后|后来)[^,，。！!]{0,14}(?:没|不|黄|砸|取消|推迟|砍|退|丢|坏|错|吵|哭|难|凉|泡汤))';
+const gladNoMore = new RegExp(
+  [
+    `白(?:高兴|开心|激动|期待)|空欢喜|${glad}得?[太过]早`,
+    `刚[刚才]?${glad}(?:完|(?:了|没|不到)(?:一?会儿?|[一两几三五十]{1,3}[分秒]))`,
+    `${glad}(?:了[才还]?|不到|没到|还?没)[\\d零一二两三四五六七八九十几半]{1,4}个?多?(?:分钟|秒|小时|钟头|会儿)`,
+    `${glad}了[一半大整]{1,2}(?:上午|下午|晚上?|天)${turned}`,
+    `(?:本来|原本|原来|刚才|刚刚|早上|上午|昨天)(?:我|还|都|挺|很|好|特别|真){0,4}${glad}(?:的|着|呢)?${turned}`,
+    '(?:好消息|喜讯)(?:没有?|只|就|才)能?(?:撑|维持|持续|坚持|两)|(?:好消息|喜讯|喜事)[变成]了?(?:噩耗|坏消息|丧事)'
+  ].join('|')
+);
+export const noLongerGlad = (input: string) => gladNoMore.test(simplified(input));

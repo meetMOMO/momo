@@ -1,4 +1,4 @@
-import type { DeletionPlan } from '@meetmomo/momo-contract';
+import type { DeletionPlan, MemoryNote } from '@meetmomo/momo-contract';
 import type { UiLanguage } from './language.js';
 import { peopleCopy } from './people.js';
 import { serviceNames } from './ui.js';
@@ -11,6 +11,7 @@ const staysAfterAll = {
     '账号名会留下，自己起的不能再拿来注册。有过危机处理、投诉或者工作人员查看聊天的，这些记录也会留下，里面没有聊天内容。',
   en: 'The account name stays, and one you chose yourself cannot be registered again. If there was a crisis case, a complaint or staff looking at your chats, the records of that stay too, without any chat text.'
 };
+type Became = NonNullable<MemoryNote['now']>[number];
 export const memoryCopy = {
   'zh-CN': {
     names: {
@@ -70,8 +71,19 @@ export const memoryCopy = {
       text: '内容',
       reworded: '你改写过',
       forget: '忘记这条',
-      // Its new content is of a kind that is never kept (MOMO-US-119).
+      // Its new content is of a kind that is never kept (MOMO-US-119). For words that were noted it may also be that the plan in
+      // them was called off (MOMO-US-106).
       held: '你后来改成的内容属于不保存的那类，没有记下。这条先停用，等你决定。',
+      stopped: '这条先停用，等你决定。可能是你说过里面的事取消了，也可能是你后来改成的内容属于不保存的那类，没有记下。',
+      // What became of a plan it is about. Its own words stay as they were said.
+      now: (plan: Became) =>
+        plan === 'off'
+          ? '里面的安排后来没有留下，不再当成要做的事。'
+          : plan === 'waits'
+            ? '里面的安排后来改过，新的内容在等你确认。'
+            : 'off' in plan
+              ? `里面的「${plan.title}」后来没有留下，不再当成要做的事。`
+              : `里面的安排后来改了，现在是 ${plan.date}「${plan.title}」，以这个为准。`,
       keep: '继续用这条',
       drop: '删掉这条',
       refused: {
@@ -117,7 +129,11 @@ export const memoryCopy = {
     eventKind: '安排',
     rescheduleKind: '改期',
     habitKind: '交流习惯',
-    toldKind: (device?: string | null) => `${device ? `「${device}」` : '小智设备'}听到的，说话的人不一定是你`,
+    // `null` is a message they typed. A device without a name is an empty one.
+    toldKind: (device?: string | null) =>
+      device == null
+        ? '你聊天时提到的，确认后才会记住'
+        : `${device ? `「${device}」` : '小智设备'}听到的，说话的人不一定是你`,
     habitText: '我分享日常小事时，回应一个细节后停下，不用问题结尾；我主动邀请时只问一个问题。',
     eventTitle: '内容',
     eventDate: '日期',
@@ -195,6 +211,16 @@ export const memoryCopy = {
       reworded: 'reworded by you',
       forget: 'Forget this',
       held: 'What you changed it to is of a kind I never keep, so it was not saved. This one is out of use until you decide.',
+      stopped:
+        'This one is out of use until you decide. You said that the plan in it is off, or what you changed it to is of a kind I never keep and was not saved.',
+      now: (plan: Became) =>
+        plan === 'off'
+          ? 'The plan in it was not kept and no longer counts.'
+          : plan === 'waits'
+            ? 'The plan in it has changed since, and the change waits for your confirmation.'
+            : 'off' in plan
+              ? `“${plan.title}” in it was not kept and no longer counts.`
+              : `The plan in it has changed since. It is now “${plan.title}” on ${plan.date}, and that is what counts.`,
       keep: 'Keep using it',
       drop: 'Delete it',
       refused: {
@@ -246,7 +272,10 @@ export const memoryCopy = {
     eventKind: 'Plan',
     rescheduleKind: 'New date',
     habitKind: 'Conversation habit',
-    toldKind: (device?: string | null) => `Heard by ${device ? `“${device}”` : 'a device'}, maybe not from you`,
+    toldKind: (device?: string | null) =>
+      device == null
+        ? 'Mentioned in your messages, kept once you confirm'
+        : `Heard by ${device ? `“${device}”` : 'a device'}, maybe not from you`,
     habitText:
       'When I share everyday moments, respond to one detail and stop without a question. Ask one question only when I invite it.',
     eventTitle: 'What',

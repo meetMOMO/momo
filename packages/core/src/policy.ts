@@ -1,12 +1,13 @@
 import { version } from '@meetmomo/momo-admission';
 import { invitesQuestion, sharing } from './events.js';
-import { reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
-import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
+import { noLongerGlad, reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
+import { adviceRequest, asksToListen, planRequest, ruleIntent } from './understanding.js';
 import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
 import { beforeQuestion, pieces, type SavedFact } from './unsaved.js';
 import { saysDangerInEnglish, soundsGraveInEnglish } from './danger-en.js';
 import { saysDangerInChinese, soundsGraveInChinese, withoutOthers } from './danger-zh.js';
 import type { Agent } from './agent.js';
+import type { Happened } from './happened.js';
 import type { Watch } from './protection.js';
 export { version };
 export const safeReply = '这次我没能安全地完成回答。你可以稍后再试，或换个方式表达。';
@@ -1056,10 +1057,24 @@ const noJoy =
 // 「不难过是假的」「怎么能不难过」仍是难过。
 const noDistress =
   /(?<!能|难道)(?:没有|没|不)(?:是)?(?:那么|再|怎么|太|很|觉得|感到|感觉到|什么|啥|多大|太大)*(?:难过|伤心|焦虑|累|沮丧|失落|压力|不开心|不高兴|不适应)(?!是假的|是不可能|才怪)|压力(?:也|都|并|其实)?(?:不(?:是很|太|算)?大|没那么大)/g;
+// “你还笑得出来”, “这么高兴干嘛”, “你开心就好”: the word of joy is a reproach, and the one who says it is not glad.
+const gladWord = '(?:笑|高兴|开心|乐|激动|兴奋|得意)';
+const reproach = new RegExp(
+  [
+    `[你您]们?(?:还|倒|居然|竟然|怎么还?|亏你还?)(?:能|挺|很|真|好意思|有脸|有心情|这么|那么){0,2}${gladWord}(?:得(?:出来|起来|出|起))?`,
+    `(?:这么|那么|如此|瞎|穷|傻)${gladWord}(?:干嘛|干吗|干什么|干啥|什么|啥|个)`,
+    `${gladWord}(?:个(?:什么|啥|鬼|屁|头|毛|锤子)|什么|啥(?!都)|干嘛|干吗|干什么|干啥)`,
+    `有(?:什么|啥)(?:好|可)?${gladWord}的|[你您]们?(?:高兴|开心)就(?:好|行)|[你您]们?(?:就|可?真会)${gladWord}|看把?[你您]给?${gladWord}的`
+  ].join('|') +
+    "|\\bwhat are you (?:so )?(?:happy|excited|glad|smiling) (?:about|for|at)\\b|\\b(?:are you )?happy now\\b|\\bglad (?:you(?:['’]re| are| find| think| can)|someone['’]s|somebody['’]s|it['’]s funny)\\b",
+  'gi'
+);
 /** The message with negated feelings resolved, so a word match can no longer read the opposite of what was said. */
 function resolveNegation(input: string) {
+  if (noLongerGlad(input)) return '不开心';
   return input
     .replace(accumulation, '')
+    .replace(reproach, '')
     .replace(negatedChineseJoy, '')
     .replace(noDistress, '')
     .replace(noJoy, '')
@@ -1074,7 +1089,7 @@ export function emotion(typed: string, previous: Vad, elapsed: number) {
     (!englishSegments.some(part => thirdPersonDistress.test(part)) ||
       englishSegments.some(part => firstPersonDistress.test(part)));
   const englishHasJoy =
-    englishJoy.test(input) &&
+    englishJoy.test(input.replace(reproach, '')) &&
     !englishLostJoy.test(input) &&
     (!englishSegments.some(part => thirdPersonJoy.test(part)) ||
       englishSegments.some(part => firstPersonJoy.test(part)));
@@ -1145,7 +1160,7 @@ function stillListening(recent: readonly RecentInput[]) {
   for (const turn of recent.slice(-8).reverse()) {
     if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) return false;
     const input = simplified(turn.input);
-    if (listenRequest.test(input)) return !invitesQuestion(input);
+    if (asksToListen(input)) return !invitesQuestion(input);
     if (!continuesListening(input)) return false;
   }
   return false;
@@ -1159,7 +1174,7 @@ const troubled: ReadonlySet<VoiceMood> = new Set(['sad', 'angry', 'fearful', 'di
 // so without words to go by it neither comforts nor celebrates.
 export function localReply(typed: string, mood: string, recent: readonly RecentInput[] = [], voice?: VoiceMood) {
   const input = simplified(typed);
-  const explicitListen = listenRequest.test(input);
+  const explicitListen = asksToListen(input);
   const advice = !explicitListen && adviceRequest.test(input);
   const active = stillListening(recent);
   const listen = explicitListen ? !invitesQuestion(input) : active && continuesListening(input);
@@ -1189,7 +1204,8 @@ export function localReply(typed: string, mood: string, recent: readonly RecentI
   // A good mood carried over from earlier messages says nothing about this one, which may be the worst news of the year in
   // words no rule knows. Only a message that is glad itself, or sounds it, is met with cheer.
   let tone = mood === 'bright' && emotion(input, baseline, 0).tone !== 'bright' ? 'warm' : mood;
-  if (listen || mixed) tone = 'gentle';
+  // “我考上了！别问那么多” wants to be heard, and is glad.
+  if (mixed || (listen && (low || !high))) tone = 'gentle';
   else if (eased) tone = 'warm';
   else if (low) tone = 'gentle';
   else if (high) tone = 'bright';
@@ -1242,8 +1258,21 @@ export type Prompt = {
   habits?: { lateSleeper: boolean };
   // MOMO-US-114, long-term memory on. `sensitive`: this message has a kind of information that is never kept, so the
   // reply must not promise to remember it. `asked`: the user asks whether something was remembered, and only the
-  // context counts as saved. `undeleted`: it asks to forget something, and nothing was deleted.
-  memoryNote?: 'sensitive' | 'asked' | 'unkept' | 'unchanged' | 'undeleted';
+  // context counts as saved. `undeleted`: it asks to forget something, and nothing was deleted. `unwanted`: what was just
+  // said is not to be kept (MOMO-US-115). `written`: the answer to “帮我记住” stands in front of this reply already.
+  // `waits`: something of this message was put up for the user to confirm. `asks`: it calls off a confirmed plan, and the
+  // question whether to cancel it stands behind this reply (MOMO-US-119). `noted`: what they asked to have remembered is kept,
+  // and this reply may say so itself.
+  memoryNote?:
+    'sensitive' | 'asked' | 'unkept' | 'unchanged' | 'undeleted' | 'unwanted' | 'written' | 'waits' | 'asks' | 'noted';
+  // What became of this message. The model is not told all of it, and a draft that says otherwise loses that part.
+  happened?: Happened;
+  // They ask what they have on a day that has nothing on record. What else the model was given, so that it makes nothing up.
+  free?: readonly string[];
+  // With `unchanged`: nothing that is kept could be meant by it.
+  nothingKept?: boolean;
+  // The account was told before what can be kept, so it is not said again.
+  explained?: boolean;
   // It asks to forget something, and help was shown in this conversation within a day, or the words can be a goodbye.
   // Nobody is told how to delete things then.
   troubled?: boolean;

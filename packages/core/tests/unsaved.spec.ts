@@ -12,13 +12,22 @@ import {
   notWritten,
   noRecord,
   notSavedHere,
-  rememberable,
+  nothingSaved,
+  scopeMarks,
   rememberedAnswer,
+  saidOff,
   savedAnswer,
   unsavedSensitive,
   withoutNote,
   withoutPromise,
-  withoutReminder
+  withoutReminder,
+  asksOnlyWhatIsSaved,
+  savedLine,
+  withoutChange,
+  cannotReach,
+  withoutErrand,
+  withoutInventedRecall,
+  withoutMadeUpPlan
 } from '../dist/index.js';
 
 // MOMO-US-114.
@@ -239,24 +248,21 @@ test('114 · 草稿声称记住了且没有否定才算声称，否定或说明�
     expect(claimsRemembered(draft), draft).toBe(false);
 });
 
-test('114 · 可记住的范围与 README 3.1 一致，说明里写清能记什么、不保存什么、换会话会怎样', () => {
-  expect(rememberable['zh-CN'].saved).toBe('称呼、现居地、喜好、颜色偏好、找房和求职');
-  expect(rememberable['zh-CN'].confirmed).toBe('有日期的安排、交流习惯、身边的人和生活习惯');
-  const zh = memoryScope('zh-CN');
-  for (const part of ['称呼', '现居地', '喜好', '颜色偏好', '找房', '求职', '记忆页', '敏感信息不保存', '换个会话'])
-    expect(zh).toContain(part);
-  const en = memoryScope('en');
-  for (const part of [
-    'name',
-    'city',
-    'hobbies',
-    'favorite color',
-    'home search',
-    'job search',
-    'memory page',
-    'new conversation'
-  ])
-    expect(en).toContain(part);
+test('114 · 能记什么只用一句短话说，说过一次以后不再附上', () => {
+  for (const [language, parts] of [
+    ['zh-CN', ['称呼', '城市', '喜好', '帮我记住', '健康', '财务']],
+    ['en', ['name', 'city', 'likes', 'remember that', 'health', 'money']]
+  ] as const) {
+    const scope = memoryScope(language);
+    for (const part of parts) expect(scope).toContain(part);
+    expect(scope.match(/[。.](?!\.)/g)?.length).toBe(1);
+    expect(scopeMarks.some(mark => scope.includes(mark))).toBe(true);
+    for (const answer of [noRecord, nothingSaved, notSavedHere]) {
+      expect(answer(language)).toContain(scope);
+      expect(answer(language, true)).not.toContain(scope);
+    }
+    expect(memoryNoteRule('asked', language, false, true)).not.toContain(scope);
+  }
   expect(noRecord('zh-CN')).toMatch(/^我这里没有这条记录。/);
   expect(noRecord('en')).toMatch(/^I have no record of that\./);
   // The scope is fixed text. It never echoes what the user said.
@@ -355,7 +361,9 @@ test('114 · 问「记住了吗」时按已保存的内容回答：有就列出�
     'Saved: you like photography. Anything else from this conversation isn’t saved and will be gone in a new one.'
   );
   expect(rememberedAnswer('zh-CN', '你还记得我吗', '当然。', [], saved)).toBe(savedAnswer('zh-CN', saved, 'all'));
-  expect(rememberedAnswer('zh-CN', '你还记得我吗', '当然记得你呀。', [])).toBe(noRecord('zh-CN'));
+  expect(rememberedAnswer('zh-CN', '你都知道我些啥 说说', '当然。', [], saved)).toMatch(/^我这里保存的有：你叫小林/);
+  expect(rememberedAnswer('zh-CN', '你还记得我吗', '当然记得你呀。', [])).toBe(nothingSaved('zh-CN'));
+  expect(rememberedAnswer('zh-CN', '你都知道我啥', '你叫小林。', ['我叫小林'])).toBe(notSavedHere('zh-CN'));
   expect(rememberedAnswer('zh-CN', '你记住了吗', '记住了！', [])).toBe(noRecord('zh-CN'));
   expect(rememberedAnswer('zh-CN', '你记住了吗', '记住了！', ['我家养了一只叫团子的猫'])).toBe(notSavedHere('zh-CN'));
 });
@@ -595,4 +603,177 @@ test('115.10 · 去掉答应提醒的规则，很长的重复也很快', () => {
       for (const asked of ['also', 'care', undefined] as const)
         withoutReminder('zh-CN', asked, part.repeat(Math.floor(3900 / part.length)) + end);
   expect(performance.now() - started).toBeLessThan(2000);
+});
+
+test('114.7 · 换着说法问「你都知道我些啥」都认得，问记忆怎么用和说别的不算', () => {
+  for (const text of [
+    '你都了解我哪些事儿啊',
+    '哎 你现在脑子里都存了我点啥',
+    '说说看 你对我都知道多少',
+    '你这边都记了我哪些东西 念给我听听',
+    '你手上有我啥信息呀',
+    '到目前为止你都记住我什么了',
+    '你都記著我什麼了給我說說',
+    '你都知道我些啥 来'
+  ]) {
+    expect(asksWhatIsSaved(text), text).toBe(true);
+    expect(asksOnlyWhatIsSaved(text), text).toBe(true);
+  }
+  for (const text of [
+    '那个 我跟你讲过我住哪儿没',
+    '我有跟你说过我男朋友叫啥吗',
+    '我是不是跟你提过我家狗几岁',
+    '你晓不晓得我最爱吃啥',
+    '跟你说过我换工作了没',
+    '你不会真给我存下来了吧',
+    '这种你不会存着吧'
+  ]) {
+    expect(asksIfRemembered(text), text).toBe(true);
+    expect(asksWhatIsSaved(text), text).toBe(false);
+  }
+  expect(asksOnlyWhatIsSaved('周末好累啊 你都知道我些啥')).toBe(false);
+  for (const text of ['你都记得我啥 来 编个顺口溜', '你都知道我些啥 来 给我取个外号']) {
+    expect(asksWhatIsSaved(text), text).toBe(true);
+    expect(asksOnlyWhatIsSaved(text), text).toBe(false);
+  }
+  for (const text of [
+    '你一般都会记些什么东西啊',
+    '你都能存些啥',
+    '你知道我这人 一紧张就爱吃东西',
+    '你知道我有多无语吗 排队排了一小时',
+    '我跟你说 今天可算轮到我休息了',
+    '我跟你说过他没用的 他就是不听我的',
+    '他都不知道我生日',
+    '她到底了解我多少啊 谈了三年了',
+    '你猜我中午吃了啥',
+    '你不会还给我记仇吧',
+    '跟你说过我不吃辣'
+  ])
+    expect(asksWhatIsSaved(text) || asksIfRemembered(text), text).toBe(false);
+});
+
+test('114.7 · 交给模型和读给用户的都有安排、人和习惯', () => {
+  const facts = [
+    { key: 'name' as const, value: '春林' },
+    { key: 'person' as const, value: '小雨（姐姐）' },
+    { key: 'plan' as const, value: '2027-01-09（后天）面试' },
+    { key: 'habit' as const, value: '每天六点起床' },
+    { key: 'note' as const, value: '我周末去河边跑步' }
+  ];
+  for (const text of [savedLine('zh-CN', facts), savedAnswer('zh-CN', facts, 'all', '你都知道我啥')])
+    for (const { value } of facts) expect(text).toContain(value);
+});
+
+test('119.10 · 没有改动时：改对的名字留着，没记过就直说，已经两样都说了就不举例', () => {
+  const draft = '改好了，小森，三个木头的森，可以点了。';
+  expect(withoutChange('zh-CN', draft, '是三个木头的森', true)).toBe(
+    '小森，三个木头的森。这件事我这里没有记过，不用改。'
+  );
+  expect(withoutChange('zh-CN', draft, '是森林的森 不是参加的参')).toMatch(/小森.*没有改动我记着的内容，要改请到/);
+  expect(withoutChange('zh-CN', '好的，改好了。', '你记错了')).toMatch(
+    /^谢谢你告诉我。.*比如「看牙是 9 号，不是 8 号」/
+  );
+  expect(withoutChange('zh-CN', '小森，听着就结实。', '是三个木头的森', true)).toBe('小森，听着就结实。');
+});
+
+test('114.7 · 草稿说每句话都存着，也算在说自己记住了', () => {
+  for (const draft of ['对，你讲的每句话我都存着。', '会呀，这些我都已经帮你存好啦。', '刚才那句已经帮你保存好了。'])
+    expect(claimsRemembered(draft), draft).toBe(true);
+  for (const draft of ['这钱先存着，别乱花。', '你可以把照片存好。', '我没有存下这句。'])
+    expect(claimsRemembered(draft), draft).toBe(false);
+});
+
+test('114.7 · 草稿说的是记着的事就照发，照实说没说过的也留着，编出来的换成没有记录', () => {
+  const saved = [
+    { key: 'name' as const, value: '春林' },
+    { key: 'note' as const, value: '我周末常去河边跑步' }
+  ];
+  const all = '你都知道我些啥 说说';
+  for (const draft of ['你叫春林呀。', '你周末爱去河边跑步。'])
+    expect(rememberedAnswer('zh-CN', all, draft, [], saved), draft).toBeUndefined();
+  expect(rememberedAnswer('zh-CN', all, '你喜欢滑雪，养了只猫。', [], saved)).toBe(
+    savedAnswer('zh-CN', saved, 'all', all)
+  );
+  const birthday = '你晓不晓得我哪天生日';
+  expect(rememberedAnswer('zh-CN', birthday, '这个你没跟我讲过。你告诉我，我就记着。', [])).toBe('这个你没跟我讲过。');
+  expect(rememberedAnswer('zh-CN', '我有没有跟你说过我生日是哪天 想订蛋糕', '说过呀，三月一号，我都记着呢。', [])).toBe(
+    noRecord('zh-CN')
+  );
+  // What comes after an invented memory rests on it, also when it promises nothing.
+  for (const draft of [
+    '说过的，你最怕打雷。今晚关好窗。',
+    '当然说过，就是打雷嘛！',
+    'Yes, you told me, it is thunder.'
+  ])
+    expect(rememberedAnswer('zh-CN', '到家了 我跟你说过我最怕啥没', draft, []), draft).toBe(noRecord('zh-CN'));
+  // The question only opens what they tell.
+  expect(
+    rememberedAnswer('zh-CN', '我跟你说过我表姐没 她元旦去看冰灯 我好羡慕', '看冰灯多好，叫她多拍几张。', [])
+  ).toBeUndefined();
+});
+
+test('114.14 · 那天没有记着安排，草稿编了一件，就照实说没有记到', () => {
+  const none = '我这里没有记到安排，也可能有你还没确认的。';
+  const reply = (draft: string, ...known: string[]) =>
+    withoutMadeUpPlan('zh-CN', draft, ['我周六有没有安排', ...known]);
+  for (const draft of [
+    '周六你约了小茹看展，早点出门。',
+    '你周六要去体检，记得空腹。',
+    '你下午有个会呀。',
+    '那天你还得去拿快递。'
+  ])
+    expect(reply(draft), draft).toBe(none);
+  for (const draft of [
+    '周六空着，好好睡一觉。',
+    '没有记到安排。你要是想出门，就去公园走走。',
+    '我这儿没有那天的安排，你要不要说说？',
+    '你有空就来找我。'
+  ])
+    expect(reply(draft), draft).toBe(draft);
+  // They said so themselves a moment ago, or a note does.
+  expect(reply('你周六要去体检。', '我周六去体检来着')).toBe('你周六要去体检。');
+  expect(withoutMadeUpPlan('en', "You're meeting Ann on Saturday, don't be late.", ['anything on saturday?'])).toBe(
+    'I have no plan on record for that. There may be one that you have not confirmed yet.'
+  );
+  expect(withoutMadeUpPlan('en', 'Nothing on record for Saturday.', ['anything on saturday?'])).toMatch(/^Nothing/);
+});
+
+test('115.14 · 不说会替用户联系别人，那句换成实话', () => {
+  const zh = cannotReach['zh-CN'];
+  for (const draft of [
+    '我跟房东说一声，让他晚点来。',
+    '好，我这就给你姑发个消息。',
+    '我帮你跟领导请个假。',
+    '要不要我给他打个电话？',
+    '已经帮你通知物业了。'
+  ])
+    expect(withoutErrand('zh-CN', draft), draft).toBe(zh);
+  expect(withoutErrand('zh-CN', '路上慢点。我给你姑发个消息。')).toBe(`路上慢点。${zh}`);
+  expect(withoutErrand('en', 'Drive safely. I’ll text your aunt.')).toBe(`Drive safely. ${cannotReach.en}`);
+  for (const draft of [
+    '你跟房东说一声就好。',
+    '我给你说一声，明天降温。',
+    '我跟你说，这事不怪你。',
+    '我陪你想想怎么跟他说一声。',
+    '要是我，我会给她打个电话。',
+    '可以这样说：“我跟房东说一声，晚点再来。”'
+  ])
+    expect(withoutErrand('zh-CN', draft), draft).toBe(draft);
+  for (const draft of ['I can tell you a story.', 'I can call it a day.', 'You could text your aunt.'])
+    expect(withoutErrand('en', draft), draft).toBe(draft);
+});
+
+test('114.13 · 用「么斯」「冇」问有没有说过，答案编的也不留', () => {
+  for (const question of ['我跟你讲过我属么斯冇', '我跟你说过我养哪样花没得', '我有冇跟你说过我养咩'])
+    expect(withoutInventedRecall('zh-CN', question, '说过呀，是一盆茉莉。', []), question).toBe(noRecord('zh-CN'));
+  expect(asksIfRemembered('我冇跟他说过')).toBe(false);
+});
+
+test('114.7 · 清单里写着「你说过不去了」的那件，不让别的话碰巧对上', () => {
+  const plan = { key: 'plan' as const, value: `2026-12-19（周六）表弟来玩${saidOff['zh-CN']}` };
+  const ask = '你都知道我些啥';
+  expect(rememberedAnswer('zh-CN', ask, '你没去成，我还没有取消的本事呢。', [], [plan])).toContain(
+    '（你说过不去了，还没有取消）'
+  );
+  expect(rememberedAnswer('zh-CN', ask, '表弟周六本来要来玩的。', [], [plan])).toBeUndefined();
 });
