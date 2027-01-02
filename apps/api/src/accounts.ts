@@ -4,7 +4,7 @@ import { ZodError } from 'zod';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { connect, recordRegistration } from '@meetmomo/momo-database';
 import { errorCode } from '@meetmomo/momo-probe/log';
-import { createAccount } from './chat/local-account.js';
+import { createAccount, WeakPassword } from './chat/local-account.js';
 import { Denied } from './chat/store.js';
 
 // Trusted operator entry point. While signup is closed (MOMO-US-404), accounts on a server are opened here:
@@ -56,11 +56,13 @@ try {
       ? '这个名字已经用过了，请换一个。删除过的账号名也不能再用。'
       : error instanceof ZodError
         ? '账号名只能用 1 到 32 个英文字母、数字、下划线或短横线，口令要 8 到 128 位。'
-        : error instanceof Error && error.message === usage
-          ? usage
-          : !process.env.DATABASE_URL
-            ? '没有创建账号：缺 DATABASE_URL（数据库连接）'
-            : `没有创建账号：${explain(error)}`;
+        : error instanceof WeakPassword
+          ? '这个口令太常见，或者和账号名太像，容易被人猜到。请换一个。'
+          : error instanceof Error && error.message === usage
+            ? usage
+            : !process.env.DATABASE_URL
+              ? '没有创建账号：缺 DATABASE_URL（数据库连接）'
+              : `没有创建账号：${explain(error)}`;
   console.error(reason);
   process.exitCode = 1;
 }

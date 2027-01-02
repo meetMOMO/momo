@@ -9,12 +9,12 @@ import { fixture } from './fixture.ts';
 // This file's turns are backdated so they sort first, and assertions only look at this file's accounts.
 async function ready(db?, ...users) {
   const found = await readyTurnUsers(db, 200);
-  return users.filter(user => found.includes(user));
+  return users.filter(user => found.some(row => row.user_id === user));
 }
 const backdate = (actor?, day?) =>
   actor.query(sql`update turns set received_at=${`2000-01-0${day}T00:00:00Z`}::timestamptz where state<>'committed'`);
 
-test('ready_turn_users lists an account only while it has a claimable turn', async t => {
+test('readyTurnUsers lists an account only while it has a claimable turn', async t => {
   const { db, a, b } = await fixture(t);
   assert.deepEqual(await ready(db, a.user, b.user), []);
 
@@ -36,7 +36,7 @@ test('ready_turn_users lists an account only while it has a claimable turn', asy
   assert.deepEqual(await ready(db, a.user), []);
 });
 
-test('ready_turn_users skips a turn waiting behind a paused one and returns identifiers only', async t => {
+test('readyTurnUsers skips a turn waiting behind a paused one and returns no content', async t => {
   const { db, a } = await fixture(t);
   assert.equal((await a.send('第一条')).status, 202);
   const first = await a.next();
@@ -47,8 +47,8 @@ test('ready_turn_users skips a turn waiting behind a paused one and returns iden
   assert.deepEqual(await ready(db, a.user), []);
   assert.equal(await a.next(), undefined);
 
-  const [row] = (await db.execute(sql`select * from ready_turn_users(1) as u`)).rows;
-  assert.deepEqual(row === undefined ? [] : Object.keys(row), row === undefined ? [] : ['u']);
+  const [row] = (await db.execute(sql`select * from waiting_turn_users(1)`)).rows;
+  assert.deepEqual(row === undefined ? [] : Object.keys(row), row === undefined ? [] : ['user_id', 'urgent']);
 });
 
 // What a restart or a runner that is too slow leaves behind: the message is there to be claimed again.

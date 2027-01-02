@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import { changePassword, RequestError, unanswered } from './chat-api';
+import { changePassword, guessable, RequestError, unanswered } from './chat-api';
 import { accountCopy } from './account-copy';
 import { Modal, notify } from './overlays';
 import type { UiLanguage } from './i18n';
@@ -36,6 +36,7 @@ export function PasswordPanel({
     } catch (e) {
       if (e instanceof RequestError && e.status === 401) return expire();
       if (unanswered(e)) setError('unsure');
+      else if (guessable(e)) setError('weak');
       else if (e instanceof RequestError && e.status === 403) setError('wrong');
       else if (e instanceof RequestError && e.status === 400) setError('invalid');
       else if (e instanceof RequestError && e.status === 429) setError('limited');

@@ -85,5 +85,5 @@ export async function fixture(t: TestContext, options: Options = {}) {
     return { user, id, cookie, request, create, send, history, query, next, run, changes };
   }
   const [a, b] = await Promise.all([...users].map(account));
-  return { db, a, b, config, engine, provider, calls };
+  return { db, a, b, app, config, engine, provider, calls };
 }

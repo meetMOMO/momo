@@ -5,7 +5,7 @@ import { compress } from 'hono/compress';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
 import { z } from 'zod';
-import { proposals } from '@meetmomo/momo-core';
+import { classify, proposals } from '@meetmomo/momo-core';
 import {
   sql,
   asUser,
@@ -67,6 +67,7 @@ import {
   onboardingHint,
   messageRequest as message,
   noticeAgreement,
+  passwordErrors,
   recoveryCodeRequest,
   noteEdit,
   personEdit,
@@ -117,7 +118,14 @@ import { voiceRoom } from './voices.js';
 import { speakerEmbedding, transcribe } from './local-voice.js';
 import { follow } from './events.js';
 import { openingConsent } from './openings.js';
-import { changePassword, giveRecoveryCode, knownTimezone, localLogin, recoverAccount } from './local-account.js';
+import {
+  changePassword,
+  giveRecoveryCode,
+  knownTimezone,
+  localLogin,
+  recoverAccount,
+  WeakPassword
+} from './local-account.js';
 import { readAgent, saveAgent } from './agent.js';
 import { handoffs } from './handoff.js';
 import type { Apple, AppleStatement } from './apple.js';
@@ -142,6 +150,7 @@ import type { DeviceRoom } from '../voice/devices.js';
 import { wavOf } from '../skills/library.js';
 import { submitTurn } from './submit.js';
 import { loginLimiter, sourceOf } from './login-limit.js';
+import { lanes, seats } from '@meetmomo/momo-probe/limit';
 import { signUp, signUpOpenly } from './signup.js';
 import { crashReport } from '@meetmomo/momo-contract/api';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
@@ -189,7 +198,12 @@ export async function authenticate(token: string | undefined, config: LoginConfi
   }
 }
 
-export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: string) => void, devices?: DeviceRoom) {
+export function chatRoutes(
+  engine: Engine,
+  config: LoginConfig,
+  wake: (user: string, urgent?: boolean) => void,
+  devices?: DeviceRoom
+) {
   const db = engine.db;
   const { server, warmup } = config.local ? config : {};
   engine.developerDiagnostics = config.local === true && !server;
@@ -209,6 +223,15 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   const wrongCodes = loginLimiter(() => engine.clock().getTime());
   const passes = handoffs(() => engine.clock().getTime());
   const newcomers = loginLimiter(() => engine.clock().getTime(), 20, 60 * 60_000);
+  // The connections to the database are shared out by asUser(). Here an account gets as many requests in hand as no page
+  // ever needs, and three messages whose check is under way, because all accounts share the model that checks them
+  // (MOMO-US-001). More messages wait, and a cry for help does not wait behind the others. Whoever is turned away all the
+  // same hears that the server is busy, and the page and the phone send it again.
+  const crowded = () => {
+    throw new Denied(503);
+  };
+  const enter = seats(crowded, 50, Infinity);
+  const checks = { ordinary: lanes(crowded, 3, 200), urgent: lanes(crowded, 3, 200) };
   // Only a server has a proxy in front that replaces the header. Elsewhere anyone could write it.
   const source = (c: Context) => (server ? sourceOf(c.req.header('X-Forwarded-For')) : 'local');
   // One try at an account with a password or a recovery code. By the name the client typed and where it came from, so
@@ -238,6 +261,7 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.onError((error, c) => {
     if (error instanceof Denied) return c.json({ error: 'unavailable' }, error.status);
     if (error instanceof Refused) return c.json({ error: error.reason }, 403);
+    if (error instanceof WeakPassword) return c.json({ error: passwordErrors[0] }, 400);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'invalid_request' }, 400);
     // The client only sees a generic 503. Keep the error class and PostgreSQL or Node code (never the message)
     // so a database timeout can be told from a closed channel or a logic fault. Voice routes, including the speech
@@ -254,7 +278,8 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   // Nothing a page sends here comes near this size, and a request without a login must not fill the memory. Recordings
   // have their own limit.
   const small = bodyLimit({ maxSize: 64 * 1024, onError: c => c.json({ error: 'too_large' }, 413) });
-  app.use('*', (c, next) => (/\/(?:transcribe|speaker-embedding)$/.test(c.req.path) ? next() : small(c, next)));
+  const recording = (c: Context) => /\/(?:transcribe|speaker-embedding)$/.test(c.req.path);
+  app.use('*', (c, next) => (recording(c) ? next() : small(c, next)));
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'private, no-store');
     if (
@@ -528,6 +553,20 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
     if (!isAccount(session.user)) throw new Denied(401);
     requireAdmission(engine, session.user);
     c.set('session', session);
+    await next();
+  });
+  app.use('*', async (c, next) => {
+    // A message is never turned away because of what else the account does.
+    if (c.req.method === 'POST' && c.req.path.endsWith('/turns')) return next();
+    const leave = enter(c.get('session').user);
+    try {
+      await next();
+    } finally {
+      leave();
+    }
+  });
+  app.use('*', async (c, next) => {
+    const session = c.get('session');
     // Opening the page or doing something on it counts as use. An open tab also polls and streams, and that must not
     // keep a login alive that nobody is using.
     if (c.req.method !== 'GET' || c.req.path.endsWith('/conversations')) {
@@ -1025,15 +1064,18 @@ export function chatRoutes(engine: Engine, config: LoginConfig, wake: (user: str
   app.post('/conversations/:id/turns', async c => {
     const s = c.get('session');
     const id = uuid.parse(c.req.param('id'));
+    // All of it is here before it takes a place, so one that is stuck on a bad line keeps none.
     const { client_message_id, input, externalModel, player, mood, opening } = message.parse(await c.req.json());
-    const result = await submitTurn(engine, s, id, client_message_id, input, {
-      externalModel: config.local ? externalModel : undefined,
-      unknownModel: !config.local && externalModel !== undefined,
-      player: player && `${s.id}/${player}`,
-      mood,
-      opening
-    });
-    if (result.state === 'queued' || result.state === 'processing') wake(s.user);
+    const { urgent, ...result } = await checks[classify(input) === 'crisis' ? 'urgent' : 'ordinary'](s.user, () =>
+      submitTurn(engine, s, id, client_message_id, input, {
+        externalModel: config.local ? externalModel : undefined,
+        unknownModel: !config.local && externalModel !== undefined,
+        player: player && `${s.id}/${player}`,
+        mood,
+        opening
+      })
+    );
+    if (result.state === 'queued' || result.state === 'processing') wake(s.user, urgent);
     return c.json(result satisfies TurnAccepted, 202);
   });
   // The music of one page (MOMO-US-702). It reads this after an answer and when a button was pressed, and makes the sound

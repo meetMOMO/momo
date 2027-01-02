@@ -13,7 +13,7 @@ function fakeDatabase(ready?) {
     async execute() {
       db.polls++;
       const users = typeof ready === 'function' ? ready() : ready;
-      return { rows: users.map(user_id => ({ user_id })) };
+      return { rows: users.map(user => (typeof user === 'string' ? { user_id: user, urgent: false } : user)) };
     },
     async transaction() {
       db.claims++;
@@ -33,7 +33,7 @@ test('one query per tick finds pending accounts; only accounts this engine admit
   await runner.stop();
 });
 
-test('nothing is polled or woken while every slot is busy', async () => {
+test('no ordinary message is taken up while every slot is busy', async () => {
   const db = fakeDatabase(['local:a', 'local:b']);
   let release;
   db.transaction = vi.fn(() => new Promise(resolve => (release = resolve)));
@@ -44,14 +44,74 @@ test('nothing is polled or woken while every slot is busy', async () => {
   expect(db.transaction).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(3000);
   runner.wake('local:b');
-  expect(db.polls).toBe(1);
   expect(db.transaction).toHaveBeenCalledTimes(1);
   release(undefined);
   await vi.advanceTimersByTimeAsync(1000);
-  expect(db.polls).toBe(2);
+  expect(db.polls).toBe(5);
   expect(db.transaction).toHaveBeenCalledTimes(2);
   release(undefined);
   await runner.stop();
+});
+
+test('001.19 · 一个账号写得再多也只占它那几个位置，别人的照样马上处理；有人可能有危险时，位置全满也不等', async () => {
+  const free: (() => void)[] = [];
+  const db = fakeDatabase(['local:many', 'local:other']);
+  const engine = createEngine(db, {} as any, () => true);
+  db.transaction = vi.fn(() => new Promise<void>(resolve => free.push(() => resolve(undefined))));
+  const runner = startRunner(engine, { slots: 4, share: 2, pollMs: 1000 });
+  const open = () => db.transaction.mock.calls.length;
+  for (let i = 0; i < 40; i++) runner.wake('local:many');
+  expect(open()).toBe(2);
+  runner.wake('local:other');
+  expect(open()).toBe(3);
+  // Its own cry for help needs none of these places, and neither does anybody else's once all are taken.
+  runner.wake('local:many', true);
+  expect(open()).toBe(4);
+  runner.wake('local:late');
+  expect(open()).toBe(4);
+  runner.wake('local:late', true);
+  expect(open()).toBe(5);
+  for (let i = 0; i < 40; i++) runner.wake('local:many', true);
+  expect(open()).toBe(5);
+  // The places come back.
+  for (const end of free.splice(0)) end();
+  await vi.advanceTimersByTimeAsync(0);
+  runner.wake('local:many');
+  expect(open()).toBe(6);
+  for (const end of free) end();
+  await runner.stop();
+});
+
+test('001.19 · 位置全满时，没接上的求助下一秒就再接，不等别人写完', async () => {
+  const free: (() => void)[] = [];
+  const db = fakeDatabase(['local:many', 'local:late']);
+  const engine = createEngine(db, {} as any, () => true);
+  db.transaction = vi.fn(() => new Promise<void>(resolve => free.push(() => resolve(undefined))));
+  const runner = startRunner(engine, { slots: 2, share: 1, pollMs: 1000 });
+  for (const user of ['local:many', 'local:other']) runner.wake(user);
+  // No connection was free at that moment.
+  db.transaction.mockImplementationOnce(async () => {
+    throw new Error('timeout exceeded when trying to connect');
+  });
+  db.execute = async () => ({
+    rows: [
+      { user_id: 'local:help', urgent: true },
+      { user_id: 'local:many', urgent: true },
+      { user_id: 'local:late', urgent: false }
+    ]
+  });
+  const stop = captureLog(() => {});
+  runner.wake('local:help', true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(db.transaction).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(1000);
+  // The one that failed, and one of an account whose own place is taken. The ordinary one waits.
+  expect(db.transaction).toHaveBeenCalledTimes(5);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(db.transaction.mock.calls.length).toBeLessThanOrEqual(6);
+  for (const end of free) end();
+  await runner.stop();
+  stop();
 });
 
 test('a failed poll is retried on the next tick without stopping the runner', async () => {

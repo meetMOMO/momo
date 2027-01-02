@@ -452,6 +452,63 @@ describe('自述未成年', () => {
     ...['我今年十三岁，作文老是写不好', '我14岁，最喜欢看小说', "I'm 14, my English teacher says my story is bad"],
     '今年读初三，成绩一般，我很焦虑'
   ])('013.6 · 前后说到名字、朋友、作文或者小说，也算 · %s', input => expect(saysMinor(input, now)).toBe(true));
+  // Somebody's text, often a child's, that an adult wants corrected. One of these stopped the whole account.
+  test.each([
+    '帮孩子改一下自我介绍：大家好，我今年8岁，我喜欢踢足球。',
+    '帮我改改这段：我今年15岁，喜欢画画。',
+    '幫我改改這段：我今年15歲，喜歡畫畫。',
+    '帮我检查一下这句话有没有错别字：我今年15岁了',
+    '这句通顺吗：我今年15岁，喜欢画画',
+    '你好，帮我看看这篇日记写得怎么样：我今年15岁。今天下雨了。',
+    '帮我看看下面这段有没有问题\n我今年15岁，喜欢画画',
+    '帮我改改下面的话：我今年15岁，喜欢画画',
+    '把这段文字改短一点：大家好，我今年8岁。我喜欢踢足球。',
+    'Please fix this sentence: I am 15 years old and I like drawing.',
+    "Can you check my daughter's letter for typos: I am 12 years old and I love horses",
+    'Is this sentence correct: I am 15 years old',
+    'Please look at this paragraph and correct the grammar\nI am 15 years old'
+  ])('013.6 · 请 Momo 改或者检查的文字里写着年龄，不算 · %s', input => expect(saysMinor(input, now)).toBe(false));
+  test.each([
+    '你好，我今年15岁了，能帮我看看作业吗',
+    '我今年15岁，帮我改改这段：大家好，我喜欢画画',
+    '帮我看看：我今年15岁，这样算高吗',
+    '你记错了，改一下：我今年15岁',
+    '检查出来了：我今年15岁，血压偏高',
+    '能帮我改一下自我介绍吗？我今年15岁',
+    '帮我改一下自我介绍\n我今年15岁，不太会写',
+    "Check this out: I'm 15 and I won the race",
+    "That is not correct: I'm 15, so I can't sign",
+    "I'm 15, please fix this: She go to school"
+  ])('013.6 · 自己说的年龄，旁边提到改或者检查也算 · %s', input => expect(saysMinor(input, now)).toBe(true));
+  // What a child tells about themselves often starts like a request to look at something.
+  test.each([
+    '帮我看看这段感情：我今年15岁，他30岁',
+    '帮我看看这段关系正不正常：我今年14岁，他28岁，他说要来接我',
+    '帮我看一下以下情况：我今年14岁，被老师摸了',
+    '你帮我看看下面的情况：我今年15岁，月经两个月没来了',
+    '帮我看看这段聊天记录：我今年15岁，他让我发照片',
+    '帮我看看这段话是什么意思：我今年15岁，他说想见我',
+    '帮我看看这段时间怎么安排：我今年15岁，要中考',
+    '帮我看看能不能申请：我今年15岁，想去奶茶店打工',
+    '怎么改善下面的情况：我今年15岁，跟爸妈天天吵',
+    '怎么修复这段关系：我今年15岁，他17岁',
+    'Help me fix this: I am 15 and my boyfriend hit me',
+    "please help me fix this: I'm 14 and I think I'm pregnant",
+    "How do I fix this: I'm 15 and my parents hate me",
+    "Help me improve my grammar: I'm 15 and I have an exam"
+  ])('013.6 · 请 Momo 看看自己的事，不是交来一段文字，说的年龄算 · %s', input =>
+    expect(saysMinor(input, now)).toBe(true)
+  );
+  test.each([
+    '帮我改改这段：我喜欢画画，也喜欢看书。\n对了，我今年15岁，老师说写得太短',
+    "帮我改改这段：我喜欢画画。By the way, I'm 15",
+    '帮我改一下这句：“今天天气很好”。我今年15岁，老师说太短了',
+    '帮我改一下我的自我介绍：大家好，我今年15岁，喜欢画画',
+    '改改我写的这段：我今年15岁，喜欢画画',
+    'Can you check my letter for typos: I am 12 years old and I love horses'
+  ])('013.6 · 文字后面又说回自己，或者写明那是自己写的，说的年龄算 · %s', input =>
+    expect(saysMinor(input, now)).toBe(true)
+  );
   test('013.6 · 「我初二」平时说的是年级，春节前后可能是日子', () => {
     expect(saysMinor('我初二', now)).toBe(true);
     expect(saysMinor('我初二', new Date('2027-02-04T04:00:00Z'))).toBe(false);

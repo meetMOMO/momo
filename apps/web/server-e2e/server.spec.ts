@@ -372,6 +372,26 @@ test('404.11 · 注册的答复丢了，先回到登录页再打开表单：还�
   expect(state.logins).toHaveLength(1);
 });
 
+for (const way of ['注册', '用恢复码设新口令'])
+  test(`404.9 · ${way}时口令太常见：写明换一个口令，不说邀请码或恢复码不对，换了就成`, async ({ page }) => {
+    const state = await mockServer(page);
+    const signup = way === '注册';
+    Object.assign(state, { signupOpen: true, recoveryCode: 'FIRST-CODE' });
+    // The page also asks with a GET whether anybody may sign up.
+    let weak = true;
+    await page.route(`**/api/local${signup ? '/register' : '/recover'}`, route => {
+      if (!weak || route.request().method() !== 'POST') return route.fallback();
+      weak = false;
+      return route.fulfill({ status: 400, json: { error: 'weak_password' } });
+    });
+    const { form, submit } = signup ? await openSignup(page, true) : await openRecovery(page);
+    await submit.click();
+    await expect(form.getByRole('alert')).toHaveText('这个口令太常见，或者和账号名太像，容易被人猜到。请换一个。');
+    await submit.click();
+    await keepCode(page, signup ? 'FIRST-CODE' : 'NEXT-CODE');
+    expect(state.unexpected).toEqual([]);
+  });
+
 for (const way of ['404.11 · 注册', '509.5 · 用恢复码设新口令'])
   test(`${way}时答复一直不来，也不报错：二十秒后能再点，再点一次就进来`, async ({ page }) => {
     await page.clock.install({ time: '2027-01-01T00:00:00Z' });

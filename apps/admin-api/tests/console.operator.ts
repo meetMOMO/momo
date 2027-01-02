@@ -71,6 +71,103 @@ test('501.2 · 15 分钟内输错 10 次后，正确口令也不行；不存在�
   assert.ok((await audit('login_failed')).some(row => row.operator_name === who.name));
 });
 
+test('501.2 · 别人从另一个地址输错，本人照样能登录、能改口令', async t => {
+  const { app, signIn } = site(t);
+  const duty = await signIn('duty');
+  const { name, password } = duty.who;
+  const open = browser(app, '/api', 'console');
+  const from = (source: string, secret: string) => open('/login', { body: { name, password: secret }, source });
+  for (let i = 0; i < 10; i++) assert.equal((await from('203.0.113.66', 'wrong-password')).status, 401);
+  assert.equal((await from('203.0.113.66', password)).status, 429);
+  // What the request itself says about where it comes from does not count.
+  assert.equal((await from('198.51.100.7, 203.0.113.66', password)).status, 429);
+  assert.equal((await from('203.0.113.67', password)).status, 200);
+  assert.equal((await from('203.0.113.66', password)).status, 429);
+  const next = 'another-password';
+  assert.equal((await duty('/password', { body: { current: password, next } })).status, 204);
+  // Inside a login it is counted for the name, wherever it comes from.
+  for (let i = 0; i < 10; i++)
+    assert.equal(
+      (await duty('/password', { body: { current: 'wrong-password', next: password }, source: `203.0.113.${i}` }))
+        .status,
+      403
+    );
+  assert.equal((await duty('/password', { body: { current: next, next: password } })).status, 429);
+  assert.equal((await from('203.0.113.67', next)).status, 200);
+});
+
+test('501.2 · 一个地址换着名字试也只有 60 次，超过的不再算口令、不再写记录，别的地址不受影响', async t => {
+  const { app } = site(t);
+  const who = await addOperator('duty');
+  const open = browser(app, '/api', 'console');
+  const guess = (name: string, password = 'wrong-password', source = '203.0.113.90') =>
+    open('/login', { body: { name, password }, source });
+  const failed = async () => (await audit('login_failed')).length;
+  const before = await failed();
+  const names = Array.from({ length: 60 }, () => newName('nobody'));
+  for (const name of names) assert.equal((await guess(name)).status, 401);
+  assert.equal((await failed()) - before, 60);
+  assert.equal((await guess(newName('nobody'))).status, 429);
+  assert.equal((await guess(who.name, who.password)).status, 429);
+  assert.equal((await failed()) - before, 60);
+  // The right password costs nothing, so a whole office may log in from one address.
+  for (let i = 0; i < 65; i++) assert.equal((await guess(who.name, who.password, '203.0.113.91')).status, 200);
+});
+
+test('501.2、504 · 很多人同时试口令，最多占两个数据库连接，给值班的人的通知照样发得出去', async t => {
+  const { app, consoleDb } = site(t);
+  let [used, most] = [0, 0];
+  consoleDb.$client.on('acquire', () => (most = Math.max(most, ++used)));
+  consoleDb.$client.on('release', () => used--);
+  const open = browser(app, '/api', 'console');
+  const burst = Array.from({ length: 40 }, (_, i) =>
+    open('/login', { body: { name: newName('nobody'), password: 'wrong-password' }, source: `203.0.113.${i % 20}` })
+  );
+  for (const answer of await Promise.all(burst)) assert.equal(answer.status, 401);
+  assert.ok(most <= 2, `${most} connections at once`);
+  assert.ok(most > 0);
+  // One address waits for itself, and is turned away once too many of its tries wait.
+  const crowd = Array.from({ length: 30 }, () =>
+    open('/login', { body: { name: newName('nobody'), password: 'wrong-password' }, source: '203.0.113.200' })
+  );
+  const answers = (await Promise.all(crowd)).map(answer => answer.status);
+  assert.equal(answers.filter(status => status === 401).length, 11);
+  // Not “wait for 15 minutes”: they are turned away because of how many wait.
+  assert.equal(answers.filter(status => status === 503).length, 19);
+});
+
+test('501.2 · 一个 IPv6 网络里换着地址试，算一个来源，别的地方照样能登录', async t => {
+  const { app } = site(t);
+  const who = await addOperator('duty');
+  const open = browser(app, '/api', 'console');
+  const guess = (source: string) =>
+    open('/login', { body: { name: newName('nobody'), password: 'wrong-password' }, source });
+  const crowd = Array.from({ length: 150 }, (_, i) => guess(`2001:db8:7:${i.toString(16)}::1`));
+  // All of them have arrived, and most of them would still wait.
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const own = await open('/login', { body: { name: who.name, password: who.password }, source: '203.0.113.77' });
+  assert.equal(own.status, 200);
+  const answers = (await Promise.all(crowd)).map(answer => answer.status);
+  assert.equal(answers.filter(status => status === 401).length, 11);
+  assert.equal(answers.filter(status => status === 503).length, 139);
+  // Together they have the wrong tries of one place, whichever address they come from.
+  for (let i = 11; i < 60; i++) assert.equal((await guess(`2001:db8:7:${(i + 500).toString(16)}::1`)).status, 401);
+  assert.equal((await guess('2001:db8:7:ffff::1')).status, 429);
+  assert.equal((await guess('2001:db8:8::1')).status, 401);
+});
+
+test('501.6 · 后台账号的新口令不能是太常见的，以前设过的照样能登录', async t => {
+  const { app, signIn } = site(t);
+  const duty = await signIn('duty');
+  const { name } = duty.who;
+  const common = ['123456789012', 'aaaaaaaaaaaa', '123412341234', '123456123456', 'password1234', '1q2w3e4r5t6y'];
+  const more = ['admin1234567', 'adminadminadmin', `${name}20270101`, `${name}@123456`, `admin${name}`];
+  for (const next of [...common, ...more])
+    assert.equal((await duty('/password', { body: { current: duty.who.password, next } })).status, 400, next);
+  const old = await addOperator('duty', newName('op'), '123456789012');
+  assert.equal((await browser(app, '/api', 'console')('/login', { body: old })).status, 200);
+});
+
 test('501.4、506.5 · 值班员直接请求管理员的功能都被拒绝', async t => {
   const { signIn, user } = site(t);
   await setSwitch('debug', true);

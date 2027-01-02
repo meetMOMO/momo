@@ -24,7 +24,7 @@ export async function submitTurn(
     mood?: VoiceMood;
     opening?: string;
   } = {}
-): Promise<{ id: string; state: string }> {
+): Promise<{ id: string; state: string; urgent: boolean }> {
   const engine = await engineOf(base, s.user);
   const db = engine.db;
   // Omitted model always means the existing local or synthetic path, even after a default change.

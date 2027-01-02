@@ -101,6 +101,10 @@ test('501.1 · 没登录时只有登录框，没有注册入口', async ({ page 
   table['POST /login'] = { status: 429 };
   await page.getByRole('button', { name: '登录' }).click();
   await expect(alert(page)).toContainText('15 分钟后再试');
+  // Too many others wait. This one has not tried too often.
+  table['POST /login'] = { status: 503, body: { error: 'busy' } };
+  await page.getByRole('button', { name: '登录' }).click();
+  await expect(alert(page)).toHaveText('现在登录的人太多，请稍后再试。');
 });
 
 test('504 · 忘了后台口令的人，从登录页就能看手册，再回来登录', async ({ page }) => {
@@ -766,7 +770,7 @@ test('505 · 写到一半的答复不会丢：按 Esc、点取消、登录结束
   const ended = page.getByRole('status').filter({ hasText: '登录已经结束' });
   table['GET /me'] = table[answer] = { status: 401 };
   await page.getByRole('button', { name: '答复并结案' }).click();
-  await expect(ended).toContainText('登录满 12 小时，或者 2 小时没有用，就会结束。');
+  await expect(ended).toContainText('登录满 12 小时，或者 2 小时没有看后台页面，就会结束。');
   await expect(ended).toContainText('写到一半的答复还在，用原来的账号登录就能接着写。');
   await expect(page.getByText(words)).toHaveCount(0);
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, '']);

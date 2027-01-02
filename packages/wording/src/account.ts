@@ -19,7 +19,15 @@ type Copy = {
     done: string;
     // `unsure`: no clear answer came, so nobody here knows whether the password is the new one by now. The same again
     // settles it, and a login that is given up before that may be the last one.
-    errors: { wrong: string; invalid: string; mismatch: string; limited: string; unavailable: string; unsure: string };
+    errors: {
+      wrong: string;
+      weak: string;
+      invalid: string;
+      mismatch: string;
+      limited: string;
+      unavailable: string;
+      unsure: string;
+    };
   };
 };
 
@@ -51,6 +59,7 @@ const table: Record<UiLanguage, Copy> = {
       done: '口令已修改，其他窗口的登录已失效。',
       errors: {
         wrong: '当前口令不对。',
+        weak: '这个口令太常见，或者和账号名太像，容易被人猜到。请换一个。',
         invalid: '新口令至少 8 位，首尾空格不计入长度，且不能和当前口令相同。',
         mismatch: '两次输入的新口令不一致。',
         limited: '尝试次数过多，请稍后再试。',
@@ -87,6 +96,7 @@ const table: Record<UiLanguage, Copy> = {
       done: 'Password changed. Logins in other windows have ended.',
       errors: {
         wrong: 'The current password is wrong.',
+        weak: 'That password is too common or too close to the account name, so others could guess it. Choose another.',
         invalid:
           'The new password needs at least 8 characters (outer spaces do not count) and must differ from the current one.',
         mismatch: 'The two new passwords do not match.',

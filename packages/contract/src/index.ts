@@ -91,6 +91,8 @@ export const appleStatement = z.strictObject({
 // Why nobody was registered, for the page to say. `invitation` does not say what is wrong with the code.
 export const registerErrors = ['closed', 'invitation', 'adults_only', 'notice_changed'] as const;
 export type RegisterError = (typeof registerErrors)[number];
+// Why a new password is not taken, sent as a 400: it is one that others would guess (MOMO-US-404).
+export const passwordErrors = ['weak_password'] as const;
 // Why somebody who is logged in cannot go on: a temporary password has to be replaced (MOMO-US-502), or the current
 // notice has not been agreed to (MOMO-US-503).
 export const accessErrors = ['new_password_needed', 'notice_needed'] as const;

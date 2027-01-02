@@ -11,6 +11,7 @@ const { next: nextLabel, confirm, errors } = account.password;
 const explain = (failure: Failure) => {
   const known: Record<string, string> = {
     wrong_password: text.errors.wrong,
+    weak_password: errors.weak,
     invalid_request: text.errors.invalid,
     too_many: text.errors.limited,
     // From the login that stands in for a lost answer.

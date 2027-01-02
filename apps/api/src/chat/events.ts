@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { sql, type Transaction } from '@meetmomo/momo-database';
+import { seats } from '@meetmomo/momo-probe/limit';
 import { requireAdmission, type Engine } from './engine.js';
 import { authorized, conversation, Denied, type Account, type Session } from './store.js';
 
@@ -10,6 +11,15 @@ const turnMs = 400;
 const accountMs = 2000;
 // Nothing else is sent while nothing changes. This keeps the connection open on the way, and shows that it is.
 const beatMs = 15_000;
+// Every open stream asks the database again and again. One account has a page or two and a phone. So that no account, and
+// not all of them together, can take the database from everybody else, there are no more than this (MOMO-US-001).
+const enter = seats(
+  () => {
+    throw new Denied(503);
+  },
+  20,
+  200
+);
 
 // Two marks that differ after a change: the switches, the companion and whether Momo asked something (MOMO-US-308), and the
 // list of conversations. Chatting alone changes neither.
@@ -43,7 +53,11 @@ export async function follow(engine: Engine, c: Context, s: Session, id?: string
       }),
       'share'
     );
-  const { shown } = await status(false);
+  const leave = enter(s.user);
+  const { shown } = await status(false).catch((error: unknown) => {
+    leave();
+    throw error;
+  });
   const response = streamSSE(c, async stream => {
     let revision = -1;
     let account = '';
@@ -58,6 +72,7 @@ export async function follow(engine: Engine, c: Context, s: Session, id?: string
       const group = listeners.get(key);
       if (group?.delete(signal) && !group.size) listeners.delete(key);
       signal();
+      leave();
     };
     if (id !== undefined) {
       const group = listeners.get(key) ?? new Set<() => void>();

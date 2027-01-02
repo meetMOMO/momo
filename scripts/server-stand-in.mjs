@@ -131,6 +131,9 @@ case "$all" in
   *'replay.js read'*) echo '{"head":{"seq":3,"digest":"${digest}"},"journal":[],"sent":[]}' ;;
   *'extract(epoch from d.created_at)'*) cat deletion ;;
   *"coalesce(r.origin,'unknown')"*) sed 's/ [^ ]*$//' accounts ;;
+  # Asked first of all, and it leaves alone what is typed for a later step.
+  info) ;;
+  *'operator-key.js '*) exec '${process.execPath}' '${root}/apps/admin-api/dist/operator-key.js' "\${all##*operator-key.js }" ;;
   *probe/dist/secret.js*) for last; do :; done; exec '${process.execPath}' --input-type=module -e "$(printf %s "$last" | sed 's#/momo/#${root}/#')" ;;
   *'-U postgres -d momo') exec '${process.execPath}' '${join(root, 'scripts/server-stand-in.mjs')}' ;;
   *sha256sum*) cat >inventory; echo '${'b'.repeat(64)}  -' ;;

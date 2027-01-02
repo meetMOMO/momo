@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { asUser, rememberApple, sql, type Database, type Transaction } from '@meetmomo/momo-database';
-import { keep, makeCode, matches, readCode } from '@meetmomo/momo-probe/secret';
+import { keep, makeCode, matches, readCode, weakPassword } from '@meetmomo/momo-probe/secret';
 import { z } from 'zod';
 import { authorized, Denied, lockAccount, type Session } from './store.js';
 
@@ -26,6 +26,12 @@ export const knownTimezone = z
       return false;
     }
   });
+// One that others would guess (MOMO-US-404). Only for a password that is being set: whoever has such a one can log in.
+// It is no wrong guess either, so it is not counted as one.
+export class WeakPassword extends Error {}
+function chosen(next: string, user: string) {
+  if (weakPassword(next, user.replace(/^local:/, ''))) throw new WeakPassword();
+}
 const credentials = z.strictObject({
   user: accountName,
   password,
@@ -65,7 +71,9 @@ export async function createAccount(
   around: Around = {}
 ) {
   const user = `local:${accountName.parse(name)}`;
-  const { salt, key } = await keep(password.parse(secret));
+  const given = password.parse(secret);
+  chosen(given, user);
+  const { salt, key } = await keep(given);
   await openAccount(db, user, region, around, async tx => {
     await tx.execute(sql`insert into local_credentials(user_id,salt,verifier) values (${user},${salt},${key})`);
     return true;
@@ -132,6 +140,7 @@ const change = z
 // After a login with a temporary password there is no current one to ask for, and the change opens the account again.
 export async function changePassword(db: Database, session: Session, body: unknown) {
   const { current, next } = change.parse(body);
+  chosen(next, session.user);
   const restricted = await authorized(db, session, async (_tx, _a, restricted) => restricted, 'share', true);
   const stored = await readCredential(db, session.user);
   // No 401: the login is good, there is just no password to change (MOMO-US-615).
@@ -187,6 +196,7 @@ const recovery = z.strictObject({ user: accountName, code: z.string().min(1).max
 export async function recoverAccount(db: Database, body: unknown) {
   const { user: name, code, next } = recovery.parse(body);
   const user = `local:${name}`;
+  chosen(next, user);
   const stored = await readCredential(db, user);
   const kept =
     stored?.recovery_salt && stored.recovery_verifier

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { signupNoticeVersion, type NoticeState, type RecoveryCode } from '@meetmomo/momo-contract';
 import { accessCopy, signupCopy, watchNotice } from '@meetmomo/momo-wording';
 import { accountCopy } from './account-copy';
-import { changePassword, keepAsking, post, RequestError, unanswered } from './chat-api';
+import { changePassword, guessable, keepAsking, post, RequestError, unanswered } from './chat-api';
 import { Modal } from './overlays';
 import { protectionCopy } from './protection-copy';
 import { serverBuild } from './server-build';
@@ -179,7 +179,7 @@ export async function loginInstead(user: string, password: string, refused: unkn
   }
 }
 
-type PasswordError = 'invalid' | 'mismatch' | 'limited' | 'unavailable';
+type PasswordError = 'weak' | 'invalid' | 'mismatch' | 'limited' | 'unavailable';
 function passwords(form: HTMLFormElement) {
   const data = new FormData(form);
   return [String(data.get('next') ?? ''), String(data.get('again') ?? '')] as const;
@@ -227,7 +227,7 @@ export function NewPasswordForm({
     } catch (failure) {
       const status = failure instanceof RequestError ? failure.status : 0;
       if (status === 401) return expire();
-      setError(status === 400 ? 'invalid' : status === 429 ? 'limited' : 'unavailable');
+      setError(guessable(failure) ? 'weak' : status === 400 ? 'invalid' : status === 429 ? 'limited' : 'unavailable');
       setBusy(false);
     }
   }
@@ -260,7 +260,7 @@ export function RecoverForm({
   back: () => void;
 }) {
   const text = accessCopy[language].recover;
-  const { mismatch } = accountCopy[language].password.errors;
+  const { mismatch, weak } = accountCopy[language].password.errors;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   async function recover(user: string, code: string, next: string) {
@@ -286,11 +286,12 @@ export function RecoverForm({
       await recover(user, String(data.get('code') ?? ''), next);
     } catch (failure) {
       if (unanswered(failure)) lost.recovery = user;
+      setBusy(false);
+      if (guessable(failure)) return setError(weak);
       const status = failure instanceof RequestError ? failure.status : 0;
       setError(
         text.errors[status === 401 ? 'wrong' : status === 400 ? 'invalid' : status === 429 ? 'limited' : 'unavailable']
       );
-      setBusy(false);
     }
   }
   return (

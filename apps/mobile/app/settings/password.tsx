@@ -12,11 +12,13 @@ const explain = (failure: Failure) =>
     ? text.errors.unsure
     : failure.code === 'wrong_password'
       ? text.errors.wrong
-      : failure.code === 'too_many'
-        ? text.errors.limited
-        : failure.code === 'invalid_request'
-          ? text.errors.invalid
-          : text.errors.unavailable;
+      : failure.code === 'weak_password'
+        ? text.errors.weak
+        : failure.code === 'too_many'
+          ? text.errors.limited
+          : failure.code === 'invalid_request'
+            ? text.errors.invalid
+            : text.errors.unavailable;
 
 export default function Password() {
   const router = useRouter();

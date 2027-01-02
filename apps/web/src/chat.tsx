@@ -10,6 +10,7 @@ import {
 } from './channels';
 import {
   api,
+  guessable,
   keepAsking,
   post,
   RequestError,
@@ -123,7 +124,7 @@ function Login({
   // Logged in, but with a temporary password (MOMO-US-502).
   restricted: boolean;
 }) {
-  const [error, setError] = useState<UiKey | 'limited'>();
+  const [error, setError] = useState<UiKey | 'limited' | 'weak'>();
   const [forgot, setForgot] = useState(false);
   // A server takes registrations in a form of its own, with an invitation (MOMO-US-404) unless it says otherwise.
   const signup = useSignup();
@@ -177,6 +178,7 @@ function Login({
     } catch (e) {
       // The same wording for a known and an unknown name: the limit never says whether the account exists.
       if (e instanceof RequestError && e.status === 429) setError('limited');
+      else if (guessable(e)) setError('weak');
       else if (!localChat) setError('loginFailed');
       else if (e instanceof RequestError && e.status === 409) setError('accountUsed');
       else if (e instanceof RequestError && e.status === 400) setError('invalidAccount');
@@ -304,7 +306,15 @@ function Login({
         )}
         {expired && !error && !recovered && <p role="status">{accountCopy[language].expired}</p>}
         {recovered && !error && <p role="status">{accessCopy[language].recover.done}</p>}
-        {error && <p role="alert">{error === 'limited' ? accountCopy[language].limited : uiText(language, error)}</p>}
+        {error && (
+          <p role="alert">
+            {error === 'limited'
+              ? accountCopy[language].limited
+              : error === 'weak'
+                ? accountCopy[language].password.errors.weak
+                : uiText(language, error)}
+          </p>
+        )}
         <button className="btn primary" disabled={busy}>
           {register ? uiText(language, 'createAccount') : uiText(language, 'login')}
         </button>

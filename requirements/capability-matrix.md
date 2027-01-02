@@ -28,6 +28,7 @@
 | [MOMO-US-001 AC#16](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 和竖着拿手机时一样，对话占满整个宽度，不长的回复整段看得到。「记忆与数据」盖在对话上面，关得掉 | ✅ |
 | [MOMO-US-001 AC#17](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 写了几行就看得到几行，太长时在框里滚动，发出去以后变回一行。电脑上回车发送、Shift 加回车换行，和以前一样。手机上回车是换行，点发送才发出去。接了真键盘的平板也可以按 Ctrl 或 Cmd 加回车发送。拼音还没选好时按回车都不发送 | ⚠️ |
 | [MOMO-US-001 AC#18](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 不是一片白。先看到「正在打开 Momo…」，15 秒还没打开就写明网络慢时再等一会儿，一直没打开再检查网络、刷新页面、更新浏览器，中文在前，英文在后。关掉了 JavaScript 就只说明这一件事。正常打开时不闪出这些提示 | ⚠️ |
+| [MOMO-US-001 AC#19](stories/conversation/MOMO-US-001-turn-recovery.md#验收标准) | 照样马上处理，不排在那些消息后面，也不排在自己前面那几条后面。服务器刚重启，还有很多消息在等的时候，先处理可能有危险的人。发得太多的那个账号只是自己慢，多出来的写服务器忙，可以再试 | ✅ |
 | [MOMO-US-002 AC#1](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 提交后返回地区适用或通用支持文案，暂停问候，跳过普通生成、记忆读写、情绪推进和语音 | ⚠️（须签字） |
 | [MOMO-US-002 AC#2](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 草稿不进入浏览器、语音、历史、追踪或日志。审核失败只交付已提交的安全提示，提交失败仅返回处理状态 | ⚠️（须签字） |
 | [MOMO-US-002 AC#3](stories/conversation/MOMO-US-002-safe-delivery.md#验收标准) | 跳过记忆检索与提取、普通生成、情绪更新和语音。提交成功仅显示预设提示，失败仅显示处理状态 | ⚠️（须签字） |
@@ -470,7 +471,7 @@
 | [MOMO-US-404 AC#6](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 这个来源暂时被拒绝，正确的邀请码也要等。其他来源不受影响，伪造的地址不起作用 | ⚠️（须签字） |
 | [MOMO-US-404 AC#7](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 写错的号码不收，值班的人看到新的和什么时候换的，别的账号读不到。导出里有出生年份、紧急联系人和同意记录。删除后这些清空，恢复后也不回来。没有删除的账号，恢复后请本人核对联系人。恢复前发出的邀请码全部失效 | ⚠️（须签字） |
 | [MOMO-US-404 AC#8](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 总开关关着时，有邀请码也不能注册。条件没满足时，命令拒绝打开并说明是哪一条。打开后凭邀请码能注册，关闭后又不能。每次开关都留记录 | ⚠️（须签字） |
-| [MOMO-US-404 AC#9](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 本人能登录，输错的那个来源暂时被拒绝 | ⚠️（须签字） |
+| [MOMO-US-404 AC#9](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 本人能登录，输错的那个来源暂时被拒绝。太常见的、和账号名太像的口令设不了，页面请人换一个。以前设过的照样能登录 | ⚠️（须签字） |
 | [MOMO-US-404 AC#10](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 账号建好，可以聊天，登记里写明是开放注册，和受邀的人一样算真人。后台写明谁都可以注册，邀请码用不上。不勾选建不出账号。超过次数的来源要等。总开关关闭后不能注册，上线检查不通过并说明原因 | ⚠️（须签字） |
 | [MOMO-US-404 AC#11](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 自动用刚设的口令登录，进到聊天，不说邀请码不能用或名字被用了。没丢过答复的名字不试登录。登不上时还是原来的提示，每次提交最多试一次登录 | ⚠️（须签字） |
 | [MOMO-US-404 AC#12](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 每一步焦点都到新的标题，页面标题写明这一步，登录、注册和聊天不再是同一个名字。恢复码那一页的标题写明只显示这一次，读屏软件念标题时连同恢复码。刚打开页面时不动焦点，正在打字的人也不会被带走 | ✅ |
@@ -546,7 +547,7 @@
 | 验收项 | 预期结果 | 验收 |
 | --- | --- | --- |
 | [MOMO-US-501 AC#1](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 登录成功。网页上没有注册入口。口令不出现在命令参数、日志和数据库明文里 | ⚠️（须签字） |
-| [MOMO-US-501 AC#2](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 仍被拒绝，提示稍后再试。账号名存不存在，提示都一样。其他后台账号不受影响 | ⚠️（须签字） |
+| [MOMO-US-501 AC#2](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 那个来源仍被拒绝，提示稍后再试。本人照样能登录，也能改口令。账号名存不存在，提示都一样。其他后台账号不受影响。一个来源换着名字试，合起来 60 次以后也被拒绝 | ⚠️（须签字） |
 | [MOMO-US-501 AC#3](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 两次都被拒绝 | ⚠️（须签字） |
 | [MOMO-US-501 AC#4](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 被拒绝，什么都没有改变，也拿不到数据 | ⚠️（须签字） |
 | [MOMO-US-501 AC#5](stories/admin/MOMO-US-501-operator-login.md#验收标准) | 全部被数据库拒绝 | ⚠️（须签字） |
@@ -572,7 +573,7 @@
 | [MOMO-US-504 AC#1](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 值班群收到一条通知，只有个案编号、原因代号、时间、值班人和后台链接。后台列表里出现这条个案 | ⚠️（须签字） |
 | [MOMO-US-504 AC#2](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 个案不显示为已接收，在列表里标明没有通知到并排在最前。每次发送的结果都有记录。用户照常看到求助提示 | ⚠️（须签字） |
 | [MOMO-US-504 AC#3](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 后台自己补发一次。同一个个案不会重复刷屏 | ⚠️（须签字） |
-| [MOMO-US-504 AC#4](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 看到账号名、紧急联系人和通知经过。先有查看记录，才显示联系方式 | ⚠️（须签字） |
+| [MOMO-US-504 AC#4](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 看到账号名、紧急联系人和通知经过。先有查看记录，才显示联系方式。结束满 30 天的查不到联系方式，管理员也一样 | ⚠️（须签字） |
 | [MOMO-US-504 AC#5](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 第一次生效，个案结束，记下处理人、时间和有没有联系上。两项都要选。第二次被拒绝，原结果不变 | ⚠️（须签字） |
 | [MOMO-US-504 AC#6](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 被拒绝，值班群收不到通知，个案状态不变 | ⚠️（须签字） |
 | [MOMO-US-504 AC#7](stories/admin/MOMO-US-504-crisis-cases.md#验收标准) | 按值班表通知下一位，并留下记录。值班表里没有下一位时，个案标为无人接手并排在最前 | ⚠️（须签字） |

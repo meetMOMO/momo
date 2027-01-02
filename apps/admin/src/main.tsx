@@ -35,7 +35,12 @@ function Login({ ended }: { ended: boolean }) {
       await client.refetchQueries({ queryKey: ['/me'] }, { throwOnError: true });
     } catch (reason) {
       setError(
-        failure(reason, { 0: '连不上后台，请稍后再试。', 401: '账号或口令不对。', 503: '连不上后台，请稍后再试。' })
+        failure(reason, {
+          0: '连不上后台，请稍后再试。',
+          401: '账号或口令不对。',
+          503: '连不上后台，请稍后再试。',
+          busy: '现在登录的人太多，请稍后再试。'
+        })
       );
     }
     setBusy(false);
@@ -45,7 +50,8 @@ function Login({ ended }: { ended: boolean }) {
       <h1>Momo 后台</h1>
       {ended && (
         <p role="status">
-          登录已经结束，请重新登录。登录满 12 小时，或者 2 小时没有用，就会结束。口令改过，或者账号被停用，也会结束。
+          登录已经结束，请重新登录。登录满 12 小时，或者 2
+          小时没有看后台页面，就会结束。口令改过，或者账号被停用，也会结束。
           {undone && <strong>刚才点的那一步没有做，登录以后要再点一次。</strong>}
           {anyUnsent() && '写到一半的答复还在，用原来的账号登录就能接着写。'}
         </p>
@@ -83,7 +89,10 @@ function OwnPassword({ close }: { close: () => void }) {
       confirm="改口令"
       close={close}
       said="口令改好了。其他地方的登录已经结束，这里不用重新登录。"
-      errors={{ 400: '新口令要 12 到 128 位，不能和现在的一样。', 403: '现在的口令不对。' }}
+      errors={{
+        400: '新口令要 12 到 128 位，不能和现在的一样，也不能是账号名，或者 123456789012 这种太常见的。',
+        403: '现在的口令不对。'
+      }}
       run={form => api('/password', { current: form.get('current'), next: form.get('next') })}
     >
       <label>

@@ -207,14 +207,14 @@ export async function register(
 ) {
   await conversation(tx, conversationId);
   const [existing] = (
-    await tx.execute<Pick<TurnRow, 'id' | 'state' | 'input' | 'external_target'>>(
-      sql`select id,state,input,external_target from turns where conversation_id=${conversationId} and client_message_id=${clientId}`
+    await tx.execute<Pick<TurnRow, 'id' | 'state' | 'input' | 'kind' | 'external_target'>>(
+      sql`select id,state,input,kind,external_target from turns where conversation_id=${conversationId} and client_message_id=${clientId}`
     )
   ).rows;
   if (existing) {
     if (existing.state === 'removed') throw new Denied(410);
     if (existing.input !== input || !accepts(existing.external_target)) throw new Denied(409);
-    return { id: existing.id, state: existing.state };
+    return { id: existing.id, state: existing.state, urgent: existing.kind === 'crisis' };
   }
   // Only a retry of an existing message can omit the check. Never register an unchecked input.
   if (screening === undefined) throw new Denied(409);
@@ -265,7 +265,7 @@ export async function register(
   await tx.execute(
     sql`update conversations set revision=revision+1 where id=${conversationId} and user_id=${account.user_id}`
   );
-  return { id, state: 'queued' };
+  return { id, state: 'queued', urgent: kind === 'crisis' };
 }
 
 // What was not answered yet: one message, or every ordinary one of a conversation. Whoever writes an answer to it finds

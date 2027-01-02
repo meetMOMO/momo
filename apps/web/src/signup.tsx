@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { registerErrors, signupNoticeVersion, type SignupState } from '@meetmomo/momo-contract';
 import { signupCopy } from '@meetmomo/momo-wording';
 import { loginInstead, lost, StepHeading, type LoggedIn } from './access';
-import { keepAsking, post, RequestError, unanswered } from './chat-api';
+import { guessable, keepAsking, post, RequestError, unanswered } from './chat-api';
 import { serverBuild } from './server-build';
 import type { UiLanguage } from './i18n';
 
@@ -29,6 +29,7 @@ function reason(error: unknown): keyof Copy['errors'] {
   if (!(error instanceof RequestError)) return 'unavailable';
   const known = registerErrors.find(code => code === error.code);
   if (known) return known;
+  if (guessable(error)) return 'weak';
   return error.status === 409
     ? 'taken'
     : error.status === 400

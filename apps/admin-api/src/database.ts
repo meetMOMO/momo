@@ -15,7 +15,7 @@ const literal = (value: Value) =>
 export class Refusal extends Error {
   // `code` is one word for the page, which turns it into a sentence.
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 409 | 410,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503,
     readonly code = 'refused'
   ) {
     super(code);

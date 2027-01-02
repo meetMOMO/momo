@@ -22,7 +22,7 @@ const table = (text: string) =>
 // Where each name stands on its own, as a button, a page or a label.
 const console_ = {
   'main.tsx': ['危机个案', '投诉和申诉', '服务状态', '区域和供应商', '账号', '邀请', '值班手册', '连不上后台。'].concat(
-    ['刚才点的那一步没有做，登录以后要再点一次。']
+    ['刚才点的那一步没有做，登录以后要再点一次。', '现在登录的人太多，请稍后再试。']
   ),
   'copy.ts': ['用户的消息被判为危机', '无人接手', '已交接', '复核后不联系', '误报'].concat(
     ['联系上了', '打了，没联系上', '没有打'],

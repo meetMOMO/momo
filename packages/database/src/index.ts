@@ -2,6 +2,7 @@ import { TransactionRollbackError, eq, sql, type InferSelectModel, type Table } 
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { probes, type accounts, type turns } from './schema.js';
+import { lanes } from '@meetmomo/momo-probe/limit';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
 
 export function connect(connectionString = process.env.DATABASE_URL, max = 4) {
@@ -13,11 +14,22 @@ export function connect(connectionString = process.env.DATABASE_URL, max = 4) {
 }
 
 type Transaction = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
+// All accounts share the few connections of a process, and whoever waits for the lock on an account has one in hand. So
+// one account has three at most, whatever it asks for: requests, open pages, replies that are being written
+// (MOMO-US-001). The rest wait without one. `work` must therefore never start another `asUser` and wait for it.
+const hands = new WeakMap<NodePgDatabase, ReturnType<typeof lanes>>();
+const crowded = () => {
+  throw new Error('too much of one account waits for the database');
+};
 export function asUser<T>(db: NodePgDatabase, ownerId: string, work: (tx: Transaction) => Promise<T>) {
-  return db.transaction(async tx => {
-    await tx.execute(sql`select set_config('momo.user_id', ${ownerId}, true)`);
-    return work(tx);
-  });
+  let inHand = hands.get(db);
+  if (!inHand) hands.set(db, (inHand = lanes(crowded, 3, 1000)));
+  return inHand(ownerId, () =>
+    db.transaction(async tx => {
+      await tx.execute(sql`select set_config('momo.user_id', ${ownerId}, true)`);
+      return work(tx);
+    })
+  );
 }
 
 // Drizzle's insert builder includes DEFAULT columns. Keep INSERT grants restricted to id and owner_id.
@@ -71,13 +83,14 @@ export async function checkDatabase(db: NodePgDatabase, role: 'api' | 'worker') 
   }
 }
 
-// Accounts with a claimable turn, oldest pending turn first. Only identifiers leave the database. The caller
-// claims under each account's own RLS context, which rechecks the lease, versions and ordering.
+// Accounts with a claimable turn: first those where somebody may be in danger (`urgent`), then by who has waited longest.
+// Nothing else leaves the database. The caller claims under each account's own RLS context, which rechecks the lease,
+// versions and ordering.
 export async function readyTurnUsers(db: NodePgDatabase, max: number) {
-  const { rows } = await db.execute<{ user_id: string }>(
-    sql`select u as user_id from ready_turn_users(${Math.max(0, Math.trunc(max))}) as u`
+  const { rows } = await db.execute<{ user_id: string; urgent: boolean }>(
+    sql`select user_id,urgent from waiting_turn_users(${Math.max(0, Math.trunc(max))})`
   );
-  return rows.map(row => row.user_id);
+  return rows;
 }
 
 // The shape `tx.execute` returns for `select *` and `returning *`: database column names, jsonb parsed, and

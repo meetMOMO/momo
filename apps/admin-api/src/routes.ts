@@ -23,7 +23,8 @@ import {
   type Unanswered
 } from '@meetmomo/momo-database';
 import { errorCode, logger } from '@meetmomo/momo-probe/log';
-import { deriveKey, keep, same } from '@meetmomo/momo-probe/secret';
+import { guessLimiter, lanes, sourceOf } from '@meetmomo/momo-probe/limit';
+import { deriveKey, keep, same, weakPassword } from '@meetmomo/momo-probe/secret';
 import type { Price } from './config.js';
 import { call, callAs, Refusal } from './database.js';
 import { nameOf } from './faults.js';
@@ -109,14 +110,46 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
     await next();
   });
 
+  // The database counts wrong tries by name and by where they come from, so that nobody can keep somebody else out. Where
+  // they come from has a budget for all names together, as in the chat (MOMO-US-404), or one computer could fill the record
+  // that nobody can delete from. And a try costs a hash and two questions to the database, and the notices to the group on
+  // duty (MOMO-US-504) need the same threads and connections. So only two go on at once, and one of each place. With IPv6 a
+  // place is a whole network here, because one computer can have any number of addresses in it.
+  const sources = guessLimiter(
+    () => {
+      throw new Refusal(429, 'limited');
+    },
+    Date.now,
+    60
+  );
+  // Too many wait. Whoever hears this may have tried nothing yet, and need not wait for 15 minutes.
+  const busy = () => {
+    throw new Refusal(503, 'busy');
+  };
+  const ofSource = lanes(busy, 1, 10);
+  const ofAll = lanes(busy, 2, 100);
   // The name decides which salt to use, whether or not anyone has it. The database counts, compares and records.
   api.post('/login', async c => {
     const { name, password } = z
       .strictObject({ name: z.string().min(1).max(64), password: z.string().min(1).max(128) })
       .parse(await c.req.json());
-    const salt = await call<string>(db, 'login_salt', name);
     const token = randomBytes(32).toString('base64url');
-    const result = await call<'ok' | 'wrong' | 'limited'>(db, 'login', name, await deriveKey(password, salt), token);
+    const from = sourceOf(c.req.header('X-Forwarded-For'), 3);
+    const work = async () => {
+      const salt = await call<string>(db, 'login_salt', name);
+      return call<'ok' | 'wrong' | 'limited'>(db, 'login', name, await deriveKey(password, salt), token, from);
+    };
+    const result = await ofSource(from, async () => {
+      // Counted here, one after the other: those that still wait have not guessed anything.
+      sources.take(from);
+      let result: Awaited<ReturnType<typeof work>> | undefined;
+      try {
+        return (result = await ofAll('login', work));
+      } finally {
+        // The right password, or no answer at all.
+        if (!result || result === 'ok') sources.release(from);
+      }
+    });
     if (result !== 'ok') return c.json({ error: result }, result === 'limited' ? 429 : 401);
     setCookie(c, cookie, token, { ...scope, maxAge: sessionHours * 3600 });
     return c.json(await call(db, 'me', token));
@@ -141,6 +174,7 @@ export function consoleRoutes({ db, origin, prices, oncall, evidence }: Console)
       .strictObject({ current: z.string().min(1).max(128), next: password })
       .refine(value => value.current !== value.next)
       .parse(await c.req.json());
+    if (weakPassword(next, (await ask<{ name: string }>(c, 'me')).name)) throw new Refusal(400, 'invalid');
     const salt = await ask<string>(c, 'own_salt');
     const fresh = await keep(next);
     const result = await ask<'ok' | 'wrong' | 'limited'>(
