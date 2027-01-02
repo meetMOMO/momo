@@ -1,4 +1,4 @@
-import type { History, Reply } from '@meetmomo/momo-contract';
+import type { History, Reply, ReplyFeedback } from '@meetmomo/momo-contract';
 import { messageForDraft, reconcileDraft, type Draft } from '@meetmomo/momo-wording';
 import { Failure, told, type Client } from './client.ts';
 import { follow, type Marks } from './events.ts';
@@ -140,6 +140,9 @@ export function openConversation(client: Client, id: string, box: DraftBox, acco
     type(text: string) {
       if (!view.sending) keepDraft({ ...view.draft, text, dataVersion: view.dataVersion });
     },
+    // What somebody said about a reply, or took back (MOMO-US-012).
+    rate: (id: string, feedback?: ReplyFeedback) =>
+      show({ replies: view.replies.map(reply => (reply.reply_id === id ? { ...reply, feedback } : reply)) }),
     async send(): Promise<string | undefined> {
       if (view.sending || !view.draft.text.trim() || view.dataVersion === undefined) return;
       // The same text goes out again under the same number, so it is never kept twice.

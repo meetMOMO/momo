@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { accessCopy, contactCopy } from '@meetmomo/momo-wording';
+import { accessCopy, contactCopy, feedbackCopy } from '@meetmomo/momo-wording';
 import { Failure, type Client } from '../src/client.ts';
 import { openLine, type CallView, type Dial, type Line, type Sound } from '../src/line.ts';
 import { show } from './page.ts';
@@ -128,6 +128,7 @@ const { default: Memory, Deletion } = await import('../app/settings/memory.tsx')
 const { default: DevicesPage, Link, Login } = await import('../app/settings/devices.tsx');
 const { default: VoicePage } = await import('../app/settings/voice.tsx');
 const { Choices } = await import('../src/choices.tsx');
+const { Feedback } = await import('../src/feedback.tsx');
 const { CodeCard, CodeMissed } = await import('../src/recovery.tsx');
 const { Button, Field, Problem, Toggle, Words } = await import('../src/ui.tsx');
 const { agent: agentText, devices: devicesText, failed, protection, ui } = await import('../src/text.ts');
@@ -1367,3 +1368,80 @@ test.each([
     expect(button(openPage)).toBeUndefined();
   }
 );
+
+// What is under a reply of the chat. Each time as the list draws it anew, after it had let go of the line.
+function underReply(at = 0) {
+  const [list] = page.all(FlatList);
+  const { type: Exchange, props } = list!.props.renderItem({ item: list!.props.data[at] });
+  const line = show(() => Exchange(props));
+  const shown = show(() => Feedback(line.all(Feedback)[0]!.props));
+  shown.all(Pressable)[0]!.props.onPress();
+  return {
+    texts: () => shown.all(Words).map(({ props }) => [props.children].flat().join('')),
+    choices: () => shown.all(Pressable).slice(1),
+    consent: () => shown.all(Toggle)[0]?.props,
+    press: (label: string) =>
+      shown
+        .all(Button)
+        .find(({ props }) => props.label === label)!
+        .props.onPress()
+  };
+}
+test('012.3 · 在网页上写的说明，手机上看得到。改选类别不会弄丢它和同意，能在手机上取消同意，滑走再回来还是新的', async () => {
+  const { mine, reply } = server();
+  const text = feedbackCopy['zh-CN'];
+  reply('在。');
+  const note = '上次我说的是周四。';
+  let kept: object | undefined = { id: 'abcdef12-0000', category: 'wrong_memory', appeal: false, note, improve: true };
+  Object.assign(mine.replies[0]!, { feedback: kept });
+  const turns = phone.call;
+  const sent: unknown[] = [];
+  phone.call = async (method, path, body) => {
+    if (!path.endsWith('/feedback')) return turns(method, path, body);
+    sent.push(body ?? method);
+    // As the server does it: what is not sent is deleted.
+    if (body) kept = { ...kept, note: null, improve: false, ...(body as object) };
+    return method === 'PUT' ? kept : undefined;
+  };
+  page = show(Chat);
+  await settled();
+  expect(underReply().texts()).toContain(note);
+  expect(underReply().consent()).toMatchObject({ label: text.improve, hint: text.improveHint, value: true });
+  underReply().choices()[1]!.props.onPress();
+  await settled();
+  expect(sent).toEqual([{ category: 'inappropriate', note, improve: true }]);
+  expect(underReply().texts()).toContain('已记下：不合适。可以改选，也可以撤回。');
+  underReply().consent()!.onChange(false);
+  await settled();
+  expect(sent.at(-1)).toEqual({ category: 'inappropriate', note, improve: false });
+  expect(underReply().consent()!.value).toBe(false);
+  underReply().press(text.withdraw);
+  await settled();
+  expect(sent.at(-1)).toBe('DELETE');
+  expect(underReply().consent()).toBeUndefined();
+  expect(underReply().texts()).not.toContain(note);
+  // Without a note there is nothing to agree to, and nothing is sent along.
+  kept = { id: 'abcdef12-0000', appeal: false };
+  underReply().choices()[0]!.props.onPress();
+  await settled();
+  expect(sent.at(-1)).toEqual({ category: 'wrong_memory' });
+  expect(underReply().consent()).toBeUndefined();
+});
+test('012.5 · 手机上能对危机文案、安全提示和检查故障提示申诉；自述未成年的停用要去「投诉与退出」，这里没有', () => {
+  const offered = (kind: 'normal' | 'safe' | 'crisis' | 'fault' | 'minor') => {
+    const reply = { reply_id: 'r', client_message_id: 'r', input: '在吗', reply: '在。', kind };
+    page = show(() => Feedback({ reply: reply as never, changed() {} }));
+    page.all(Pressable)[0]?.props.onPress();
+    return page.all(Pressable).slice(1).length;
+  };
+  expect((['normal', 'safe', 'crisis', 'fault', 'minor'] as const).map(offered)).toEqual([4, 1, 1, 1, 0]);
+});
+test('012.5 · 手机上对安全提示申诉后，编号和网页、值班后台写的一样，都是大写', async () => {
+  const { mine, reply } = server();
+  reply('请先到安全的地方。');
+  const feedback = { id: 'abcdef12-0000', category: 'inappropriate', appeal: true, note: null, improve: false };
+  Object.assign(mine.replies[0]!, { kind: 'safe', feedback });
+  page = show(Chat);
+  await settled();
+  expect(underReply().texts().join()).toContain('编号 ABCDEF12。');
+});

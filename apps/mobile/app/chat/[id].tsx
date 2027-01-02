@@ -23,7 +23,8 @@ import {
   type MemoryStatus,
   type OnboardingHintResult,
   type PendingTurn,
-  type Reply
+  type Reply,
+  type ReplyFeedback
 } from '@meetmomo/momo-contract';
 import { phoneParts } from '@meetmomo/momo-wording';
 import { active, client, dial, drafts, reloadAccount, useApp, visited } from '../../src/app.ts';
@@ -222,7 +223,12 @@ export default function Chat() {
         }
         renderItem={({ item }) =>
           item.reply ? (
-            <Exchange reply={item.reply} unsaved={!!item.unsaved} name={name} />
+            <Exchange
+              reply={item.reply}
+              unsaved={!!item.unsaved}
+              name={name}
+              rate={feedback => conversation.rate(item.reply!.reply_id, feedback)}
+            />
           ) : (
             <Unanswered
               turn={item.pending!}
@@ -306,7 +312,17 @@ const Mine = ({ text }: { text: string }) => {
     </View>
   );
 };
-function Exchange({ reply, unsaved, name }: { reply: Reply; unsaved: boolean; name: string }) {
+function Exchange({
+  reply,
+  unsaved,
+  name,
+  rate
+}: {
+  reply: Reply;
+  unsaved: boolean;
+  name: string;
+  rate: (feedback?: ReplyFeedback) => void;
+}) {
   const colors = useColors();
   const router = useRouter();
   const normal = reply.kind === 'normal';
@@ -348,7 +364,7 @@ function Exchange({ reply, unsaved, name }: { reply: Reply; unsaved: boolean; na
         />
       )}
       {unsaved && <Words kind="note">{ui('unsavedNotice')}</Words>}
-      <Feedback reply={reply} />
+      <Feedback reply={reply} changed={rate} />
     </View>
   );
 }
