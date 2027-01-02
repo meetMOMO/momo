@@ -213,6 +213,28 @@ function server() {
   return { mine, reply };
 }
 
+test('308 · 在网页上回答过 Momo 主动问的那一句，手机上打开会话也看得到它问了什么，还在等回复的也一样', async () => {
+  const { mine, reply } = server();
+  reply('那就好。');
+  reply('在。');
+  Object.assign(mine.replies[0]!, { input: '还行吧', asked: '昨天的面试顺利吗？' });
+  const turns = phone.call;
+  const waits = { client_message_id: 'w', state: 'queued', input: '挺好的', asked: '昨天的体检顺利吗？' };
+  phone.call = async (method, path) =>
+    path.includes('/turns') ? { ...((await turns(method, path)) as object), pending: [waits] } : turns(method, path);
+  page = show(Chat);
+  await settled();
+  const [list] = page.all(FlatList);
+  const lines = list!.props.data.map((item: object) => {
+    const { type: Line, props } = list!.props.renderItem({ item });
+    const line = show(() => Line(props));
+    return line.all(Words).map(({ props }) => props.children);
+  });
+  expect(lines[0].slice(0, 2)).toEqual(['昨天的面试顺利吗？', '那就好。']);
+  expect(lines[1][0]).toBe('在。');
+  expect(lines[2][0]).toBe('昨天的体检顺利吗？');
+});
+
 test('611.7, 612.1 · 没有网时打开会话，网络回来后通话按钮自己出现，空的会话也一样', async () => {
   const { mine } = server();
   mine.on = false;

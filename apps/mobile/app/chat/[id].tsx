@@ -331,6 +331,8 @@ function Exchange({
   const normal = reply.kind === 'normal';
   return (
     <View style={styles.block}>
+      {/* What Momo had asked first, before the answer to it (MOMO-US-308). */}
+      {reply.asked && <Words selectable>{reply.asked}</Words>}
       <Mine text={reply.input} />
       <View
         accessibilityLabel={`${name}：${reply.reply}`}
@@ -375,6 +377,7 @@ function Unanswered({ turn, cancel, resume }: { turn: PendingTurn; cancel: () =>
   const working = turn.state === 'queued' || turn.state === 'processing';
   return (
     <View style={styles.block}>
+      {turn.asked && <Words selectable>{turn.asked}</Words>}
       <Mine text={turn.input} />
       <Words kind="note" accessibilityLiveRegion="polite">
         {ui(working ? 'processing' : 'paused')}
