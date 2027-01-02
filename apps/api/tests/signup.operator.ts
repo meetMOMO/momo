@@ -39,10 +39,10 @@ function site(
   engine.clock = () => clock.now;
   const login = { local: true as const, key: randomUUID(), server: { idleMs: 3_600_000, maxMs: 3_600_000, signup } };
   const app = chatRoutes(engine, login, () => {});
-  const request = (path: string, body?: unknown, { source = '203.0.113.1', cookie = '' } = {}) =>
+  const request = (path: string, body?: unknown, { source = '203.0.113.1', cookie = '', method = '' } = {}) =>
     asTest(
       app.request(path, {
-        method: body === undefined ? 'GET' : 'POST',
+        method: method || (body === undefined ? 'GET' : 'POST'),
         headers: { 'X-Momo': 'chat', 'Content-Type': 'application/json', 'X-Forwarded-For': source, cookie },
         body: body === undefined ? undefined : JSON.stringify(body)
       })
@@ -384,6 +384,77 @@ test('404.9 · 别人从另一个来源输错口令，本人照样能登录', as
   assert.equal((await request('/login', { user, password }, { source: '203.0.113.67' })).status, 200);
 });
 
+test('404.7 · 注册以后能看、能换紧急联系人，写错的不收，不能留空，别的账号读不到；恢复登记里没有名字和号码', async t => {
+  const { request, form } = site(t);
+  const { code } = await issue(2);
+  const join = async (body: ReturnType<typeof form>) => {
+    const made = await request('/register', body);
+    assert.equal(made.status, 201);
+    const cookie = made.headers.get('set-cookie')!.split(';')[0]!;
+    return {
+      user: `local:${body.user}`,
+      read: async () => (await request('/contact', undefined, { cookie })).json(),
+      put: async (contact: unknown, agreed: unknown = true) =>
+        (await request('/contact', { contact, agreed }, { cookie, method: 'PUT' })).status,
+      state: async () => (await (await request('/conversations', undefined, { cookie })).json()).contact
+    };
+  };
+  const mine = await join(form(code));
+  const other = await join(form(code, { contact: { name: '小陈', phone: '13911112222' } }));
+  const first = { name: '小林', phone: '+86 138 0000 0000', changed_at: null, check: false };
+  const theirs = { name: '小陈', phone: '13911112222', changed_at: null, check: false };
+  assert.deepEqual([await mine.read(), await other.read(), await mine.state()], [first, theirs, 'given']);
+  assert.equal((await request('/contact')).status, 401);
+
+  const wrong: [unknown, unknown?][] = [
+    [{ name: '小周', phone: '12' }],
+    [{ name: '小周', phone: '没有' }],
+    [{ name: '小周', phone: '' }],
+    [{ name: ' ', phone: '13700001111' }],
+    [{ name: '小周' }],
+    [null],
+    [{ name: '小周', phone: '13700001111' }, false]
+  ];
+  for (const [contact, agreed] of wrong) assert.equal(await mine.put(contact, agreed), 400, JSON.stringify(contact));
+  assert.deepEqual(await mine.read(), first);
+
+  const records = async () => (await rows(sql`select record from recovery.journal order by seq`)).map(r => r.record);
+  const before = (await records()).length;
+  assert.equal(await mine.put({ name: '小周', phone: '137 0000 1111' }), 204);
+  const now = await mine.read();
+  assert.deepEqual([now.name, now.phone, now.check], ['小周', '137 0000 1111', false]);
+  assert.ok(Date.now() - Date.parse(now.changed_at) < 60_000);
+  assert.deepEqual(await other.read(), theirs);
+  // The same one again is no change.
+  assert.equal(await mine.put({ name: '小周', phone: '137 0000 1111' }), 204);
+  assert.deepEqual(await mine.read(), now);
+  const register = await records();
+  assert.deepEqual(
+    register.slice(before).map(record => JSON.parse(record)),
+    [{ op: 'contact', data: { user_id: mine.user } }]
+  );
+  assert.doesNotMatch(register.join(), /小周|小林|137 0000/);
+
+  // A file that was made before names the former one, so it is gone. The same one again changes nothing in it.
+  await rows(
+    sql`insert into exports(id,user_id,data_version,expires_at,body) values(${randomUUID()},${mine.user},1,now()+interval '1 day','{"name":"小周"}')`
+  );
+  const gone = async () =>
+    (await rows(sql`select body is null and revoked_at is not null as gone from exports where user_id=${mine.user}`))[0]
+      .gone;
+  assert.equal(await mine.put({ name: '小周', phone: '137 0000 1111' }), 204);
+  assert.equal(await gone(), false);
+  assert.equal(await mine.put({ name: '小周', phone: '137 0000 2222' }), 204);
+  assert.equal(await gone(), true);
+
+  // Somebody who was never asked for one has nothing to replace, and is not asked now.
+  await rows(
+    sql`update registrations set origin='open',contact_name=null,contact_phone=null where user_id=${other.user}`
+  );
+  assert.equal(await other.put({ name: '小周', phone: '13700001111' }), 404);
+  assert.deepEqual([await other.read(), await other.state()], [{ error: 'unavailable' }, undefined]);
+});
+
 test('404.7 · 导出里有年份、联系人和同意记录，全部删除后清空，别的角色读不到', async t => {
   const { db, request, form } = site(t);
   const { code, id } = await issue();
@@ -407,7 +478,7 @@ test('404.7 · 导出里有年份、联系人和同意记录，全部删除后�
       origin: 'invited',
       invitation: id,
       birth_year: 1990,
-      emergency_contact: { name: '小林', phone: '+86 138 0000 0000' },
+      emergency_contact: { name: '小林', phone: '+86 138 0000 0000', changed_at: null },
       notice_version: signupNoticeVersion,
       agreed_at: undefined
     }

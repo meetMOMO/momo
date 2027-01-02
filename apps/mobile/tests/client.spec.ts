@@ -17,7 +17,8 @@ const pair = (n: number, minutes = 15) => ({
 const json = (status: number, body: object = {}) => Response.json(body, { status });
 function setup(
   answer: (path: string, token: string | null, body: any) => Response | Promise<Response>,
-  first = pair(1)
+  first = pair(1),
+  storing?: Promise<void>
 ) {
   let stored: ReturnType<typeof pair> | undefined = first;
   const calls: string[] = [];
@@ -33,7 +34,13 @@ function setup(
     server: 'https://momo.test',
     app: 'ios/1.0.0',
     fetch,
-    vault: { read: async () => stored, write: async tokens => void (stored = tokens as typeof stored) },
+    vault: {
+      read: async () => stored,
+      write: async tokens => {
+        await storing;
+        stored = tokens as typeof stored;
+      }
+    },
     now: () => at,
     ended
   });
@@ -77,6 +84,27 @@ test('快到期就先换好，再发请求', async () => {
   const { client, calls } = setup(path => json(200, path === '/login/refresh' ? pair(2) : {}), pair(1, 0.5));
   await client.call('GET', '/a');
   expect(calls).toEqual(['POST /login/refresh -', 'GET /a access-2']);
+});
+
+// Used first, the pair before would be over. Should the app die then, the phone is left with a pair nobody accepts.
+test('611.3 · 换到的新令牌先存好再用，还没存好时别的请求也不拿它去问', async () => {
+  const storing = Promise.withResolvers<void>();
+  const { client, calls, stored } = setup(
+    path => json(200, path === '/login/refresh' ? pair(2) : {}),
+    pair(1, 0.5),
+    storing.promise
+  );
+  const first = client.call('GET', '/a');
+  await vi.waitFor(() => expect(calls).toEqual(['POST /login/refresh -']));
+  // Long enough for the answer to arrive and for the writing to begin.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const second = client.call('GET', '/b');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect([calls, stored()]).toEqual([['POST /login/refresh -'], pair(1, 0.5)]);
+  storing.resolve();
+  await Promise.all([first, second]);
+  expect(stored()).toEqual(pair(2));
+  expect(calls.slice(1).sort()).toEqual(['GET /a access-2', 'GET /b access-2']);
 });
 
 test('换令牌时断网：不算退出登录，下次再试', async () => {

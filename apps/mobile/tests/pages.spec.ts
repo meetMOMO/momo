@@ -119,7 +119,7 @@ const { default: Recovery } = await import('../app/settings/recovery.tsx');
 const { default: Settings } = await import('../app/settings/index.tsx');
 const { default: LoginPage } = await import('../app/login.tsx');
 const { default: Momo } = await import('../app/settings/momo.tsx');
-const { default: Memory } = await import('../app/settings/memory.tsx');
+const { default: Memory, Deletion } = await import('../app/settings/memory.tsx');
 const { default: DevicesPage, Link, Login } = await import('../app/settings/devices.tsx');
 const { default: VoicePage } = await import('../app/settings/voice.tsx');
 const { Choices } = await import('../src/choices.tsx');
@@ -1166,4 +1166,24 @@ test('113.6 · 从聊天页点进来，等确认的排在最前面；从设置�
   const first = await headings();
   expect(first[0]).toBe('待确认的记忆变化 · 1');
   expect(first.filter(text => text.startsWith('待确认的记忆变化'))).toHaveLength(1);
+});
+
+test('103.1 · 手机上删除以前写明什么会留下：忘一项时是「智能体设置」里的字，全部删除时是账号名和处理记录', () => {
+  const said = (key: 'name' | 'all') => {
+    const plan = { key, facts: 1, files: 0, turns: [1], extras: [], fragments: [], revision: '', cutoff: 1, items: [] };
+    const nothing = () => {};
+    page = show(() =>
+      Deletion({ plan, busy: false, deleting: false, preview: nothing, cancel: nothing, confirm: nothing })
+    );
+    return page.all(Words).map(({ props }) => [props.children].flat().join(''));
+  };
+  const agent = '你在「智能体设置」里写的字不会跟着删。那里也写了的话，Momo 还会照着用，要自己去改。';
+  const account = expect.stringMatching(/无法撤销。账号名会留下，自己起的不能再拿来注册。有过危机处理、投诉/);
+  const one = said('name');
+  expect(one).toContain(agent);
+  expect(one).not.toContainEqual(account);
+  page.close();
+  const all = said('all');
+  expect(all).toContainEqual(account);
+  expect(all).not.toContain(agent);
 });

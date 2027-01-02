@@ -281,6 +281,13 @@
       "when": 1798824857520,
       "tag": "0039_waiting_cases",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798836682027,
+      "tag": "0040_whole_record",
+      "breakpoints": true
     }
   ]
 }

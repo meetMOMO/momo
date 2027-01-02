@@ -24,6 +24,7 @@ test('每张文案表两种语言的内容项相同', () => {
     'accessCopy',
     'accountWording',
     'agentCopy',
+    'contactCopy',
     'devicesCopy',
     'displayCopy',
     'feedbackCopy',
@@ -100,6 +101,43 @@ test('注册说明不说每个人都填过紧急联系人', () => {
   expect(said('zh-CN')).not.toMatch(/你填的紧急联系人/);
   expect(said('en')).toMatch(/If you gave an emergency contact, the person on duty can look it up in a crisis/);
   expect(said('en')).not.toMatch(/contact you gave/);
+});
+
+// MOMO-US-112: taking back what was confirmed only ends its use. The first page said that it deletes, as forgetting does.
+test('112.1 · 撤回安排和交流习惯写明只是不再用、记录和原文还在、怎样才算删掉，两种语言一样', () => {
+  const { memoryCopy, onboardingWording } = wording;
+  for (const item of ['events', 'reflection'] as const) {
+    const zh = onboardingWording.table['zh-CN'].items[item].remove;
+    expect(zh).toContain(`点「${memoryCopy['zh-CN'].withdrawCandidate}」，马上不再用，但这条记录和聊天原文还在。`);
+    expect(zh).toContain(`要删掉，就删除说起它的那次会话，或点「${memoryCopy['zh-CN'].deleteAll}」。`);
+    const en = onboardingWording.table.en.items[item].remove;
+    expect(en).toMatch(
+      new RegExp(
+        `“${memoryCopy.en.withdrawCandidate}” .* stops its use at once, but the entry and the chat text stay\\.`
+      )
+    );
+    expect(en).toContain(
+      `To delete them, delete the conversation it came from, or choose “${memoryCopy.en.deleteAll}”.`
+    );
+  }
+});
+
+// MOMO-US-103: the last question before everything goes names what stays all the same.
+test('103.7 · 删除全部数据以前写明账号名和哪些记录会留下，里面没有聊天内容；忘记一件事以前写明智能体设置不会跟着改', () => {
+  const { memoryCopy } = wording;
+  const [zh, en] = [memoryCopy['zh-CN'], memoryCopy.en];
+  for (const words of ['账号名会留下，自己起的不能再拿来注册', '危机处理', '投诉', '工作人员查看聊天', '没有聊天内容'])
+    expect(zh.accountDeletionWarning).toContain(words);
+  for (const words of [
+    'one you chose yourself cannot be registered again',
+    'crisis case',
+    'complaint',
+    'staff looking',
+    'without any chat text'
+  ])
+    expect(en.accountDeletionWarning).toContain(words);
+  expect(zh.agentStays).toMatch(/「智能体设置」.*不会跟着删.*自己去改/);
+  expect(en.agentStays).toMatch(/“Agent settings” is not deleted with it.*until you change it there/);
 });
 
 // MOMO-US-103: what the question before a deletion says. Which things those are is covered by privacy.integration.ts.

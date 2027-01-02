@@ -11,12 +11,23 @@ export function checkRegister(base: Anchor, trusted: Anchor, entries: Entry[]) {
     throw Error('missing register');
   let seq = 0,
     digest = 'genesis';
+  // An entry from before 0040 held the colours the user wrote. They were taken out and its digest was left, because the
+  // next entry, the backups and the copies elsewhere stand on it. So it no longer fits. A later entry that does fit says
+  // what the digest of each of these is now. Any other entry that does not fit was changed by somebody.
+  const unfit = new Map<number, string>();
   for (const entry of entries) {
     if (entry.seq !== ++seq) throw Error('register gap');
-    digest = createHash('sha256').update(`${digest}:${seq}:${entry.record}`).digest('hex');
-    if (digest !== entry.digest) throw Error('corrupt register');
+    const own = createHash('sha256').update(`${digest}:${seq}:${entry.record}`).digest('hex');
+    if (own !== entry.digest) unfit.set(seq, own);
+    else {
+      const { op, data } = JSON.parse(entry.record);
+      if (op === 'cleaned')
+        for (const [at, now] of Object.entries(data)) if (unfit.get(Number(at)) === now) unfit.delete(Number(at));
+    }
+    digest = entry.digest;
     if (base.seq === seq && base.digest !== digest) throw Error('wrong snapshot');
   }
+  if (unfit.size) throw Error('corrupt register');
   if ((base.seq === 0 && base.digest !== 'genesis') || trusted.seq !== seq || trusted.digest !== digest)
     throw Error('unverified tail');
   return entries.slice(base.seq);
@@ -77,10 +88,16 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table accounts disable trigger record_minor`);
     await tx.execute(sql`alter table accounts disable trigger record_suspended`);
     await tx.execute(sql`alter table local_credentials disable trigger record_credential`);
+    await tx.execute(sql`alter table registrations disable trigger record_contact`);
     await tx.execute(sql`alter table memory_items disable trigger record_corrected`);
     await tx.execute(sql`alter table memory_items disable trigger record_dropped`);
+    // The register as it was checked, in place of what the backup had of it.
+    await tx.execute(sql`delete from recovery.journal`);
+    await tx.execute(sql`insert into recovery.journal(seq,record,digest)
+      select seq,record,digest from jsonb_to_recordset(${JSON.stringify(entries)}::jsonb) as e(seq bigint,record text,digest text)`);
     for (const entry of changes) {
       const { op, data: d } = JSON.parse(entry.record);
+      if (op === 'cleaned') continue;
       const user = d.user_id;
       if (
         !user ||
@@ -90,6 +107,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           'access',
           'agent-color',
           'credential',
+          'contact',
           'disabled',
           'suspended',
           'minor',
@@ -97,7 +115,6 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         ].includes(op)
       )
         throw Error('unsupported change');
-      await tx.execute(sql`insert into recovery.journal values(${entry.seq},${entry.record},${entry.digest})`);
       // When it was opened is not in the register, so that stays unknown.
       await tx.execute(sql`insert into accounts(user_id,created_at) values(${user},null) on conflict do nothing`);
       await tx.execute(sql`update exports set revoked_at=now(),body=null where user_id=${user}`);
@@ -135,6 +152,12 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           verifier=repeat(md5(gen_random_uuid()::text||gen_random_uuid()::text),4) where user_id=${user} and version<${d.version}`);
         await tx.execute(sql`update local_credentials set recovery_version=${d.recovery_version},recovery_salt=null,recovery_verifier=null
           where user_id=${user} and recovery_version<${d.recovery_version}`);
+      } else if (op === 'contact') {
+        // The one in the backup was replaced later, and by whom is not in the register, so the person is asked to look
+        // at it (MOMO-US-404).
+        await tx.execute(
+          sql`update registrations set contact_check=true where user_id=${user} and contact_name is not null`
+        );
       } else if (op === 'revoke') {
         await tx.execute(
           sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user} and id=${d.id}`
@@ -144,23 +167,12 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           sql`update turns set state='removed',input=null,reply=null,removed_at=now() where user_id=${user} and conversation_id=${d.id}`
         );
       } else if (op === 'agent-color') {
-        const profile = d.profile;
-        const validProfile =
-          profile &&
-          typeof profile === 'object' &&
-          !Array.isArray(profile) &&
-          Object.keys(profile).every(key =>
-            ['favoriteColor', 'companionFavoriteColor', 'companionFavoriteColorSource'].includes(key)
-          ) &&
-          (profile.favoriteColor === undefined || typeof profile.favoriteColor === 'string') &&
-          (profile.companionFavoriteColor === undefined || typeof profile.companionFavoriteColor === 'string') &&
-          (profile.companionFavoriteColorSource === undefined ||
-            (Number.isSafeInteger(profile.companionFavoriteColorSource) && profile.companionFavoriteColorSource > 0)) &&
-          Number.isSafeInteger(d.agent_version) &&
-          d.agent_version >= 0;
-        if (!validProfile) throw Error('unsupported color recovery record');
+        // The colours changed after this backup, and to what is not in the register. So the old ones go instead of coming
+        // back, also when an older entry still says them (MOMO-US-103).
+        if (!Number.isSafeInteger(d.agent_version) || d.agent_version < 0)
+          throw Error('unsupported color recovery record');
         await tx.execute(sql`update relations set
-          agent_profile=(coalesce(agent_profile,'{}'::jsonb)-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource')||${JSON.stringify(profile)}::jsonb,
+          agent_profile=agent_profile-'favoriteColor'-'companionFavoriteColor'-'companionFavoriteColorSource',
           agent_version=greatest(agent_version,${d.agent_version}) where user_id=${user}`);
         await tx.execute(sql`update turns set used_keys=array_append(used_keys,'companion-color:retired')
           where user_id=${user} and state='committed' and not ('companion-color:retired'=any(used_keys))
@@ -207,7 +219,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
         await tx.execute(
           sql`update memory_items f set retained_by=${d.id} from deletions d where f.user_id=${user} and f.kind in ('fact','habit') and d.id=${d.id} and f.source_no=any(d.sources)`
         );
-        await tx.execute(sql`update turns t set state='removed',used_keys='{}',input=null,reply=null,removed_at=now(),lease_until=null from deletions d
+        await tx.execute(sql`update turns t set state='removed',used_keys='{}',context_sources='{}',input=null,reply=null,removed_at=now(),lease_until=null from deletions d
        where t.user_id=${user} and d.id=${d.id} and t.source_no<=d.cutoff and (${full} or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys))`);
         await tx.execute(sql`insert into outbox(user_id,operation,reference,data_version,consent_version)
         select a.user_id,op,${d.id},${d.version},a.memory_version from accounts a cross join unnest(array['online','external','backup']) op where a.user_id=${user} on conflict do nothing`);
@@ -219,7 +231,6 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
           await tx.execute(sql`delete from apple_identities where user_id=${user}`);
           await tx.execute(sql`delete from registrations where user_id=${user}`);
           await tx.execute(sql`delete from manual_people where user_id=${user}`);
-          await tx.execute(sql`delete from greetings where user_id=${user}`);
           await tx.execute(sql`update complaints set body=null,answer=null where user_id=${user}`);
           await tx.execute(
             sql`update conversations set revoked_at=now(),login_id=null,client=null,client_name=null where user_id=${user}`
@@ -247,6 +258,8 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     // The same for what operators handed out or switched on (MOMO-US-404).
     await tx.execute(sql`select admin.after_restore()`);
     await tx.execute(sql`update recovery.head set seq=${trusted.seq},digest=${trusted.digest}`);
+    // A copy from before 0040 still says the colours, and they stay behind here.
+    await tx.execute(sql`select recovery.clean()`);
     await tx.execute(sql`alter table accounts enable trigger record_access`);
     await tx.execute(sql`alter table conversations enable trigger record_revoke`);
     await tx.execute(sql`alter table deletions enable trigger record_erasure`);
@@ -255,6 +268,7 @@ export async function restoreChanges(db: Database, trusted: Anchor, entries: Ent
     await tx.execute(sql`alter table accounts enable trigger record_minor`);
     await tx.execute(sql`alter table accounts enable trigger record_suspended`);
     await tx.execute(sql`alter table local_credentials enable trigger record_credential`);
+    await tx.execute(sql`alter table registrations enable trigger record_contact`);
     // What this finds left over belongs to the changes above, so the register ends where they do.
     await tx.execute(sql`select maintain_retention()`);
     await tx.execute(sql`alter table memory_items enable trigger record_corrected`);

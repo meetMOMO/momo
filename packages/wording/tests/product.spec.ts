@@ -102,12 +102,14 @@ test('017.2 · 「撤回」只是不再用，聊天和记录都还在，只有�
   expect(read('apps/web/src/memory-panel.tsx')).toMatch(/act\(c, 'withdraw'\)\}>\{text\.withdrawCandidate\}/);
   for (const setup of [server, local]) {
     const zh = productAnswers('zh-CN', setup).forget_one;
+    expect(zh).toMatch(/「智能体设置」里写过同样的字不会跟着删，要自己去改/);
     expect(zh).toMatch(/「忘记这条」.*「删除这个人」.*「删除这条习惯」.*确认前会列给你看/);
     expect(zh).toMatch(/「撤回」[^。]*不再用[^。]*还在[^。]*删除那次会话/);
     expect(zh.indexOf('「撤回」')).toBeGreaterThan(zh.indexOf('确认前会列给你看'));
     // What else was said in those messages goes with the plan (MOMO-US-016).
     expect(zh).toMatch(/撤回安排以后，以前说起它的消息我也不再看.*再告诉我一次/);
     const en = productAnswers('en', setup).forget_one;
+    expect(en).toMatch(/The same words in “Agent settings” stay until you change them there/);
     expect(en).toMatch(/“Forget this”|“Forget it”|“Forget”/);
     expect(en).toMatch(/“Withdraw”[^.]*stop[^.]*\. The chat text and the entry stay/);
     expect(en.indexOf('“Withdraw”')).toBeGreaterThan(en.indexOf('before you confirm'));
@@ -156,6 +158,15 @@ test('017.4 · 注销、删除、导出和改口令的答案都说明是 Momo �
     for (const language of languages)
       for (const key of ['close_account', 'erase_all', 'erase_chat', 'export', 'password', 'lost_password'] as const)
         expect(productAnswers(language, setup)[key].split(/[。.] ?/)[0], `${language} ${key}`).toContain('Momo');
+});
+
+test('103.7 · 在聊天里问怎么删全部数据或者注销，答案也说账号名和哪些记录会留下', () => {
+  for (const setup of [server, local])
+    for (const language of languages)
+      for (const key of ['close_account', 'erase_all'] as const)
+        expect(productAnswers(language, setup)[key], `${language} ${key}`).toContain(
+          wording.memoryCopy[language].staysAfterAll
+        );
 });
 
 test('017.3 · 没有外部模型时，只说写回复不发出去，不替录音和朗读保证', () => {

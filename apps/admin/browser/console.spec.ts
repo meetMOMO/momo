@@ -589,6 +589,13 @@ test('504.4 · 手机上个案再多，点「看联系方式」以后号码就�
   await button.click();
   await expect(page.getByText('紧急联系人：小林，13800000000')).toBeInViewport();
   await expect(page.getByRole('region', { name: '联系方式' })).toBeFocused();
+  // Replaced by the person, and an older backup came back after that (MOMO-US-404 AC7).
+  await expect(page.getByText(/换过这个联系人|恢复过备份/)).toHaveCount(0);
+  const replaced = { ...shown.contact, changed_at: '2026-12-30T10:00:00Z', check: true };
+  table[look] = { body: { ...shown, contact: replaced } };
+  await button.click();
+  await expect(page.getByText(/^用户在 .+ 换过这个联系人。$/)).toBeVisible();
+  await expect(page.getByText('恢复过备份，用户还没有核对，这里可能是以前的联系人。')).toBeVisible();
   table[look] = { body: { ...shown, deleted: true, contact: null } };
   await button.click();
   await expect(page.getByText('用户已经删除了全部数据，紧急联系人也一起删了。')).toBeInViewport();

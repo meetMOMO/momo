@@ -138,6 +138,11 @@ export const conversations = z.object({
     .array(z.enum(['password', 'apple']))
     .optional()
     .meta({ description: '这个账号用什么登录。没有 password 就没有口令和恢复码，不要显示那两页' }),
+  // Only for accounts that gave one at signup (MOMO-US-404).
+  contact: z.enum(['given', 'check']).optional().meta({
+    description:
+      '注册时填了紧急联系人才有。check：服务器恢复过备份，留着的可能是以前的那一个，请用户到网页上核对。以后会增加新的值，不认识的当作 given'
+  }),
   agent: agentProfile.optional(),
   onboarding: z.enum(['pending', 'skipped', 'done']),
   music: z

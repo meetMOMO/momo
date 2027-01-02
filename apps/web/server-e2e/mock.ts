@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
+import type { EmergencyContact } from '@meetmomo/momo-contract/api';
 import type { AgentProfile, Channels, Conversations, NoticeState, Reply, Voices } from '@meetmomo/momo-contract';
 
 // Two seconds of nothing, long enough to be seen playing.
@@ -63,6 +64,9 @@ export async function mockServer(page: Page) {
     keptCode: 'GOOD-CODE',
     codeRequests: [] as Record<string, unknown>[],
     complaints: [] as Record<string, unknown>[],
+    // The emergency contact, for an account that gave one (MOMO-US-404).
+    contact: undefined as EmergencyContact | undefined,
+    contacts: [] as Record<string, unknown>[],
     turns: [] as Record<string, unknown>[],
     unexpected: [] as string[]
   };
@@ -182,10 +186,19 @@ export async function mockServer(page: Page) {
           user,
           agreed: state.agreed,
           ...(state.stopped ? { stopped: state.stopped } : {}),
+          ...(state.contact ? { contact: state.contact.check ? 'check' : 'given' } : {}),
           agent: state.agent,
           onboarding: state.onboarding,
           conversations: state.conversations
         });
+      if (call === 'GET /contact' && state.contact) return json(state.contact);
+      if (call === 'PUT /contact' && state.contact) {
+        const body = request.postDataJSON();
+        state.contacts.push(body);
+        if (!/^\+?\d[\d -]{3,22}\d$/.test(body.contact.phone)) return json({ error: 'invalid_request' }, 400);
+        state.contact = { ...body.contact, changed_at: '2026-12-31T02:00:00Z', check: false };
+        return lost >= 0 ? json({}) : route.fulfill({ status: 204 });
+      }
       if (call === 'POST /conversations') {
         const id = `00000000-0000-4000-8000-00000000000${state.conversations.length + 1}`;
         state.conversations.unshift({ id, created_at: '2026-12-22T02:00:00Z' });

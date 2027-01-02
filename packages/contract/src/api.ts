@@ -152,6 +152,13 @@ export const phoneRegister = registerRequest
   .extend(phoneOnly);
 export const appleLogin = appleStatement.extend(phoneOnly);
 export const appleRegister = phoneRegister.omit({ user: true, password: true }).extend(appleStatement.shape);
+// Another emergency contact, on the web page so far (MOMO-US-404). The same checks and the same yes as at signup.
+export const contactRequest = registerRequest.pick({ contact: true, agreed: true });
+// `check`: a backup came back that may hold an older one, and the person has not looked at it yet.
+export type EmergencyContact = z.output<typeof contactRequest>['contact'] & {
+  changed_at: string | null;
+  check: boolean;
+};
 export const handoffLogin = handoffRequest.extend(phoneOnly);
 export const switchRequest = z.strictObject({ enabled: z.boolean() });
 export const speechSwitch = z.strictObject({

@@ -160,6 +160,10 @@ export function Cases({ from, me }: { from: UseQueryResult<Case[]>; me: Me }) {
               '这个账号没有填紧急联系人。'
             )}
           </p>
+          {contact.contact?.changed_at && <p>用户在 {when(contact.contact.changed_at)} 换过这个联系人。</p>}
+          {contact.contact?.check && (
+            <p className="alert">恢复过备份，用户还没有核对，这里可能是以前的联系人。打通以后先确认对方是谁。</p>
+          )}
           {contact.contact ? (
             <Help about="打给紧急联系人">打电话以前，先看怎么说</Help>
           ) : (

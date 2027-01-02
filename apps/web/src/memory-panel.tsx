@@ -533,6 +533,7 @@ export const MemoryPanel = memo(function MemoryPanel({
             <div id="deletion-scope">
               <p>{text.planDescription(plan.facts ?? 0, plan.turns.length, plan.files ?? 0)}</p>
               {plan.others && <p>{text.otherMessages}</p>}
+              {plan.key !== 'all' && <p>{text.agentStays}</p>}
               {!!plan.named?.length && (
                 <>
                   <p>{text.goesByName}</p>

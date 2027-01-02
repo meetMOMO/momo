@@ -398,7 +398,7 @@ on_side() {
     dc "$(saved current)" run --rm --no-deps -T -e DATABASE_URL migrate "$@"
 }
 restore() {
-  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem old public='' still='服务照常' staff
+  local version=$1 name=$2 lost=${3:-} file key mark base live copy=null marker=null note='' seq digest problem kinds old public='' still='服务照常' staff
   is_backup "$name" || fail '没有这份备份。用 ./momo.sh backup list 看有哪些，写文件名，不带目录。'
   file=backups/$name
   # The one before may have stopped halfway.
@@ -410,6 +410,14 @@ restore() {
   [ -z "$problem" ] || fail "没有开始，${still}。请先改好 .env：
 $problem
 空着的口令和密钥运行 ./momo.sh secrets 生成，再恢复一次。"
+  # After a rollback the register may say things that only the newer version knows. This one would take it for damaged, and
+  # say so after the service was stopped. A database that does not answer is looked at further down.
+  kinds=$(psql "$version" -c "select distinct record::jsonb->>'op' from recovery.journal" </dev/null 2>/dev/null) || kinds=''
+  # shellcheck disable=SC2016,SC2086
+  docker run --rm --network none "momo-server:$version" sh -c 'for kind; do
+      grep -q "'"'"'$kind'"'"'" packages/database/dist/recovery.js || exit 1
+    done' sh $kinds </dev/null 2>/dev/null ||
+    fail "删除登记是比 $version 新的版本写的，$version 读不懂，恢复不了，加 lost 也不行。先部署写下登记的那个版本，或者更新的，再恢复。没有开始，${still}。"
   if [ -n "$lost" ] || [ -n "$(setting MOMO_OFFSITE)" ]; then
     problem=$(offsite_problems)
     [ -z "$problem" ] || fail "没有开始，请先改好 .env：

@@ -81,7 +81,8 @@ export const accounts = pgTable(
   ]
 ).enableRLS();
 
-// Only the local API can read password verifiers. Neither the worker nor exports need them.
+// Only the local API can read password verifiers. Neither the worker nor exports need them. The worker sees whether an
+// account has a row at all, to check that a deletion is complete.
 export const localCredentials = pgTable(
   'local_credentials',
   {
@@ -100,6 +101,7 @@ export const localCredentials = pgTable(
   },
   t => [
     pgPolicy('local_owner', { to: 'momo_api', using: identity, withCheck: identity }),
+    pgPolicy('worker_checks', { for: 'select', to: 'momo_worker', using: identity }),
     check('valid_temporary', sql`${t.temporary} is null or ${t.temporary} in ('issued','used')`)
   ]
 ).enableRLS();
@@ -129,6 +131,10 @@ export const registrations = pgTable(
     birthYear: integer('birth_year'),
     contactName: text('contact_name'),
     contactPhone: text('contact_phone'),
+    // When the person last named somebody else or another number. Who it was before is not kept.
+    contactChangedAt: instant('contact_changed_at'),
+    // A backup came back and the contact had been changed since, so the one in it may be out of date.
+    contactCheck: boolean('contact_check').notNull().default(false),
     // One of the people who tried it out up to 2026-12-27 (D-41). The migration set it, nothing sets it since.
     tester: boolean().notNull().default(false),
     notice: text('notice_version').notNull(),

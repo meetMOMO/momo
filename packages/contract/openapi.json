@@ -2491,6 +2491,14 @@
                         ]
                       }
                     },
+                    "contact": {
+                      "description": "注册时填了紧急联系人才有。check：服务器恢复过备份，留着的可能是以前的那一个，请用户到网页上核对。以后会增加新的值，不认识的当作 given",
+                      "type": "string",
+                      "enum": [
+                        "given",
+                        "check"
+                      ]
+                    },
                     "agent": {
                       "type": "object",
                       "properties": {

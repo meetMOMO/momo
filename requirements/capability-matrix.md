@@ -465,7 +465,7 @@
 | [MOMO-US-404 AC#4](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 被拒绝，说明只向成年人开放。不建账号，不保存出生日期和联系人，邀请码次数不减少 | ⚠️（须签字） |
 | [MOMO-US-404 AC#5](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 账号建不出来 | ⚠️（须签字） |
 | [MOMO-US-404 AC#6](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 这个来源暂时被拒绝，正确的邀请码也要等。其他来源不受影响，伪造的地址不起作用 | ⚠️（须签字） |
-| [MOMO-US-404 AC#7](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 导出里有出生年份、紧急联系人和同意记录。删除后这些清空，恢复后也不回来。恢复前发出的邀请码全部失效 | ⚠️（须签字） |
+| [MOMO-US-404 AC#7](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 写错的号码不收，值班的人看到新的和什么时候换的，别的账号读不到。导出里有出生年份、紧急联系人和同意记录。删除后这些清空，恢复后也不回来。没有删除的账号，恢复后请本人核对联系人。恢复前发出的邀请码全部失效 | ⚠️（须签字） |
 | [MOMO-US-404 AC#8](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 总开关关着时，有邀请码也不能注册。条件没满足时，命令拒绝打开并说明是哪一条。打开后凭邀请码能注册，关闭后又不能。每次开关都留记录 | ⚠️（须签字） |
 | [MOMO-US-404 AC#9](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 本人能登录，输错的那个来源暂时被拒绝 | ⚠️（须签字） |
 | [MOMO-US-404 AC#10](stories/server/MOMO-US-404-invited-signup.md#验收标准) | 账号建好，可以聊天，登记里写明是开放注册，和受邀的人一样算真人。后台写明谁都可以注册，邀请码用不上。不勾选建不出账号。超过次数的来源要等。总开关关闭后不能注册，上线检查不通过并说明原因 | ⚠️（须签字） |

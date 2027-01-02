@@ -199,6 +199,11 @@ test('115.1 115.7 · 从回复打开刚记下的那条，改写，再忘记', as
 
   await note.getByRole('button', { name: '忘记这条' }).click();
   await expect(panel(page).getByText('确认删除这一项？')).toBeVisible();
+  // What they wrote in the settings of their Momo is not part of it (MOMO-US-103).
+  await expect(page.getByRole('dialog')).toContainText(
+    '你在「智能体设置」里写的字不会跟着删。那里也写了的话，Momo 还会照着用，要自己去改。'
+  );
+  await expect(page.getByRole('dialog')).not.toContainText('账号名会留下');
   await panel(page).getByRole('button', { name: '确认删除' }).click();
   await expect(note).toHaveCount(0);
   await expect(page.locator('#pending-n2')).toContainText('我养了两盆茉莉');
@@ -450,6 +455,19 @@ test('103.1 · 忘记称呼以前，先看到会删掉的每一样叫什么，�
   await expect(question.getByRole('listitem')).toHaveCount(0);
   await expect(question).not.toContainText('会删掉');
   await expect(question).not.toContainText('回复时用到过');
+});
+
+test('103.1 · 删除全部数据以前写明账号名和处理记录会留下，不写设定不会跟着删', async ({ page }) => {
+  const server = await mock(page);
+  await page.goto('/chat/c1');
+  await panel(page).getByRole('button', { name: '删除全部数据' }).click();
+  const question = page.getByRole('dialog');
+  await expect(question).toContainText(
+    '这会停用当前账号并退出所有窗口，无法撤销。账号名会留下，自己起的不能再拿来注册。有过危机处理、投诉或者工作人员查看聊天的，这些记录也会留下，里面没有聊天内容。'
+  );
+  await expect(question).not.toContainText('不会跟着删');
+  await question.getByRole('button', { name: '取消' }).click();
+  expect(server.requests.some(r => r.path === '/deletions')).toBe(false);
 });
 
 test('103.1 · 导出排队半分钟也等得到，等的时候别的照常能用', async ({ page }) => {

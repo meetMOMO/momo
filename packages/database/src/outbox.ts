@@ -133,7 +133,8 @@ export async function confirmFacts(tx: Transaction, job: Job, at: Date) {
 export async function verifyCleanup(tx: Transaction, job: Job) {
   // People and traits: a whole kind, one item (person:<id>, trait:<id>), a person whose own source went, a trait
   // with no source left, and any evidence row of a removed message. A habit that was confirmed stays (210), also if the
-  // user withdrew or replaced it since.
+  // user withdrew or replaced it since. Of an account that deleted everything no table below may hold a row, and a
+  // complaint no text. An operator may still answer one that was waiting, so a later answer is no leftover.
   const remains = await tx.execute(sql`select 1 from deletions d where d.id=${job.reference} and (
     exists(select 1 from memory_items m where m.source_no<=d.cutoff and (d.fact_key='all'
       or (m.kind='fact' and m.key=d.fact_key) or (m.kind in ('event','told','person','note','correction') and m.source_no=any(d.sources))
@@ -144,8 +145,14 @@ export async function verifyCleanup(tx: Transaction, job: Job) {
         or not exists(select 1 from memory_sources s where s.item_id=m.id and not s.source_no=any(d.sources)))))) or
     exists(select 1 from memory_sources s where s.source_no=any(d.sources)) or
     exists(select 1 from turns t where t.source_no<=d.cutoff and (d.fact_key='all' or t.source_no=any(d.sources) or d.fact_key=any(t.used_keys)) and (t.input is not null or t.reply is not null)) or
-    exists(select 1 from apple_identities where d.fact_key='all') or
-    exists(select 1 from conversations c where d.fact_key='all' and (c.client_name is not null or c.login_id is not null)) or
+    (d.fact_key='all' and (
+      exists(select user_id from apple_identities union all select user_id from local_credentials
+        union all select user_id from registrations union all select user_id from login_sessions
+        union all select user_id from devices union all select user_id from relations
+        union all select user_id from emotion_changes union all select user_id from manual_people
+        union all select user_id from greetings union all select user_id from reply_feedback)
+      or exists(select 1 from conversations c where c.client_name is not null or c.login_id is not null)
+      or exists(select 1 from complaints c where c.body is not null or (c.answer is not null and c.answered_at<=d.created_at)))) or
     exists(select 1 from exports e where e.data_version<d.version and e.body is not null))`);
   if (remains.rowCount) throw new Error('cleanup_incomplete');
 }

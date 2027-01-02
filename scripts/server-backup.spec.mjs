@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { daysAgo, digest, opened, sealed, server, time } from './server-stand-in.mjs';
+import { root } from './workspace.mjs';
 
 // MOMO-US-402 AC6 and 8, without Docker. `node scripts/server-drill-light.mjs` does the same with a real database.
 test('402.6 · 存放位置和天数没有默认值，缺了或写错都逐条说明', t => {
@@ -89,6 +90,38 @@ test('402.6 · 备份失败、连不上、密钥缺了，都不算成功，状�
     assert.match(it.run('status').stdout, said, name);
     assert.ok(it.list('backups').includes(old) && !existsSync(join(it.place, 'evidence/offsite.json')), name);
     assert.deepEqual(it.list('far'), [old], name);
+  }
+});
+
+// The command over there says that it worked, and what it wrote is not what was sent.
+test('402.6 · 送到服务器外的那一份少了一截或者变了样，不算成功，旧的都留着', t => {
+  const old = daysAgo(8);
+  const short = 'head -c 40 "$file" >cut && mv cut "$file"';
+  const changed = 'printf x >>"$file"';
+  for (const [name, damage, said] of [
+    ['*-daily.momo.partial', short, /备份有问题：.*没有复制到服务器外/],
+    ['*-daily.momo.partial', changed, /备份有问题：.*没有复制到服务器外/],
+    ['register.momo.partial', short, /备份有问题：.*删除登记没有复制到服务器外/]
+  ]) {
+    const it = server(t);
+    it.put('backups', old);
+    it.put('far', old);
+    it.program(
+      'ssh',
+      `for last; do :; done
+case $last in
+  *'cat >'*) sh -c "$last"; cd '${it.place}/far'; for file in ${name}; do [ ! -e "$file" ] || { ${damage}; }; done ;;
+  *) exec sh -c "$last" ;;
+esac
+`
+    );
+    const which = `${name} ${damage}`;
+    assert.equal(it.run('backup', 'daily').status, 1, which);
+    assert.match(it.run('status').stdout, said, which);
+    assert.ok(!existsSync(join(it.place, 'evidence/offsite.json')), which);
+    assert.ok(it.list('backups').includes(old), which);
+    const there = it.list('far').filter(file => file.endsWith('-daily.momo'));
+    assert.deepEqual(there, [old], which);
   }
 });
 
@@ -272,6 +305,31 @@ test('402.7 · 核对记录先写好、登记还没换上就断了线，下一�
   const { status, output } = run('backup', 'register');
   assert.equal(status, 0, output);
   assert.match(opened(key, register), /^\{"head":\{"seq":3,/);
+});
+
+// A version from before a migration runs on the new database after a rollback, and would take the register for damaged.
+test('402.7 · 删除登记里有现在的版本读不懂的内容时，恢复在停服务以前就说明要先部署哪个版本', t => {
+  const { run, answer, place, key } = server(t);
+  const backup = daysAgo(1);
+  writeFileSync(join(place, 'backups', backup), sealed(key, 'a dump'));
+  answer('kinds', 'erase\nfrom-a-newer-version\n');
+  for (const extra of [[], ['lost']]) {
+    const { status, stderr } = run('restore', backup, ...extra);
+    assert.equal(status, 1);
+    assert.match(stderr, /比 v1 新的版本写的，v1 读不懂[\s\S]*没有开始，服务照常/);
+  }
+  assert.ok(!existsSync(join(place, 'answers/replayed')));
+  // Whatever the database writes down this version can read.
+  const migrations = join(root, 'packages/database/drizzle');
+  const kinds = readdirSync(migrations)
+    .filter(name => name.endsWith('.sql'))
+    .flatMap(name =>
+      [...readFileSync(join(migrations, name), 'utf8').matchAll(/'op','([a-z-]+)'/g)].map(([, op]) => op)
+    );
+  assert.ok(new Set(kinds).size > 9);
+  answer('kinds', [...new Set(kinds)].join('\n'));
+  assert.match(run('restore', backup).output, /换上恢复好的数据库/);
+  assert.ok(existsSync(join(place, 'answers/replayed')));
 });
 
 test('402.7 · 服务器外只有登记、没有核对记录：是自己写的就补上，别的数据库写的不动，并说明怎么办', t => {
