@@ -8,7 +8,7 @@ import {
   type ComplaintReceipt,
   type ComplaintRecord
 } from '@meetmomo/momo-contract';
-import { client, signOut, useApp } from '../../src/app.ts';
+import { client, complaintDraft, signOut, useApp, type ComplaintDraft } from '../../src/app.ts';
 import { Choices } from '../../src/choices.tsx';
 import type { Failure } from '../../src/client.ts';
 import { day, fill, own, protection } from '../../src/text.ts';
@@ -30,9 +30,24 @@ export default function Help() {
   // While the replies are stopped, an appeal against that comes first (AC6).
   const stopped = useApp().account?.stopped;
   const about = stopped ? stopAppeals[stopped] : undefined;
-  const [kind, setKind] = useState<ComplaintRecord['kind']>(about ? 'appeal' : 'complaint');
-  const [category, setCategory] = useState<ComplaintRecord['category']>(about ?? 'content');
-  const [details, setDetails] = useState('');
+  const [form, setForm] = useState<ComplaintDraft>(() => {
+    const before = complaintDraft.read();
+    return {
+      kind: about ? 'appeal' : 'complaint',
+      category: about ?? 'content',
+      about,
+      // Written before the replies stopped, or started again: the words stay, and what they are about is chosen anew.
+      ...(before?.about === about ? before : undefined),
+      text: before?.text ?? ''
+    };
+  });
+  const { kind, category, text: details } = form;
+  // Going back is no reason to lose it. The list of what was sent has to be looked at, or the chat.
+  const write = (change: Partial<ComplaintDraft>) => {
+    const next = { ...form, ...change };
+    setForm(next);
+    complaintDraft.keep(next.text.trim() ? next : undefined);
+  };
   const [receipt, setReceipt] = useState<ComplaintReceipt>();
   const before = useLoaded<ComplaintRecord[]>('/complaints');
   const { busy, error, run } = useWork();
@@ -43,7 +58,7 @@ export default function Help() {
       try {
         const complaint = { kind, category, text: details.trim() };
         setReceipt(await client.call<ComplaintReceipt>('POST', '/complaints', complaint));
-        setDetails('');
+        write({ text: '' });
       } finally {
         // Without an answer only this list can tell whether it arrived.
         void before.reload();
@@ -59,7 +74,7 @@ export default function Help() {
           label={text.kind}
           options={complaintKinds.map(kind => [kind, text.kinds[kind]] as const)}
           value={kind}
-          onChange={value => setKind(value)}
+          onChange={kind => write({ kind })}
           disabled={busy}
         />
         <Choices
@@ -68,13 +83,13 @@ export default function Help() {
             .filter(category => category !== 'age' || about === 'age')
             .map(category => [category, text.categories[category]] as const)}
           value={category}
-          onChange={value => setCategory(value)}
+          onChange={category => write({ category })}
           disabled={busy}
         />
         <Field
           label={text.text}
           value={details}
-          onChangeText={setDetails}
+          onChangeText={text => write({ text })}
           multiline
           maxLength={2000}
           editable={!busy}

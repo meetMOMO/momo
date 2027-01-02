@@ -9,6 +9,7 @@ import {
   signupNoticeVersion,
   type AgentProfile,
   type AppTokens,
+  type ComplaintRecord,
   type Conversations,
   type DeletionReceipt,
   type NoticeState,
@@ -143,6 +144,18 @@ export const profileDraft = {
   }
 };
 
+// A complaint that was written and not sent, as the web page keeps it (MOMO-US-505). In memory only: until it is sent, they
+// log out or somebody else logs in. `about`: the stop it was written under.
+export type ComplaintDraft = Pick<ComplaintRecord, 'kind' | 'category'> & {
+  text: string;
+  about?: ComplaintRecord['category'];
+};
+let unfiled: ComplaintDraft | undefined;
+export const complaintDraft = {
+  read: () => unfiled,
+  keep: (draft?: ComplaintDraft) => void (unfiled = draft)
+};
+
 // A crash is written down as it happens and told the next time the app is open and logged in (MOMO-US-614).
 const errors = (globalThis as { ErrorUtils?: { getGlobalHandler(): Handler; setGlobalHandler(next: Handler): void } })
   .ErrorUtils;
@@ -256,6 +269,7 @@ async function enter(way: Way, body: Body, clientName: string, ways: CodeRequest
   const same = (state.account?.user ?? (await kept()).user) === name;
   if (!same) {
     unsaved = undefined;
+    unfiled = undefined;
     await save('drafts', undefined);
   }
   // A code stands in for a password, and with Apple there is none.
@@ -369,6 +383,7 @@ const signedOut = (untold: boolean) =>
 async function clear() {
   stretch = undefined;
   unsaved = undefined;
+  unfiled = undefined;
   dropExports();
   // What was typed just before is on its way there.
   await writing.catch(() => {});

@@ -18,6 +18,8 @@ const phone = vi.hoisted(() => ({
   state: {} as object,
   // What was typed about Momo when the login ended.
   unsaved: undefined as object | undefined,
+  // A complaint that was written and not sent.
+  unfiled: undefined as object | undefined,
   // Whether the account has a password.
   password: true,
   call: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown>,
@@ -89,6 +91,7 @@ vi.mock('../src/app.ts', () => ({
   knowAccount: async () => {},
   saveAgent: (edit: object) => phone.save(edit),
   saveContact: (contact: object) => phone.saveContact(contact),
+  complaintDraft: { read: () => phone.unfiled, keep: (draft?: object) => void (phone.unfiled = draft) },
   profileDraft: {
     read: () => phone.unsaved,
     leave: (draft?: object) => void (phone.unsaved = 'expired' in phone.state ? draft : undefined)
@@ -140,7 +143,7 @@ beforeEach(() => {
   Object.assign(phone, { spoken: [], back: [], pushed: [], opened: [], asked: [], app: {}, language: 'zh', state: {} });
   phone.params = {};
   phone.reload = phone.save = async () => {};
-  phone.unsaved = undefined;
+  phone.unsaved = phone.unfiled = undefined;
   phone.password = true;
   vi.useFakeTimers();
 });
@@ -1517,6 +1520,36 @@ test('103.1 · 手机上等导出时断了一下接着等；数据有变化就�
   expect(reasons()).toEqual([]);
   await vi.advanceTimersByTimeAsync(2000);
   expect(reasons()).toEqual([errors.exportFailed]);
+});
+
+test('505 · 手机上投诉写到一半离开这一页：再回来字和选的类别都在，提交以后就没有了', async () => {
+  phone.call = async method => (method === 'GET' ? [] : { id: 'a-1', due_at: '2027-01-08T02:00:00Z', days: 7 });
+  const chosen = () => page.all(Choices).map(({ props }) => props.value);
+  page = show(Help);
+  await settled();
+  page.all(Choices)[1]!.props.onChange('privacy');
+  page.all(Field)[0]!.props.onChangeText('我看到了别人的聊天');
+  page.close();
+  page = show(Help);
+  await settled();
+  expect([written(), chosen()]).toEqual([['我看到了别人的聊天'], ['complaint', 'privacy']]);
+  page.close();
+  // Stopped meanwhile: the words stay, and what they are about is chosen anew.
+  phone.state = { account: { stopped: 'minor' } };
+  page = show(Help);
+  await settled();
+  expect([written(), chosen()]).toEqual([['我看到了别人的聊天'], ['appeal', 'age']]);
+  page.close();
+  phone.state = {};
+  page = show(Help);
+  await settled();
+  buttonOf(protection.panel.submit)!.onPress();
+  await settled();
+  expect(texts().join()).toContain('a-1');
+  page.close();
+  page = show(Help);
+  await settled();
+  expect([written(), chosen()]).toEqual([[''], ['complaint', 'content']]);
 });
 
 test('613.6 · 停用一次登录、解绑一台设备以前，写明几秒内就用不了，想再用要做什么', () => {
