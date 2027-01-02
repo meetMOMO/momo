@@ -23,6 +23,7 @@ const table = {
     offline: '连接中断，语音已停止。请核对会话记录。',
     unsent: '连接中断，录音没有发出去。请重新录音。',
     closed: '语音输入现在用不了，已停止收音。没发出去的已丢弃。',
+    gone: '这个会话现在用不了，已停止收音。没发出去的已丢弃。',
     changed: '会话内容或设置有变化，已停止收音。没发出去的已丢弃。',
     other: '正在发送另一条消息，语音已停止。没发出去的已丢弃。',
     hangup: '挂断',
@@ -59,6 +60,7 @@ const table = {
     offline: 'Connection lost. Voice stopped. Check your chat history.',
     unsent: 'Connection lost. The recording was not sent. Record again.',
     closed: 'Voice input is not available right now. The microphone is off. What was not sent was discarded.',
+    gone: 'This conversation is not available right now. The microphone is off. What was not sent was discarded.',
     changed: 'This conversation or its settings changed. The microphone is off. What was not sent was discarded.',
     other: 'Another message is being sent, so voice stopped. What was not sent was discarded.',
     hangup: 'Hang up',
@@ -98,7 +100,8 @@ export const callSign = (language: UiLanguage, state: Exclude<CallState, 'failed
 
 type Status = 'verifying' | 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'waiting' | 'muted';
 // What ends voice from outside. The place where its sentence would stand often goes with it, so these are said in passing.
-const outside = ['closed', 'changed', 'other'] as const;
+// `gone`: the login ended, or the conversation was removed. Often nobody knows which.
+const outside = ['closed', 'gone', 'changed', 'other'] as const;
 type Outside = (typeof outside)[number];
 type Problem =
   | Outside
@@ -117,12 +120,13 @@ type Problem =
 type VoiceMode = 'call' | 'record';
 // `offline` ends a call only. Without a reason it was the person who ended it, and nothing is said.
 export type StopVoice = (reason?: 'offline' | Outside) => void;
-// `keep`, for a recording: sends again what got no clear answer, once the connection is back.
+// `keep`, for a recording: sends again what got no clear answer, once the connection is back. The signal says that the
+// person took the recording back.
 export type VoiceSubmit = (
   spoken: Transcript,
   recording: Blob,
   signal: AbortSignal,
-  keep?: (send: () => Promise<void>) => Promise<void>
+  keep?: (send: (withdrawn: AbortSignal) => Promise<void>) => Promise<void>
 ) => Promise<void>;
 // How long a recording waits for the connection after 结束录音. Later nobody expects it to go out by itself any more.
 const patienceMs = 120_000;
@@ -148,7 +152,7 @@ async function hear(path: string, samples: Float32Array, ms: number, page: Abort
       body: new Float32Array(samples),
       signal
     });
-    if (!result.ok) throw new RequestError(result.status);
+    if (!result.ok) throw new RequestError(result.status, (await result.json().catch(() => null))?.error);
     return await result.json();
   } catch (error) {
     // Some browsers only say that it was given up, and not why.
@@ -279,6 +283,8 @@ export function VoiceInput({
   const [problem, setProblem] = useState<Problem>();
   const current = useRef<{
     controller: AbortController;
+    // Pressed 取消录音. What ends a recording otherwise leaves a message alone that is on its way.
+    withdrawn: AbortController;
     mode: VoiceMode;
     scope: string;
     finish?: () => void;
@@ -294,11 +300,14 @@ export function VoiceInput({
   useLayoutEffect(() => {
     actions.current = { submit, onActiveChange, onCallChange, onSpeakerChanged, text, visible, available };
   });
-  // Whether the page lost the server while a recording was on its way.
+  // Whether the page was without the server at any time while a recording was on its way.
   const cut = useRef(false);
+  // Something came through again, so a recording that waits asks at once.
+  const reached = useRef(() => {});
   useLayoutEffect(() => {
-    if (allowed === undefined) cut.current = true;
-  }, [allowed]);
+    if (!available) cut.current = true;
+    if (allowed) reached.current();
+  }, [allowed, available]);
 
   function release() {
     const active = current.current;
@@ -315,6 +324,11 @@ export function VoiceInput({
         actions.current.onSpeakerChanged?.();
       }
     }
+  }
+
+  function withdraw() {
+    current.current?.withdrawn.abort();
+    stop();
   }
 
   function stop(problem?: Problem) {
@@ -381,8 +395,9 @@ export function VoiceInput({
     const previous = current.current;
     if (previous && !previous.controller.signal.aborted) return;
     const controller = new AbortController();
+    const withdrawn = new AbortController();
     const verified = nextMode === 'call' && speakerEnabled ? speaker : undefined;
-    current.current = { controller, mode: nextMode, scope, verified, model: speakerModel };
+    current.current = { controller, withdrawn, mode: nextMode, scope, verified, model: speakerModel };
     if (!previous) {
       actions.current.onActiveChange(true);
       if (nextMode === 'call') {
@@ -404,36 +419,58 @@ export function VoiceInput({
     // The server hears two recordings of an account at a time and refuses a third. Later words wait here.
     const hearing: Promise<unknown>[] = [];
     let patience = signal;
+    let until = Infinity;
     // Until the server answers again and says that it listens. What was recorded stays here meanwhile.
-    async function back() {
+    async function back(rest = 0) {
       setStatus('waiting');
-      const channels = await keepAsking<Channels>('/channels', patience).catch(() => undefined);
+      if (rest && !patience.aborted) {
+        const resting = limit(rest, patience).signal;
+        await new Promise(resolve => resting.addEventListener('abort', resolve));
+      }
+      let channels: Channels | undefined;
+      for (let again = true; again;) {
+        const asking = limit(patienceMs, patience);
+        reached.current = asking.end;
+        channels = await keepAsking<Channels>('/channels', asking.signal).catch(() => undefined);
+        again = !channels && asking.signal.aborted && !patience.aborted;
+        asking.end();
+      }
       signal.throwIfAborted();
-      if (!channels?.available.input) throw new Unsent(patience.aborted ? 'unsent' : 'closed');
+      // The timers of a phone that sleeps stand still. Its clock does not.
+      if (patience.aborted || Date.now() >= until) throw new Unsent('unsent');
+      if (!channels?.available.input) throw new Unsent('closed');
     }
     // Does again what a lost connection cut off. Only for what does no harm twice: hearing a recording keeps nothing, and a
-    // message has its number. At most three times, because what got through is paid for even if its answer was lost.
-    async function kept<T>(doing: Status, lost: (error: unknown) => boolean, run: () => Promise<T>) {
-      for (let tries = 1; ; tries++) {
+    // message has its number. What got through is paid for even if its answer was lost, and a connection that comes and goes
+    // needs time to settle. So the tries lie further and further apart, and two minutes have room for seven.
+    async function kept<T>(doing: Status, lost: (error: unknown, again: boolean) => boolean, run: () => Promise<T>) {
+      for (let tries = 1, rest = 2000; ; tries++, rest = Math.min(rest * 2, 30_000)) {
         setStatus(doing);
-        cut.current = false;
+        cut.current = !actions.current.available;
         try {
           return await run();
         } catch (error) {
-          if (signal.aborted || tries === 3 || !lost(error)) throw error;
+          if (signal.aborted || !lost(error, tries > 1)) throw error;
         }
-        await back();
+        await back(rest);
       }
     }
-    // No answer in time is a slow server, unless the page lost it meanwhile.
-    const unheard = (error: unknown) =>
-      error instanceof TypeError || (cut.current && !(error instanceof RequestError) && late(error));
+    // The server itself says 503 when nobody can hear the recording and 504 when that took too long. Both are final, and so
+    // is no answer in time, unless the page was without the server meanwhile. Any other number from 500 on comes from what
+    // stands in front of a server that is away. A try that was lost may still hold its place there, and then it is busy.
+    const unheard = (error: unknown, again: boolean) => {
+      if (!(error instanceof RequestError)) return error instanceof TypeError || (cut.current && late(error));
+      if (error.status < 500) return again && error.code === 'busy';
+      return cut.current || ![503, 504].includes(error.status);
+    };
+    // The same with a message: the server refuses its number while it still checks an earlier try.
+    const unsaid = (error: unknown, again: boolean) =>
+      unanswered(error) || (serverBuild && again && error instanceof RequestError && error.status === 409);
     async function hearRecording(samples: Float32Array) {
       patience = limit(patienceMs, signal).signal;
+      until = Date.now() + patienceMs;
       if (samples.length && !actions.current.available) await back();
-      return kept('transcribing', unheard, () => transcribe(samples, signal)).catch(error => {
-        throw unheard(error) ? new Unsent('unsent') : error;
-      });
+      return kept('transcribing', unheard, () => transcribe(samples, signal));
     }
     function segment(samples: Float32Array) {
       if (signal.aborted) return;
@@ -497,7 +534,8 @@ export function VoiceInput({
           const spoken = await result;
           if (signal.aborted) return;
           if (spoken?.text) {
-            const keep = (send: () => Promise<void>) => kept('sending', unanswered, send);
+            const keep = (send: (withdrawn: AbortSignal) => Promise<void>) =>
+              kept('sending', unsaid, () => send(withdrawn.signal));
             await actions.current.submit(spoken, wav(samples), signal, manual ? keep : undefined);
           }
           if (signal.aborted) return;
@@ -583,7 +621,7 @@ export function VoiceInput({
           ) : (
             <>
               {(status !== 'sending' || waiting) && (
-                <VoiceControl label={text.cancel} onClick={() => stop()}>
+                <VoiceControl label={text.cancel} onClick={withdraw}>
                   <X size={18} />
                 </VoiceControl>
               )}

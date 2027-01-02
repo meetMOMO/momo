@@ -526,6 +526,8 @@ function Transcript({
   // What the box waits for, and the message that is refused since then while an earlier try of it is checked.
   const underway = useRef<{ id: string; arrived: boolean; end: () => void }>(undefined);
   const refused = useRef<{ id: string; since: number }>(undefined);
+  // The same for what was recorded: what to do as soon as the message is in the conversation.
+  const arriving = useRef(new Map<string, () => void>()).current;
   const [submitting, setSubmitting] = useState(0);
   const [checkingTurn, setCheckingTurn] = useState(false);
   const turnRevision = useRef(0);
@@ -654,7 +656,7 @@ function Transcript({
         if (stream !== events || abort.signal.aborted) return;
         // The stream cannot distinguish an expired account from a removed conversation.
         // Stop capture and playback now, even if the authenticated history check takes time.
-        stopVoice.current('closed');
+        stopVoice.current('gone');
         speech.stop();
         clearRecordings();
         refreshRecordings(value => value + 1);
@@ -849,15 +851,14 @@ function Transcript({
     if (next !== saved) saveDraft(next);
   }, [history, saved, saveDraft]);
   useLayoutEffect(() => {
-    const message = underway.current;
-    if (
-      !message ||
-      ![...(history?.pending ?? []), ...(history?.replies ?? [])].some(t => t.client_message_id === message.id)
-    )
-      return;
     // It is in the conversation, so nothing is left to wait for.
-    message.arrived = true;
-    message.end();
+    for (const { client_message_id: client } of [...(history?.pending ?? []), ...(history?.replies ?? [])]) {
+      arriving.get(client)?.();
+      const message = underway.current;
+      if (message?.id !== client) continue;
+      message.arrived = true;
+      message.end();
+    }
   }, [history]);
   const canSend = agreed && !sending && !!draft.trim() && (!hasModelStatus || model?.state === 'ready');
   async function postTurn(
@@ -905,7 +906,7 @@ function Transcript({
     recordings.current.delete(client);
     refreshRecordings(value => value + 1);
   }
-  const submitVoice: VoiceSubmit = async ({ text, mood }, recording, recordingSignal, keep = send => send()) => {
+  const submitVoice: VoiceSubmit = async ({ text, mood }, recording, recordingSignal, keep) => {
     // A dispatched turn survives mute and hangup. Never turn a lost acknowledgement into a draft, and only a recording
     // tries again, with the same number.
     const message = messageForDraft({ text });
@@ -913,11 +914,15 @@ function Transcript({
     called.current.add(message.client_message_id);
     const signal = controller.current?.signal;
     setSubmitting(count => count + 1);
+    const post = (withdrawn?: AbortSignal) => {
+      const answer = limit(30_000, signal);
+      // It may have come through all the same, so this ends like a lost answer: the page says that it is not sure.
+      withdrawn?.addEventListener('abort', answer.end, { signal: answer.signal });
+      return postTurn({ ...message, ...(mood && { mood }) }, answer.signal).finally(answer.end);
+    };
     try {
-      await keep(() => {
-        const answer = limit(30_000, signal);
-        return postTurn({ ...message, ...(mood && { mood }) }, answer.signal).finally(answer.end);
-      });
+      const arrived = new Promise<void>(resolve => arriving.set(message.client_message_id, resolve));
+      await (keep ? Promise.race([arrived, keep(post)]) : post());
       spoke(message.client_message_id);
     } catch (error) {
       forgetRecording(message.client_message_id);
@@ -936,6 +941,7 @@ function Transcript({
       }
       throw error;
     } finally {
+      arriving.delete(message.client_message_id);
       if (!signal?.aborted) checkTurn();
       setSubmitting(count => count - 1);
     }
@@ -1378,7 +1384,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     if (reveal) return revealElement(reveal.id);
   }, [reveal]);
   const reloadAccount = useRef(() => {
-    stopVoice('closed');
+    stopVoice('gone');
     setActiveThreads({});
     setCallThreads({});
     setVoiceEnabled(false);
@@ -1443,7 +1449,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   }).current;
   const discardConversation = useRef(async (user: string, id: string) => {
     if (accountUser.current !== user) return;
-    if (voiceOwner.current?.id === id) stopVoice('changed');
+    if (voiceOwner.current?.id === id) stopVoice('gone');
     const key = `${user}/${id}`;
     for (const currentSpeaker of speakerStore.values()) currentSpeaker.removeIdentityConversation(id);
     const speaker = speakerStore.get(key);
@@ -1512,7 +1518,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         if (controller.signal.aborted) return;
         setUnreachable(false);
         if (accountUser.current !== undefined && accountUser.current !== data.user) {
-          stopVoice('closed');
+          stopVoice('gone');
           setAudio(false);
           setVoiceEnabled(false);
           setSpeakerModel(undefined);
@@ -1531,7 +1537,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         expiredUser.current = undefined;
         setExpired(false);
         const ids = new Set(data.conversations.map(item => item.id));
-        if (voiceOwner.current && !ids.has(voiceOwner.current.id)) stopVoice('changed');
+        if (voiceOwner.current && !ids.has(voiceOwner.current.id)) stopVoice('gone');
         setActiveThreads(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(id))));
         setCallThreads(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(id))));
         const draftKeys = new Set(data.conversations.map(item => `${data.user}/${item.id}`));
@@ -1545,7 +1551,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         setUnreachable(false);
         // The login of the account on the page ended, and this read was the first to hear of it.
         if (accountUser.current !== undefined && e instanceof RequestError && e.status === 401) return refresh(401);
-        stopVoice('closed');
+        stopVoice('gone');
         setActiveThreads({});
         setCallThreads({});
         accountUser.current = undefined;

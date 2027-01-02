@@ -245,6 +245,7 @@ export function ChannelsPanel({
     const guard = new AbortController();
     let reading = false;
     let missed = 0;
+    let heard = Date.now();
     async function load() {
       if (reading) return;
       reading = true;
@@ -253,6 +254,7 @@ export function ChannelsPanel({
         const next = await api<Channels>('/channels', 'GET', undefined, answer.signal);
         if (guard.signal.aborted) return;
         missed = 0;
+        heard = Date.now();
         if (next.user !== user) {
           reset();
           return;
@@ -279,9 +281,10 @@ export function ChannelsPanel({
       } catch (error) {
         // One answer that fails or comes late changes nothing. After the second in a row nobody knows whether this page may
         // still listen, and a call ends: at most 15 s after the last answer, which is 2.5 s until the page asks, 5 s
-        // without an answer, and both once more. A refusal is an answer and counts at once.
+        // without an answer, and both once more. The timers of a page in the background or of a computer that slept come
+        // later than that, and then the first one counts. So does a refusal, which is an answer.
         const silent = unanswered(error);
-        if (!guard.signal.aborted && !(silent && ++missed < 2)) {
+        if (!guard.signal.aborted && !(silent && ++missed < 2 && Date.now() - heard < 15_000)) {
           onInput(silent ? undefined : false);
           onSpeakerModel?.(undefined);
           onSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });

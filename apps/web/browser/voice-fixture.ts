@@ -113,6 +113,10 @@ export async function pass(page: Page, seconds: number) {
     );
   }
 }
+// For several steps with a pause of the page between them. What it asks for takes real time as well, which differs.
+export async function passUntil(page: Page, done: () => unknown, seconds = 30) {
+  for (let i = 0; i < seconds && !done(); i++) await pass(page, 1);
+}
 
 // A previous detector may have been stopped with its onmessage handler still installed.
 export async function enrollSegment(page: Page, name = 'enroll') {

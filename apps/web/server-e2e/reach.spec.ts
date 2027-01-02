@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { support } from '@meetmomo/momo-core';
 import { mockServer } from './mock';
 import { toast } from '../browser/overlays.ts';
-import { active, microphone, network, pass, released, signal, start } from '../browser/voice-fixture.ts';
+import { active, microphone, network, pass, passUntil, released, signal, start } from '../browser/voice-fixture.ts';
 
 // Old, small, turned and enlarged screens, and a keyboard instead of a mouse, against the built server page.
 const conversation = { id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' };
@@ -161,6 +161,28 @@ test.describe('303、304 · 录音时连不上服务器', () => {
     const sent = page.waitForRequest('**/turns');
     await button(page, '结束录音').click();
     expect((await sent).url()).toContain(conversation.id);
+  });
+
+  test('303.10 · 消息的答复丢了，服务器还在检查那一次：沿用原来的编号再等等，对话里只有一条', async ({ page }) => {
+    await page.clock.install();
+    const state = await recording(page);
+    const numbers: string[] = [];
+    await page.route('**/api/local/conversations/*/turns', route => {
+      numbers.push(route.request().postDataJSON().client_message_id);
+      if (numbers.length === 1) return route.abort('connectionreset');
+      return numbers.length === 2 ? route.fulfill({ status: 409, json: { error: 'unavailable' } }) : route.fallback();
+    });
+    await expect(button(page, '录音')).toBeVisible();
+    await page.clock.pauseAt(Date.now() + 10_000);
+    await start(page, '录音');
+    await signal(page, 'segment');
+    await button(page, '结束录音').click();
+    await passUntil(page, () => numbers.length === 3);
+    await expect(page.locator('.mine')).toContainText('今天路过一片银杏林。');
+    await expect(page.getByText('语音提交结果待确认')).toHaveCount(0);
+    expect(numbers).toHaveLength(3);
+    expect(new Set(numbers).size).toBe(1);
+    expect(state.turns).toHaveLength(1);
   });
 });
 

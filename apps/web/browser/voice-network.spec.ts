@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { active, button, draft, network, pass, released, setup, signal, start } from './voice-fixture.ts';
+import { active, button, draft, network, pass, passUntil, released, setup, signal, start } from './voice-fixture.ts';
 import { started } from './conversations.ts';
 import { answer, problems, toast } from './overlays.ts';
 
@@ -8,10 +8,12 @@ test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
 
 const closed = '语音输入现在用不了，已停止收音。没发出去的已丢弃。';
 const changed = '会话内容或设置有变化，已停止收音。没发出去的已丢弃。';
+const gone = '这个会话现在用不了，已停止收音。没发出去的已丢弃。';
 const other = '正在发送另一条消息，语音已停止。没发出去的已丢弃。';
 const unsent = '连接中断，录音没有发出去。请重新录音。';
 const offline = '连接中断，语音已停止。请核对会话记录。';
 const waiting = '连接中断，恢复后发送';
+const unconfirmed = '语音提交结果待确认。请核对会话记录，消息不会自动重发。';
 
 const finish = (page: Page) => button(page, '结束录音').click();
 const channels = (page: Page) => page.waitForResponse('**/channels');
@@ -28,6 +30,21 @@ async function stopped(page: Page) {
   await expect(button(page, '录音')).toBeEnabled();
   return { state, net };
 }
+// Says something, ends the recording and waits until the page asks for what belongs to it.
+async function said(page: Page, next?: string) {
+  await start(page, '录音');
+  await signal(page, 'segment');
+  const asked = next && page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(next));
+  await finish(page);
+  await asked;
+}
+const arrived = (message: object) => ({
+  ...message,
+  conversation: 'first',
+  reply_id: 'r1',
+  reply: '已接收',
+  kind: 'normal'
+});
 
 for (const mode of ['录音', '连续对话'] as const)
   test(`304.12 · ${mode}时有一次问不到语音能不能用，照常收音，说的话照样发出去`, async ({ page }) => {
@@ -60,6 +77,20 @@ test('304.8 · 一直问不到：通话最晚在最后一次答复以后 15 秒�
   await expect(page.getByText(offline)).toBeVisible();
   await expect(button(page, '连续对话')).toBeDisabled();
   expect(state.asr).toHaveLength(0);
+});
+
+test('304.8 · 电脑睡了一会儿，醒来第一次就问不到：不等第二次，通话马上停下', async ({ page }) => {
+  await stopped(page);
+  await start(page);
+  let missed = 0;
+  // Only this question, and only once.
+  await page.route('**/api/local/channels', route => (missed++ ? route.fallback() : route.abort('failed')));
+  // The clock goes on, and the timers of the page have stood still.
+  await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + 60_000);
+  while (!missed) await page.clock.runFor(500);
+  await released(page);
+  await expect(page.getByText(offline)).toBeVisible();
+  expect(missed).toBe(1);
 });
 
 for (const status of [401, 403])
@@ -119,6 +150,32 @@ test('303.10 · 等网络时可以取消，网回来以后什么也不发', asyn
   expect(state.posts).toHaveLength(0);
 });
 
+test('303.10 · 消息在路上时网断了再取消：收回请求，写明结果待确认，其实到了就照样显示', async ({ page }) => {
+  const state = await setup(page);
+  const net = await network(page);
+  let message = {};
+  // Neither answered nor refused.
+  await page.route('**/api/local/conversations/first/turns', route => void (message = route.request().postDataJSON()));
+  await said(page, '/turns');
+  await expect(page.getByText('发送中', { exact: true })).toBeVisible();
+  await expect(button(page, '取消录音')).toHaveCount(0);
+  await net.lose();
+  const taken = page.waitForEvent('requestfailed', request => request.method() === 'POST');
+  await button(page, '取消录音').click();
+  expect((await taken).url()).toContain('/turns');
+  await expect(page.getByText(unconfirmed)).toBeVisible();
+  await expect(page.getByText(waiting)).toHaveCount(0);
+  await net.find();
+  await expect(button(page, '录音')).toBeEnabled();
+  await expect(page.locator('.mine')).toHaveCount(0);
+  await expect(page.getByText(unconfirmed)).toBeVisible();
+  // The server had it before the page gave up on it.
+  state.replies.push(arrived(message));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('.mine')).toHaveCount(1);
+  await expect(page.getByText(unconfirmed)).toHaveCount(0);
+});
+
 test('303.10 · 两分钟还没有网就不再等，写明录音没有发出去，网回来以后也不补发', async ({ page }) => {
   const { state, net } = await stopped(page);
   await start(page, '录音');
@@ -139,6 +196,56 @@ test('303.10 · 两分钟还没有网就不再等，写明录音没有发出去�
   expect(state.posts).toHaveLength(0);
 });
 
+for (const away of [50, 112])
+  test(`303.10 · 断了 ${away} 秒，网回来却没有人说：几秒内就发出去，不再写连接中断`, async ({ page }) => {
+    // The pauses between the questions are long by now, and always the same here.
+    await page.addInitScript(() => (Math.random = () => 0.5));
+    const { state, net } = await stopped(page);
+    await start(page, '录音');
+    await signal(page, 'segment');
+    await net.lose();
+    await finish(page);
+    await pass(page, away);
+    await expect(page.getByText(waiting)).toBeVisible();
+    net.state = 'on';
+    await pass(page, 6);
+    await expect.poll(() => state.posts.map(post => post.input)).toEqual(['第1段']);
+    await expect(page.getByText(waiting)).toHaveCount(0);
+    await expect(problems(page)).toHaveCount(0);
+  });
+
+test('303.10 · 网什么都不放行，好了也没有人说：页面别的请求一有答复就发出去', async ({ page }) => {
+  const { state, net } = await stopped(page);
+  await start(page, '录音');
+  await signal(page, 'segment');
+  net.state = 'silent';
+  await pass(page, 20);
+  await finish(page);
+  // The question of the recording hangs for up to 30 s, and the one before it is over.
+  await pass(page, 35);
+  await expect(page.getByText(waiting)).toBeVisible();
+  net.state = 'on';
+  await pass(page, 8);
+  await expect.poll(() => state.posts.map(post => post.input)).toEqual(['第1段']);
+  await expect(problems(page)).toHaveCount(0);
+});
+
+test('303.10 · 等网络时电脑睡着了，一小时以后才醒：录音不再发出去，并写明', async ({ page }) => {
+  const { state, net } = await stopped(page);
+  await start(page, '录音');
+  await signal(page, 'segment');
+  await net.lose();
+  await finish(page);
+  await pass(page, 5);
+  await expect(page.getByText(waiting)).toBeVisible();
+  // The clock goes on, and the timers of the page have stood still.
+  await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + 3600_000);
+  await net.find();
+  await expect(page.getByText(unsent)).toBeVisible();
+  expect(state.asr).toHaveLength(0);
+  expect(state.posts).toHaveLength(0);
+});
+
 test('303.10 · 网断了却没有人说：识别等不到答复时不算超时，网回来再识别一次', async ({ page }) => {
   const { state, net } = await stopped(page);
   await start(page, '录音');
@@ -153,24 +260,109 @@ test('303.10 · 网断了却没有人说：识别等不到答复时不算超时�
   await pass(page, 16);
   await expect(page.getByText(waiting)).toBeVisible();
   await net.find();
+  // It rests for two seconds after a try that was lost.
+  await pass(page, 2);
   await expect.poll(() => state.posts.map(post => post.input)).toEqual(['第1段']);
   expect(state.asr).toHaveLength(1);
 });
 
+test('303.10 · 网回来只答了一句又断了：等不到识别结果不算超时，网好了再发', async ({ page }) => {
+  const { state, net } = await stopped(page);
+  await start(page, '录音');
+  await signal(page, 'segment');
+  net.state = 'silent';
+  // Long enough for the page to know that it does not know.
+  await pass(page, 20);
+  await finish(page);
+  await expect(page.getByText(waiting)).toBeVisible();
+  await page.route('**/api/local/transcribe', () => void (net.state = 'silent'), { times: 1 });
+  const sent = page.waitForRequest('**/transcribe');
+  await net.find();
+  await sent;
+  await pass(page, 35);
+  await expect(page.getByText(waiting)).toBeVisible();
+  await expect(problems(page)).toHaveCount(0);
+  await net.find();
+  await expect.poll(() => state.posts.map(post => post.input)).toEqual(['第1段']);
+});
+
+test('303.10 · 网一会儿有一会儿没有，每次都不够识别完：隔得越来越久再试，网稳了就发出去', async ({ page }) => {
+  const { state, net } = await stopped(page);
+  let seconds = 0;
+  // Hearing takes three seconds, and until the end the network holds for two.
+  await page.route('**/api/local/transcribe', async route => {
+    for (const end = seconds + 3; seconds < end; await new Promise(resolve => setTimeout(resolve, 5)))
+      if (net.state === 'off') return route.abort('internetdisconnected');
+    return route.fallback();
+  });
+  await start(page, '录音');
+  await signal(page, 'segment');
+  await net.lose();
+  await finish(page);
+  for (; seconds < 24; seconds++) {
+    if (seconds % 4 === 2) await net.find();
+    else if (seconds && seconds % 4 === 0) await net.lose();
+    await pass(page, 1);
+  }
+  await expect(problems(page)).toHaveCount(0);
+  await net.find();
+  for (; seconds < 100 && !state.posts.length; seconds++) await pass(page, 1);
+  expect(state.posts.map(post => post.input)).toEqual(['第1段']);
+  expect(state.asr).toHaveLength(1);
+});
+
+test('303.10 · 识别到一半服务器重启一分钟：等它好了再发，只发一次', async ({ page }) => {
+  const { state } = await stopped(page);
+  let down = false;
+  // What stands in front of the server answers for it.
+  await page.route('**/api/local/**', route => (down ? route.fulfill({ status: 502 }) : route.fallback()));
+  await page.route(
+    '**/api/local/transcribe',
+    route => {
+      down = true;
+      return route.fallback();
+    },
+    { times: 1 }
+  );
+  await said(page, '/transcribe');
+  await pass(page, 60);
+  await expect(page.getByText(waiting)).toBeVisible();
+  await expect(problems(page)).toHaveCount(0);
+  down = false;
+  await pass(page, 6);
+  await expect.poll(() => state.posts.map(post => post.input)).toEqual(['第1段']);
+  expect(state.asr).toHaveLength(1);
+});
+
+test('303.10 · 断掉的那次还占着服务器的位置：答了正忙就再等等，不算识别失败', async ({ page }) => {
+  const { state } = await stopped(page);
+  let asked = 0;
+  await page.route('**/api/local/transcribe', route => {
+    asked++;
+    if (asked === 1) return route.abort('connectionreset');
+    return asked === 2 ? route.fulfill({ status: 429, json: { error: 'busy' } }) : route.fallback();
+  });
+  await said(page);
+  await passUntil(page, () => state.posts.length);
+  await expect.poll(() => state.posts.map(post => post.input)).toEqual(['第1段']);
+  expect(asked).toBe(3);
+  await expect(problems(page)).toHaveCount(0);
+});
+
 test('303.10 · 识别的答复和消息的答复都丢了：再识别一次，消息沿用原来的编号，对话里只有一条', async ({ page }) => {
-  const state = await setup(page);
+  const { state } = await stopped(page);
   let asked = 0;
   await page.route('**/api/local/transcribe', route => (asked++ ? route.fallback() : route.abort('connectionreset')));
   const posts: any[] = [];
   await page.route('**/api/local/conversations/first/turns', route => {
     posts.push(route.request().postDataJSON());
-    if (posts.length > 1) return route.fulfill({ status: 202, json: { state: 'queued' } });
-    state.replies.push({ ...posts[0], conversation: 'first', reply_id: 'r1', reply: '已接收', kind: 'normal' });
-    return route.abort('connectionreset');
+    if (posts.length === 1) return route.abort('connectionreset');
+    state.replies.push(arrived(posts[0]));
+    return route.fulfill({ status: 202, json: { state: 'queued' } });
   });
-  await start(page, '录音');
-  await signal(page, 'segment');
-  await finish(page);
+  await said(page, '/transcribe');
+  // It rests after each of the two.
+  await passUntil(page, () => posts.length === 2);
   await expect(page.locator('.mine')).toContainText('第1段');
   await expect(button(page, '录音')).toBeVisible();
   await expect(button(page, '回听我的录音')).toBeVisible();
@@ -181,18 +373,37 @@ test('303.10 · 识别的答复和消息的答复都丢了：再识别一次，�
   await expect(page.locator('.mine')).toHaveCount(1);
 });
 
-test('303.10 · 识别每次都断，问三次就停下，写明没有发出去', async ({ page }) => {
-  const state = await setup(page);
+test('303.10 · 消息其实到了，答复却一直丢：对话里看得到它就不再等', async ({ page }) => {
+  const { state } = await stopped(page);
+  await page.route('**/api/local/conversations/first/turns', route => {
+    if (!state.replies.length) state.replies.push(arrived(route.request().postDataJSON()));
+    return route.abort('connectionreset');
+  });
+  await said(page, '/turns');
+  await expect(page.getByText(waiting)).toBeVisible();
+  // The page reads the conversation every four seconds. The next try would come after six.
+  await pass(page, 4);
+  await expect(page.locator('.mine')).toHaveCount(1);
+  await expect(button(page, '录音')).toBeVisible();
+  await expect(button(page, '回听我的录音')).toBeVisible();
+  await expect(problems(page)).toHaveCount(0);
+});
+
+test('303.10 · 识别每次都断：隔得越来越久再问，两分钟到了才停下，写明没有发出去', async ({ page }) => {
+  const { state } = await stopped(page);
   let asked = 0;
   await page.route('**/api/local/transcribe', route => {
     asked++;
     return route.abort('connectionreset');
   });
-  await start(page, '录音');
-  await signal(page, 'segment');
-  await finish(page);
+  await said(page, '/transcribe');
+  await pass(page, 115);
+  await expect(page.getByText(waiting)).toBeVisible();
+  await pass(page, 5);
   await expect(page.getByText(unsent)).toBeVisible();
-  expect(asked).toBe(3);
+  // Each one may have been heard and paid for.
+  expect(asked).toBeGreaterThan(3);
+  expect(asked).toBeLessThan(8);
   expect(state.posts).toHaveLength(0);
 });
 
@@ -232,7 +443,7 @@ const ends: [string, string, (page: Page, state: Awaited<ReturnType<typeof setup
   ['服务器关了语音输入', closed, (_page, state) => (state.input = false)],
   [
     '服务器通知登录或会话失效',
-    closed,
+    gone,
     page => page.evaluate(() => (window as any).events.dispatchEvent(new Event('unavailable')))
   ],
   [
@@ -244,21 +455,33 @@ const ends: [string, string, (page: Page, state: Awaited<ReturnType<typeof setup
     }
   ],
   [
-    '别处移除了这个会话',
-    changed,
+    '手机上移除了这个会话',
+    gone,
+    async (page, _state, list) => {
+      list.shift();
+      await page.route('**/api/local/conversations/first/turns**', route => route.fulfill({ status: 404, json: {} }));
+      await page.evaluate(() => (window as any).events.dispatchEvent(new Event('unavailable')));
+    }
+  ],
+  [
+    '别的窗口移除了这个会话',
+    gone,
     async (page, _state, list) => {
       list.shift();
       await announce(page, 'conversation');
     }
   ],
-  ['别的窗口换了登录', closed, page => announce(page, 'account')],
+  ['别的窗口换了登录', gone, page => announce(page, 'account')],
   [
     '聊天模型用不了',
     closed,
-    page =>
-      page.route('**/api/local/model', route =>
+    async page => {
+      await page.route('**/api/local/model', route =>
         route.fulfill({ json: { provider: 'ollama', model: 'qwen3:8b', state: 'offline' } })
-      )
+      );
+      // The page asks every five seconds, as long as a test waits for anything.
+      await page.waitForResponse('**/model');
+    }
   ],
   [
     '打字发了一条',
