@@ -228,6 +228,7 @@ export default function Chat() {
               unsaved={!!item.unsaved}
               name={name}
               rate={feedback => conversation.rate(item.reply!.reply_id, feedback)}
+              rated={() => conversation.rated(item.reply!.reply_id)}
             />
           ) : (
             <Unanswered
@@ -316,12 +317,14 @@ function Exchange({
   reply,
   unsaved,
   name,
-  rate
+  rate,
+  rated
 }: {
   reply: Reply;
   unsaved: boolean;
   name: string;
   rate: (feedback?: ReplyFeedback) => void;
+  rated: () => Promise<ReplyFeedback | undefined>;
 }) {
   const colors = useColors();
   const router = useRouter();
@@ -364,7 +367,7 @@ function Exchange({
         />
       )}
       {unsaved && <Words kind="note">{ui('unsavedNotice')}</Words>}
-      <Feedback reply={reply} changed={rate} />
+      <Feedback reply={reply} changed={rate} read={rated} />
     </View>
   );
 }

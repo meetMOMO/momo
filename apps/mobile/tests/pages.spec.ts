@@ -22,6 +22,8 @@ const phone = vi.hoisted(() => ({
   unfiled: undefined as object | undefined,
   // Whether the account has a password.
   password: true,
+  // What was said in the conversation.
+  replies: [] as object[],
   call: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
@@ -155,11 +157,12 @@ const options = () => Object.assign({}, ...page.all(Stack.Screen).map(({ props }
 
 // A server that is there or not, and whose news arrive as they do in the app.
 function server() {
+  phone.replies = [];
   const mine = {
     on: true,
     calls: 'works' as 'works' | 'fails',
     asked: 0,
-    replies: [] as object[],
+    replies: phone.replies,
     news: () => {},
     // What another phone or page did to the account.
     account: (() => {}) as (marks: object) => void,
@@ -1383,6 +1386,7 @@ function underReply(at = 0) {
     texts: () => shown.all(Words).map(({ props }) => [props.children].flat().join('')),
     choices: () => shown.all(Pressable).slice(1),
     consent: () => shown.all(Toggle)[0]?.props,
+    reasons: () => shown.all(Problem).flatMap(({ props }) => (props.error ? failed(props.error) : [])),
     press: (label: string) =>
       shown
         .all(Button)
@@ -1390,22 +1394,32 @@ function underReply(at = 0) {
         .props.onPress()
   };
 }
-test('012.3 · 在网页上写的说明，手机上看得到。改选类别不会弄丢它和同意，能在手机上取消同意，滑走再回来还是新的', async () => {
-  const { mine, reply } = server();
-  const text = feedbackCopy['zh-CN'];
-  reply('在。');
-  const note = '上次我说的是周四。';
-  let kept: object | undefined = { id: 'abcdef12-0000', category: 'wrong_memory', appeal: false, note, improve: true };
-  Object.assign(mine.replies[0]!, { feedback: kept });
+// What was said about the first reply, as the server keeps it. The web page changes it with `write`.
+function rating(first: object) {
+  const [line] = phone.replies as { feedback?: object }[];
+  const write = (feedback?: object) =>
+    void (line!.feedback = feedback && {
+      ...{ id: 'abcdef12-0000', category: 'wrong_memory', appeal: false, note: null, improve: false },
+      ...feedback
+    });
+  write(first);
   const turns = phone.call;
   const sent: unknown[] = [];
   phone.call = async (method, path, body) => {
-    if (!path.endsWith('/feedback')) return turns(method, path, body);
+    if (!path.endsWith('/feedback')) return structuredClone(await turns(method, path, body));
     sent.push(body ?? method);
-    // As the server does it: what is not sent is deleted.
-    if (body) kept = { ...kept, note: null, improve: false, ...(body as object) };
-    return method === 'PUT' ? kept : undefined;
+    // What does not go along is deleted.
+    write(body as object | undefined);
+    return structuredClone(line!.feedback);
   };
+  return { sent, write, kept: () => line!.feedback };
+}
+test('012.3 · 在网页上写的说明，手机上看得到。改选类别不会弄丢它和同意，能在手机上取消同意，滑走再回来还是新的', async () => {
+  const { reply } = server();
+  const text = feedbackCopy['zh-CN'];
+  reply('在。');
+  const note = '上次我说的是周四。';
+  const { sent } = rating({ note, improve: true });
   page = show(Chat);
   await settled();
   expect(underReply().texts()).toContain(note);
@@ -1424,16 +1438,66 @@ test('012.3 · 在网页上写的说明，手机上看得到。改选类别不�
   expect(underReply().consent()).toBeUndefined();
   expect(underReply().texts()).not.toContain(note);
   // Without a note there is nothing to agree to, and nothing is sent along.
-  kept = { id: 'abcdef12-0000', appeal: false };
   underReply().choices()[0]!.props.onPress();
   await settled();
   expect(sent.at(-1)).toEqual({ category: 'wrong_memory' });
   expect(underReply().consent()).toBeUndefined();
 });
+test('012.3 · 手机上开着会话时，在网页上写了、改了或者撤回了说明：改选类别照现在的来，不恢复也不删掉，没看过的说明不算同意', async () => {
+  const { reply } = server();
+  reply('在。');
+  const note = '上次我说的是周四。';
+  const { sent, write, kept } = rating({ note, improve: true });
+  page = show(Chat);
+  await settled();
+  const choose = async (at: number) => {
+    underReply().choices()[at]!.props.onPress();
+    await settled();
+    return sent.at(-1);
+  };
+  // The consent is taken back there, then all of it.
+  write({ note });
+  expect(await choose(1)).toEqual({ category: 'inappropriate', note, improve: false });
+  write();
+  expect(await choose(2)).toEqual({ category: 'too_forward' });
+  // Written there after this page was read.
+  write({ note, improve: true });
+  expect(await choose(3)).toEqual({ category: 'wrong_tone', note, improve: true });
+  // Opened, it shows what is there now. Nothing is sent for that.
+  const before = sent.length;
+  write({ note: '其实是周五。' });
+  underReply();
+  await settled();
+  expect(underReply().texts()).toContain('其实是周五。');
+  const open = underReply();
+  await settled();
+  // Other words than the ones they see: those are shown first. Taking back goes for any.
+  write({ note: '改成周六。' });
+  open.consent()!.onChange(true);
+  await settled();
+  expect([sent.length, kept()]).toEqual([before, expect.objectContaining({ note: '改成周六。', improve: false })]);
+  expect(open.reasons()).toEqual([own.failures.changed]);
+  expect(underReply().texts()).toContain('改成周六。');
+  write({ note: '改成周日。', improve: true });
+  underReply().consent()!.onChange(false);
+  await settled();
+  expect(sent.at(-1)).toEqual({ category: 'wrong_memory', note: '改成周日。', improve: false });
+  // Without an answer about what is there, nothing is sent.
+  const { call } = phone;
+  phone.call = async (method, path, body) => {
+    if (path.includes('/turns')) throw new Failure('offline', true);
+    return call(method, path, body);
+  };
+  const count = sent.length;
+  const lost = underReply();
+  lost.choices()[0]!.props.onPress();
+  await settled();
+  expect([sent.length, lost.reasons()]).toEqual([count, [own.failures.offline]]);
+});
 test('012.5 · 手机上能对危机文案、安全提示和检查故障提示申诉；自述未成年的停用要去「投诉与退出」，这里没有', () => {
   const offered = (kind: 'normal' | 'safe' | 'crisis' | 'fault' | 'minor') => {
     const reply = { reply_id: 'r', client_message_id: 'r', input: '在吗', reply: '在。', kind };
-    page = show(() => Feedback({ reply: reply as never, changed() {} }));
+    page = show(() => Feedback({ reply: reply as never, changed() {}, read: async () => undefined }));
     page.all(Pressable)[0]?.props.onPress();
     return page.all(Pressable).slice(1).length;
   };

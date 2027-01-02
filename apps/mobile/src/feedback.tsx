@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { feedbackCategories, type Reply, type ReplyFeedback, type ReplyFeedbackRequest } from '@meetmomo/momo-contract';
 import { feedbackCopy } from '@meetmomo/momo-wording';
 import { client } from './app.ts';
+import { Failure } from './client.ts';
 import { fill, language, own } from './text.ts';
 import { Button, Problem, Toggle, useColors, useWork, Words } from './ui.tsx';
 
@@ -10,8 +11,16 @@ const text = feedbackCopy[language];
 
 // What was wrong with a reply, or an appeal against a safety notice (MOMO-US-012). A note is written on the web page. Here it
 // is shown, and the consent to use it can be taken back. `changed`: the list lets go of a line that is far away, so what was
-// chosen is kept with the reply and not here.
-export function Feedback({ reply, changed }: { reply: Reply; changed: (feedback?: ReplyFeedback) => void }) {
+// chosen is kept with the reply and not here. `read` asks the server for it and keeps it there too.
+export function Feedback({
+  reply,
+  changed,
+  read
+}: {
+  reply: Reply;
+  changed: (feedback?: ReplyFeedback) => void;
+  read: () => Promise<ReplyFeedback | undefined>;
+}) {
   const colors = useColors();
   const [open, setOpen] = useState(false);
   const saved = reply.feedback;
@@ -20,11 +29,23 @@ export function Feedback({ reply, changed }: { reply: Reply; changed: (feedback?
   if (reply.kind === 'minor') return null;
   const appeal = reply.kind !== 'normal';
   const path = `/replies/${reply.reply_id}/feedback`;
-  const send = (feedback: ReplyFeedbackRequest) =>
-    void run(async () => changed(await client.call<ReplyFeedback>('PUT', path, feedback)));
-  // The server takes a note that does not go along for one that was deleted, and the consent with it.
+  const send = async (feedback: ReplyFeedbackRequest) =>
+    changed(await client.call<ReplyFeedback>('PUT', path, feedback));
+  // The server takes a note that does not go along for one that was deleted, and the consent with it. What goes along is what
+  // it has now, not what this page read long ago: the note may have been written or taken back on the web page since.
   const choose = (category: ReplyFeedback['category']) =>
-    send({ category, ...(saved?.note && { note: saved.note, improve: saved.improve }) });
+    void run(async () => {
+      const now = await read();
+      await send({ category, ...(now?.note && { note: now.note, improve: now.improve }) });
+    });
+  // They agree to the words they see. Should others be there now, those are shown and nothing is agreed to.
+  const agree = (improve: boolean) =>
+    void run(async () => {
+      const now = await read();
+      if (now?.note && (!improve || now.note === saved?.note))
+        return send({ category: now.category, note: now.note, improve });
+      if (improve) throw new Failure('changed', false);
+    });
   const withdraw = () =>
     void run(async () => {
       await client.call('DELETE', path);
@@ -36,7 +57,11 @@ export function Feedback({ reply, changed }: { reply: Reply; changed: (feedback?
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         hitSlop={10}
-        onPress={() => setOpen(!open)}
+        onPress={() => {
+          setOpen(!open);
+          // Without an answer, what was read before stays. It is asked again before anything is sent.
+          if (!open) void read().catch(() => {});
+        }}
       >
         <Words kind="note" style={{ color: colors.accent }}>
           {open ? text.close : text.open}
@@ -76,7 +101,7 @@ export function Feedback({ reply, changed }: { reply: Reply; changed: (feedback?
                     hint={text.improveHint}
                     value={saved.improve}
                     disabled={busy}
-                    onChange={improve => send({ category: saved.category, note: saved.note!, improve })}
+                    onChange={agree}
                   />
                 </>
               )}
