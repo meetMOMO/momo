@@ -100,6 +100,19 @@ test.describe('303、304 · 录音时连不上服务器', () => {
     return state;
   }
 
+  // A phone starts a conversation, and the page hears of it.
+  async function elsewhere(page: Page, state: Awaited<ReturnType<typeof mockServer>>) {
+    state.conversations.unshift({ id: '00000000-0000-4000-8000-000000000002', created_at: '2026-12-23T02:00:00Z' });
+    await page.evaluate(() => {
+      const bus = new BroadcastChannel('momo-local-account');
+      bus.postMessage({ tab: 'another', type: 'agent' });
+      bus.close();
+    });
+    const list = page.getByRole('navigation', { name: '会话列表' }).getByRole('button');
+    await expect(list).toHaveCount(2);
+    return list;
+  }
+
   test('304.12、001.15 · 等识别的时候正好有一次问不到语音能不能用，超时照样写明', async ({ page }) => {
     await page.clock.install();
     await recording(page);
@@ -150,17 +163,37 @@ test.describe('303、304 · 录音时连不上服务器', () => {
     const state = await recording(page);
     await start(page, '录音');
     await signal(page, 'segment');
-    state.conversations.unshift({ id: '00000000-0000-4000-8000-000000000002', created_at: '2026-12-23T02:00:00Z' });
-    await page.evaluate(() => {
-      const bus = new BroadcastChannel('momo-local-account');
-      bus.postMessage({ tab: 'another', type: 'agent' });
-      bus.close();
-    });
-    await expect(page.getByRole('navigation', { name: '会话列表' }).getByRole('button')).toHaveCount(2);
+    const list = await elsewhere(page, state);
     expect(await active(page)).toBe('live');
     const sent = page.waitForRequest('**/turns');
     await button(page, '结束录音').click();
     expect((await sent).url()).toContain(conversation.id);
+    // Nor afterwards, when the answer is there: whoever spoke wants to read it.
+    await expect(page.locator('.reply-row p')).toHaveAttribute('aria-label', '我在听。');
+    await expect(button(page, '录音')).toBeVisible();
+    await page.waitForResponse('**/api/local/channels');
+    await expect(list.nth(1)).toHaveAttribute('aria-current', 'true');
+    // Until they open another one.
+    await list.nth(0).click();
+    await expect(list.nth(0)).toHaveAttribute('aria-current', 'true');
+  });
+
+  test('303.11 · 打字发出去以后手机上新开了一个会话：网页也留在原来的，自己新开才离开', async ({ page }) => {
+    const state = await recording(page);
+    await box(page).fill('你好');
+    await button(page, '发送').click();
+    await expect(page.locator('.reply-row p')).toHaveAttribute('aria-label', '我在听。');
+    const list = await elsewhere(page, state);
+    await expect(list.nth(1)).toHaveAttribute('aria-current', 'true');
+    // It is there, but the page never hears of it.
+    await page.route('**/api/local/conversations', route => {
+      if (route.request().method() === 'GET') return route.fallback();
+      state.conversations.unshift({ id: '00000000-0000-4000-8000-000000000003', created_at: '2026-12-24T02:00:00Z' });
+      return route.abort('connectionreset');
+    });
+    await button(page, '新建会话').click();
+    await expect(list).toHaveCount(3);
+    await expect(list.nth(0)).toHaveAttribute('aria-current', 'true');
   });
 
   test('303.10 · 消息的答复丢了，服务器还在检查那一次：沿用原来的编号再等等，对话里只有一条', async ({ page }) => {

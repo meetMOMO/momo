@@ -1260,7 +1260,10 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   // Keep a transcript mounted only while displayed or while it is still handling a turn or a call.
   const [activeThreads, setActiveThreads] = useState<Record<string, number>>({});
   const activityOrder = useRef(0);
+  // Where somebody spoke or wrote last.
+  const used = useRef<string>(undefined);
   const beginActivity = useRef((id: string, stop?: StopVoice) => {
+    used.current = id;
     if (!stop) stopVoice('other');
     else if (voiceOwner.current?.id !== id) stopVoice();
     if (stop) voiceOwner.current = { id, stop };
@@ -1596,8 +1599,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   // text not sent yet or an answer on its way, also when a phone or a device starts a newer one meanwhile.
   const shown = useRef<string>(undefined);
   const kept = !pet
-    ? // At the address without a conversation the page shows the newest too, and must not leave what somebody is saying.
-      account?.conversations.find(({ id }) => id === shown.current && id === voiceOwner.current?.id)
+    ? // At the address without a conversation the page shows the newest too. It stays with the one somebody spoke or wrote
+      // in, also once the answer is there, because they want to read it. The list leads to the others.
+      account?.conversations.find(({ id }) => id === shown.current && id === used.current)
     : (account?.conversations.find(({ id }) => callThreads[id]) ??
       account?.conversations.find(
         ({ id }) => id === shown.current && (id in activeThreads || drafts[`${account.user}/${id}`])
@@ -1672,6 +1676,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     if (creating) return;
     setCreating(true);
     setMenuOpen(false);
+    // Whoever starts a new one wants to see it, also when the answer that it is there gets lost.
+    used.current = undefined;
     try {
       if (!settled && account?.onboarding === 'pending') {
         await post('/onboarding', { action: 'skip' });
