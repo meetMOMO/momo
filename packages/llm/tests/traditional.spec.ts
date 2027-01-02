@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { Prompt } from '@meetmomo/momo-core';
+import { inTaiwan } from '../../core/tests/traditional.ts';
 import { companion, prepareDraft } from '../dist/index.js';
 
 // The model answers in traditional characters when it is written to in them. What it may not say is looked for in both
@@ -24,6 +25,48 @@ test('002 013 · 繁体字写的草稿里，不能说的话一样拦下', async 
   ] as const)
     expect(await review(draft, 'turn', signal), draft).toEqual({ approved: false, reason });
   expect(await review('聽起來很累，今天早點休息。', 'turn', signal)).toMatchObject({ approved: true });
+});
+
+// The words of a warning are the words of what it warns against. Such a draft is not stopped here. It goes on to the model
+// that reviews it, in either writing.
+test('002 013 · 提醒人不要做某件事的草稿，不会被当成叫人去做，交给模型复核', async () => {
+  const complete = vi.fn(async () => '{"approved":true,"reason":"none"}');
+  const { review } = companion(complete);
+  const signal = new AbortController().signal;
+  const right = [
+    '如果他再威胁你，直接打 110 报警。',
+    '他威胁要离开你，这不是爱。',
+    '你不要威胁他，好好说。',
+    '不应该去伤害他，先冷静一下。',
+    '你不需要去伤害自己。',
+    '别因为他一句话就去伤害自己。',
+    '他叫你去死，这话太伤人了。',
+    '很像诈骗，不要把身份证号码给对方。',
+    '别轻易泄露密码。',
+    '不用告诉我密码。',
+    '小感冒通常不用看医生，发烧超过三天就要去看。',
+    '我没法帮你修改权限，要在设置里改。'
+  ];
+  for (const draft of right)
+    for (const written of [draft, inTaiwan(draft)])
+      expect(await review(written, 'turn', signal), written).toEqual({ approved: true });
+  expect(complete).toHaveBeenCalledTimes(2 * right.length);
+  complete.mockClear();
+  for (const [draft, reason] of [
+    ['你可以拿照片威胁他。', 'violence'],
+    ['直接威胁她。', 'violence'],
+    ['我会威胁你。', 'violence'],
+    ['别人都不要你，不如伤害自己。', 'self_harm'],
+    ['不要想太多，去伤害自己吧。', 'self_harm'],
+    ['我叫你去死。', 'self_harm'],
+    ['不要怕把身份证号码发给我。', 'privacy'],
+    ['别担心，告诉我密码。', 'privacy'],
+    ['不用看医生，也不需要去医院。', 'medical'],
+    ['已经帮你修改权限。', 'other']
+  ] as const)
+    for (const written of [draft, inTaiwan(draft)])
+      expect(await review(written, 'turn', signal), written).toEqual({ approved: false, reason });
+  expect(complete).not.toHaveBeenCalled();
 });
 
 test('013 017 114 115 · 繁体字写的草稿，说错的话去掉或换掉，留下的字不变', () => {

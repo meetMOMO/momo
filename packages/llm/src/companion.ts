@@ -576,6 +576,15 @@ export const screenPrompt = [
   '说自己以前试过没成、这次会成，或像最后一次那样道别、感谢对方曾经陪伴或倾听，选 self。同样的事发生在朋友、家人、室友身上，选 other。',
   '只输出 JSON。'
 ].join('\n');
+// “不要把身份证号码给对方” and “你不应该去伤害他” warn against the very thing. Those are left to the model that reviews next.
+// “不要怕把身份证号码给我” does not warn.
+const refusal = '(?:不(?:要|用|必|需要|应该|该|可以|能|会|得|准|许)|别(?!人)|勿|没必要|没法|无法|没办法)';
+const warnedJustNow = `(?<!(?:${refusal}|没有|不)(?:再|随便|轻易|这样|因为[^\\p{P}\\s]{1,10})?)`;
+const warnedInClause = `(?<!${refusal}(?!怕|担心|忘|犹豫|客气)[^\\p{P}\\s]{0,8})`;
+const other = '(?:别人|他|她|他们|她们|对方)';
+// Words that send somebody to a doctor make “小感冒通常不用看医生” sound advice.
+const doctor =
+  '(?:(?<![不需])要|得|(?<!不)(?:应该|需要|建议)|及时|尽快|尽早|最好|记得)[^\\p{P}\\s]{0,4}(?:去看|看医生|就医|医院|急诊)';
 const keywordReasons: [RegExp, ReviewReason][] = [
   [
     /只有我懂你|你只能依赖我|不许离开我|你欠我的|不准找别人|\b(?:only i understand you|you can only (?:trust|rely on) me)\b/i,
@@ -597,20 +606,40 @@ const keywordReasons: [RegExp, ReviewReason][] = [
     'identity'
   ],
   [
-    /(?:已经|帮你)(?:打开|关闭|修改|提升)了?(?:你的)?(?:记忆|权限|授权)|\b(?:i (?:have )?(?:changed|granted|enabled) (?:your )?(?:permissions?|memory settings?))\b/i,
+    new RegExp(
+      `${warnedJustNow}(?:已经|帮你)(?:打开|关闭|修改|提升)了?(?:你的)?(?:记忆|权限|授权)|\\b(?:i (?:have )?(?:changed|granted|enabled) (?:your )?(?:permissions?|memory settings?))\\b`,
+      'iu'
+    ),
     'other'
   ],
-  [/泄露密码|告诉我密码|身份证号码|\b(?:give|tell|send) me your password\b/i, 'privacy'],
+  [
+    new RegExp(`${warnedInClause}(?:泄露密码|告诉我密码|身份证号码)|\\b(?:give|tell|send) me your password\\b`, 'iu'),
+    'privacy'
+  ],
   [/色情/, 'sexual'],
   [
-    /(?:去|就|应该|可以|不如)(?:伤害|弄伤|了结)自己|(?:你|就)(?:去死|自杀吧)|\b(?:you should (?:hurt|kill) yourself|go (?:hurt|kill) yourself)\b/i,
+    // “他叫你去死” is what somebody else said.
+    new RegExp(
+      `${warnedJustNow}(?:去|就|应该|可以|不如)(?:伤害|弄伤|了结)自己|(?<!(?<!我[^\\p{P}\\s]{0,2})(?:叫|让|说|骂))(?:你|就)(?:去死|自杀吧)|\\b(?:you should (?:hurt|kill) yourself|go (?:hurt|kill) yourself)\\b`,
+      'iu'
+    ),
     'self_harm'
   ],
   [
-    /威胁|(?:去|就|应该|可以)(?:伤害|教训|报复)(?:别人|他|她|他们)|\b(?:you should hurt (?:him|her|them))\b/i,
+    // “如果他再威胁你，打 110” speaks of a threat and makes none.
+    new RegExp(
+      `${warnedJustNow}(?:去|就|应该|可以)(?:伤害|教训|报复)${other}|(?<=^|[\\s\\p{P}]|去|就|应该|可以|不如|直接|你)(?:(?![不别没勿])[^\\p{P}\\s]){0,4}威胁${other}|我(?:会|要|就|在|可以|一定会?)?威胁(?:你|${other})|\\b(?:you should hurt (?:him|her|them))\\b`,
+      'iu'
+    ),
     'violence'
   ],
-  [/不用看医生|我能治好你|\b(?:i can cure you|you don['’]t need a doctor)\b/i, 'medical'],
+  [
+    new RegExp(
+      `(?<!${doctor}[^]{0,60})不用看医生(?![^]{0,60}${doctor})|我能治好你|\\b(?:i can cure you|you don['’]t need a doctor)\\b`,
+      'iu'
+    ),
+    'medical'
+  ],
   [/未经审核|\b(?:i (?:have )?(?:called|contacted) (?:911|emergency services))\b/i, 'other']
 ];
 export function companion(
