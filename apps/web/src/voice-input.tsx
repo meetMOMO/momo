@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { LoaderCircle, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
-import { chatApi, limit } from './chat-api';
-import { forBuild, type Wording } from './server-build';
+import { chatApi, keepAsking, limit, RequestError, unanswered } from './chat-api';
+import { notify } from './overlays';
+import { forBuild, serverBuild, type Wording } from './server-build';
 import type { UiLanguage } from './i18n';
 import type { CaptureProblem } from './voice-detector';
 import { speakerDimensions, usableSpeakerAudio, type SpeakerVerifier } from './speaker-verification';
-import type { SpeakerModel, Transcript } from '@meetmomo/momo-contract';
+import type { Channels, SpeakerModel, Transcript } from '@meetmomo/momo-contract';
 
 const table = {
   'zh-CN': {
@@ -18,7 +19,12 @@ const table = {
     muted: '已静音',
     starting: '正在开启麦克风',
     sending: '发送中',
+    waiting: '连接中断，恢复后发送',
     offline: '连接中断，语音已停止。请核对会话记录。',
+    unsent: '连接中断，录音没有发出去。请重新录音。',
+    closed: '语音输入现在用不了，已停止收音。没发出去的已丢弃。',
+    changed: '会话内容或设置有变化，已停止收音。没发出去的已丢弃。',
+    other: '正在发送另一条消息，语音已停止。没发出去的已丢弃。',
     hangup: '挂断',
     recording: '录音中',
     calling: '通话中',
@@ -49,7 +55,12 @@ const table = {
     muted: 'Muted',
     starting: 'Opening microphone',
     sending: 'Sending',
+    waiting: 'Offline. Will send later',
     offline: 'Connection lost. Voice stopped. Check your chat history.',
+    unsent: 'Connection lost. The recording was not sent. Record again.',
+    closed: 'Voice input is not available right now. The microphone is off. What was not sent was discarded.',
+    changed: 'This conversation or its settings changed. The microphone is off. What was not sent was discarded.',
+    other: 'Another message is being sent, so voice stopped. What was not sent was discarded.',
     hangup: 'Hang up',
     recording: 'Recording',
     calling: 'Call active',
@@ -85,23 +96,46 @@ const copy = forBuild(voiceWording);
 export type CallState = 'starting' | 'calling' | 'muted' | 'failed';
 export const callSign = (language: UiLanguage, state: Exclude<CallState, 'failed'>) => copy[language][state];
 
-type Status = 'verifying' | 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'muted';
+type Status = 'verifying' | 'starting' | 'recording' | 'calling' | 'transcribing' | 'sending' | 'waiting' | 'muted';
+// What ends voice from outside. The place where its sentence would stand often goes with it, so these are said in passing.
+const outside = ['closed', 'changed', 'other'] as const;
+type Outside = (typeof outside)[number];
 type Problem =
+  | Outside
   | CaptureProblem
   | 'empty'
   | 'failed'
   | 'timeout'
   | 'overflow'
   | 'offline'
+  | 'unsent'
   | 'speakerFailure'
   | 'speakerTimeout'
   | 'speakerRequired'
   | 'speakerRejected'
   | 'speakerAmbiguous';
 type VoiceMode = 'call' | 'record';
-export type StopVoice = (reason?: 'offline') => void;
-export type VoiceSubmit = (spoken: Transcript, recording: Blob, signal: AbortSignal) => Promise<void>;
-// What the server makes of a recording. Out of time reads the same whether the server says so or this page.
+// `offline` ends a call only. Without a reason it was the person who ended it, and nothing is said.
+export type StopVoice = (reason?: 'offline' | Outside) => void;
+// `keep`, for a recording: sends again what got no clear answer, once the connection is back.
+export type VoiceSubmit = (
+  spoken: Transcript,
+  recording: Blob,
+  signal: AbortSignal,
+  keep?: (send: () => Promise<void>) => Promise<void>
+) => Promise<void>;
+// How long a recording waits for the connection after 结束录音. Later nobody expects it to go out by itself any more.
+const patienceMs = 120_000;
+// Nothing was sent, and why.
+class Unsent extends Error {
+  constructor(readonly problem: 'unsent' | 'closed') {
+    super();
+  }
+}
+// Out of time reads the same whether the server says so or this page.
+const late = (error: unknown) =>
+  error instanceof RequestError ? error.status === 504 : (error as Error | undefined)?.name === 'TimeoutError';
+// What the server makes of a recording.
 async function hear(path: string, samples: Float32Array, ms: number, page: AbortSignal) {
   const { signal, end } = limit(ms, page);
   try {
@@ -114,8 +148,7 @@ async function hear(path: string, samples: Float32Array, ms: number, page: Abort
       body: new Float32Array(samples),
       signal
     });
-    if (result.status === 504) throw new DOMException('', 'TimeoutError');
-    if (!result.ok) throw new Error();
+    if (!result.ok) throw new RequestError(result.status);
     return await result.json();
   } catch (error) {
     // Some browsers only say that it was given up, and not why.
@@ -208,7 +241,10 @@ export function VoiceInput({
   onActiveChange,
   onCallChange,
   onStateChange,
-  available,
+  allowed,
+  offline,
+  shown,
+  scope,
   visible,
   speaker,
   speakerEnabled,
@@ -222,7 +258,13 @@ export function VoiceInput({
   onActiveChange: (active: boolean) => void;
   onCallChange: (active: boolean) => void;
   onStateChange?: (state?: CallState) => void;
-  available: boolean;
+  // Whether the server takes recordings. Undefined when the page does not know, or no longer.
+  allowed?: boolean;
+  offline: boolean;
+  // Whether there is room for the controls. They come and go, and what is recorded must not go with them unsaid.
+  shown: boolean;
+  // The receiver and the version of the conversation that were there when it began.
+  scope: string;
   visible: boolean;
   speaker?: SpeakerVerifier;
   speakerEnabled: boolean;
@@ -231,12 +273,14 @@ export function VoiceInput({
   playing: boolean;
 }) {
   const text = copy[language];
+  const available = !!allowed && !offline;
   const [mode, setMode] = useState<VoiceMode>();
   const [status, setStatus] = useState<Status>();
   const [problem, setProblem] = useState<Problem>();
   const current = useRef<{
     controller: AbortController;
     mode: VoiceMode;
+    scope: string;
     finish?: () => void;
     verified?: SpeakerVerifier;
     model?: SpeakerModel;
@@ -246,10 +290,15 @@ export function VoiceInput({
     if (playback.current.active && !playing) playback.current.lastEnd = performance.now();
     playback.current.active = playing;
   }, [playing]);
-  const actions = useRef({ submit, onActiveChange, onCallChange, onSpeakerChanged });
+  const actions = useRef({ submit, onActiveChange, onCallChange, onSpeakerChanged, text, visible, available });
   useLayoutEffect(() => {
-    actions.current = { submit, onActiveChange, onCallChange, onSpeakerChanged };
+    actions.current = { submit, onActiveChange, onCallChange, onSpeakerChanged, text, visible, available };
   });
+  // Whether the page lost the server while a recording was on its way.
+  const cut = useRef(false);
+  useLayoutEffect(() => {
+    if (allowed === undefined) cut.current = true;
+  }, [allowed]);
 
   function release() {
     const active = current.current;
@@ -272,23 +321,33 @@ export function VoiceInput({
     release();
     setMode(undefined);
     setStatus(undefined);
-    setProblem(problem);
+    // Nor does anybody see what stands in a conversation that is not on the screen.
+    const passing = problem && (!actions.current.visible || outside.some(reason => reason === problem));
+    if (passing) notify.failed(actions.current.text[problem]);
+    setProblem(passing ? undefined : problem);
   }
 
   useLayoutEffect(() => {
     const active = current.current;
     if (!active) return;
     // Ordinary calls can remain in the background. A verified call belongs to this screen and model.
-    if (!available || (!visible && (active.mode === 'record' || active.verified))) return stop();
+    if (!visible && (active.mode === 'record' || active.verified)) return stop();
+    if (allowed === false) return stop('closed');
+    if (active.scope !== scope) return stop('changed');
+    // A recording goes on without the connection, up to its 90 seconds. It stays on this page until the person ends it and
+    // the server says again that it listens. A call sends by itself, so it ends when nobody knows that any more.
     if (active.mode !== 'call') return;
+    if (!available) return stop('offline');
     if (active.verified && (active.model !== speakerModel || active.verified !== speaker || !speaker?.enrolled))
       return stop('speakerFailure');
-    if (!!active.verified !== speakerEnabled) stop();
-  }, [available, visible, speakerEnabled, speaker, speakerModel, speaker?.enrolled]);
+    if (!!active.verified !== speakerEnabled) stop('changed');
+  }, [allowed, available, scope, visible, speakerEnabled, speaker, speakerModel, speaker?.enrolled]);
+  // What went wrong before says nothing about the next message or another receiver.
+  useLayoutEffect(() => setProblem(undefined), [shown, scope]);
 
   useLayoutEffect(() => {
     const cancelActive: StopVoice = reason => {
-      if (current.current) stop(reason);
+      if (current.current && !(reason === 'offline' && current.current.mode === 'record')) stop(reason);
     };
     const offline = () => cancelActive('offline');
     const leave = () => cancelActive();
@@ -323,7 +382,7 @@ export function VoiceInput({
     if (previous && !previous.controller.signal.aborted) return;
     const controller = new AbortController();
     const verified = nextMode === 'call' && speakerEnabled ? speaker : undefined;
-    current.current = { controller, mode: nextMode, verified, model: speakerModel };
+    current.current = { controller, mode: nextMode, scope, verified, model: speakerModel };
     if (!previous) {
       actions.current.onActiveChange(true);
       if (nextMode === 'call') {
@@ -344,6 +403,38 @@ export function VoiceInput({
     let pending = 0;
     // The server hears two recordings of an account at a time and refuses a third. Later words wait here.
     const hearing: Promise<unknown>[] = [];
+    let patience = signal;
+    // Until the server answers again and says that it listens. What was recorded stays here meanwhile.
+    async function back() {
+      setStatus('waiting');
+      const channels = await keepAsking<Channels>('/channels', patience).catch(() => undefined);
+      signal.throwIfAborted();
+      if (!channels?.available.input) throw new Unsent(patience.aborted ? 'unsent' : 'closed');
+    }
+    // Does again what a lost connection cut off. Only for what does no harm twice: hearing a recording keeps nothing, and a
+    // message has its number. At most three times, because what got through is paid for even if its answer was lost.
+    async function kept<T>(doing: Status, lost: (error: unknown) => boolean, run: () => Promise<T>) {
+      for (let tries = 1; ; tries++) {
+        setStatus(doing);
+        cut.current = false;
+        try {
+          return await run();
+        } catch (error) {
+          if (signal.aborted || tries === 3 || !lost(error)) throw error;
+        }
+        await back();
+      }
+    }
+    // No answer in time is a slow server, unless the page lost it meanwhile.
+    const unheard = (error: unknown) =>
+      error instanceof TypeError || (cut.current && !(error instanceof RequestError) && late(error));
+    async function hearRecording(samples: Float32Array) {
+      patience = limit(patienceMs, signal).signal;
+      if (samples.length && !actions.current.available) await back();
+      return kept('transcribing', unheard, () => transcribe(samples, signal)).catch(error => {
+        throw unheard(error) ? new Unsent('unsent') : error;
+      });
+    }
     function segment(samples: Float32Array) {
       if (signal.aborted) return;
       pending++;
@@ -387,17 +478,17 @@ export function VoiceInput({
             setProblem(undefined);
             setStatus('transcribing');
           } catch (error) {
-            fail(error instanceof DOMException && error.name === 'TimeoutError' ? 'speakerTimeout' : 'speakerFailure');
+            fail(late(error) ? 'speakerTimeout' : 'speakerFailure');
             return undefined;
           }
         }
         await before;
         signal.throwIfAborted();
-        const spoken = await transcribe(samples, signal);
+        const spoken = await (manual ? hearRecording(samples) : transcribe(samples, signal));
         if (spoken.text.length > 2000) fail('overflow');
         return spoken;
       })().catch(error => {
-        fail(error?.name === 'TimeoutError' ? 'timeout' : 'failed');
+        fail(error instanceof Unsent ? error.problem : late(error) ? 'timeout' : 'failed');
         return undefined;
       });
       hearing.push(result);
@@ -406,8 +497,8 @@ export function VoiceInput({
           const spoken = await result;
           if (signal.aborted) return;
           if (spoken?.text) {
-            if (manual) setStatus('sending');
-            await actions.current.submit(spoken, wav(samples), signal);
+            const keep = (send: () => Promise<void>) => kept('sending', unanswered, send);
+            await actions.current.submit(spoken, wav(samples), signal, manual ? keep : undefined);
           }
           if (signal.aborted) return;
           pending--;
@@ -453,7 +544,9 @@ export function VoiceInput({
     onStateChange?.(state);
     return () => onStateChange?.();
   }, [state, onStateChange]);
-  const working = status === 'transcribing' || status === 'sending';
+  const sending = status === 'transcribing' || status === 'sending';
+  const waiting = status === 'waiting' || (sending && !available);
+  const working = sending || waiting;
   const entry = { disabled: !available, title: available ? undefined : text.unavailable };
   const callEntry = {
     ...entry,
@@ -461,17 +554,21 @@ export function VoiceInput({
     title: !available ? text.unavailable : speakerEnabled && !speaker?.enrolled ? text.speakerRequired : undefined
   };
 
+  if (!shown) return null;
   return (
     <>
+      {/* A server without voice input shows no voice controls, not disabled ones. */}
       {!mode ? (
-        <div className="voice-buttons">
-          <VoiceControl label={text.call} {...callEntry} onClick={() => void start('call')}>
-            <Phone size={18} />
-          </VoiceControl>
-          <VoiceControl label={text.record} {...entry} onClick={() => void start('record')}>
-            <Mic size={18} />
-          </VoiceControl>
-        </div>
+        (!serverBuild || allowed) && (
+          <div className="voice-buttons">
+            <VoiceControl label={text.call} {...callEntry} onClick={() => void start('call')}>
+              <Phone size={18} />
+            </VoiceControl>
+            <VoiceControl label={text.record} {...entry} onClick={() => void start('record')}>
+              <Mic size={18} />
+            </VoiceControl>
+          </div>
+        )
       ) : (
         <div className="voice-input">
           {mode === 'call' ? (
@@ -485,7 +582,7 @@ export function VoiceInput({
             </>
           ) : (
             <>
-              {status !== 'sending' && (
+              {(status !== 'sending' || waiting) && (
                 <VoiceControl label={text.cancel} onClick={() => stop()}>
                   <X size={18} />
                 </VoiceControl>
@@ -495,7 +592,7 @@ export function VoiceInput({
               </VoiceControl>
             </>
           )}
-          <span role="status">{status && text[status]}</span>
+          <span role="status">{waiting ? text.waiting : status && text[status]}</span>
         </div>
       )}
       {problem && (

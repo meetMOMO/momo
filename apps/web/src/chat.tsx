@@ -1,4 +1,4 @@
-import { callSign, VoiceInput, type CallState, type StopVoice } from './voice-input';
+import { callSign, VoiceInput, type CallState, type StopVoice, type VoiceSubmit } from './voice-input';
 import {
   ChannelsPanel,
   announceChange,
@@ -428,7 +428,7 @@ function Transcript({
   removed: () => void;
   historyRevision: number;
   audio: SpeechMode;
-  voiceEnabled: boolean;
+  voiceEnabled?: boolean;
   beginActivity: (id: string, stopVoice?: StopVoice) => void;
   reportActivity: (id: string, busy: boolean) => void;
   reportCall: (id: string, calling: boolean) => void;
@@ -464,6 +464,11 @@ function Transcript({
   settleOpening: (id: string, how: 'answered' | 'dismissed' | 'stopped') => void;
 }) {
   const model = models.selected;
+  // On a developer's machine nobody knows the model either while the server is away. Voice goes on for the last one.
+  const lastModel = useRef(model);
+  if (model) lastModel.current = model;
+  const spokenTo = lastModel.current;
+  const voiceReady = !hasModelStatus || spokenTo?.state === 'ready';
   const stopVoice = useRef<StopVoice>(() => {});
   const [voiceActive, setVoiceActive] = useState(false);
   const audible = !!audio && (visible || voiceActive);
@@ -649,7 +654,7 @@ function Transcript({
         if (stream !== events || abort.signal.aborted) return;
         // The stream cannot distinguish an expired account from a removed conversation.
         // Stop capture and playback now, even if the authenticated history check takes time.
-        stopVoice.current();
+        stopVoice.current('closed');
         speech.stop();
         clearRecordings();
         refreshRecordings(value => value + 1);
@@ -716,7 +721,7 @@ function Transcript({
             version = page.dataVersion;
             setHistory(undefined);
             setError(undefined);
-            stopVoice.current();
+            stopVoice.current('changed');
             setUnknownVoice(undefined);
             submitted.current.clear();
             queued = true;
@@ -862,7 +867,7 @@ function Transcript({
     const body = {
       ...message,
       ...(answering ? { opening: answering.id } : {}),
-      ...(model?.provider === 'openai' ? { externalModel: model.model } : {}),
+      ...(spokenTo?.provider === 'openai' ? { externalModel: spokenTo.model } : {}),
       ...(canPlay ? { player } : {})
     };
     if (canPlay) asked.current.add(message.client_message_id);
@@ -878,7 +883,7 @@ function Transcript({
   }
   function voiceChanged(active: boolean) {
     setVoiceActive(active);
-    if (active) beginActivity(id, () => stopVoice.current());
+    if (active) beginActivity(id, reason => stopVoice.current(reason));
     else releaseVoice(id);
   }
   function callChanged(active: boolean) {
@@ -900,24 +905,28 @@ function Transcript({
     recordings.current.delete(client);
     refreshRecordings(value => value + 1);
   }
-  async function submitVoice({ text, mood }: Transcript, recording: Blob, recordingSignal: AbortSignal) {
-    // A dispatched turn survives mute and hangup. Never turn a lost acknowledgement into a draft or a retry.
+  const submitVoice: VoiceSubmit = async ({ text, mood }, recording, recordingSignal, keep = send => send()) => {
+    // A dispatched turn survives mute and hangup. Never turn a lost acknowledgement into a draft, and only a recording
+    // tries again, with the same number.
     const message = messageForDraft({ text });
     rememberRecording(message.client_message_id, recording);
     called.current.add(message.client_message_id);
     const signal = controller.current?.signal;
     setSubmitting(count => count + 1);
-    const answer = limit(30_000, signal);
     try {
-      await postTurn({ ...message, ...(mood && { mood }) }, answer.signal);
+      await keep(() => {
+        const answer = limit(30_000, signal);
+        return postTurn({ ...message, ...(mood && { mood }) }, answer.signal).finally(answer.end);
+      });
       spoke(message.client_message_id);
     } catch (error) {
       forgetRecording(message.client_message_id);
       if (!signal?.aborted) {
-        if (error instanceof RequestError && error.status === 409) {
+        // A server has no other model to be in conflict with. It refuses a number while it checks an earlier try of it.
+        if (!serverBuild && error instanceof RequestError && error.status === 409) {
           submitted.current.delete(message.client_message_id);
-          // A late rejection still needs a notice, but refreshing an old receiver would
-          // unmount a new microphone session that may already be using another model.
+          // A late rejection still needs a notice. The model is not asked for again then: what is being said by now may
+          // already be for another one.
           if (recordingSignal.aborted) notify.failed(uiText(language, 'priorVoiceRejected'));
           else {
             setError('modelConflict');
@@ -927,11 +936,10 @@ function Transcript({
       }
       throw error;
     } finally {
-      answer.end();
       if (!signal?.aborted) checkTurn();
       setSubmitting(count => count - 1);
     }
-  }
+  };
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!canSend || !saved || !controller.current) return;
@@ -1136,29 +1144,24 @@ function Transcript({
               {uiText(language, 'phraseGuide')}
             </button>
             {canPlay && <MusicToggle language={language} open={songsOpen} toggle={setSongsOpen} />}
-            {/* A server without voice input shows no voice controls, not disabled ones. */}
-            {history &&
-              !restoring &&
-              !sending &&
-              (!hasModelStatus || model?.state === 'ready') &&
-              (!serverBuild || voiceEnabled) && (
-                <VoiceInput
-                  key={`${model?.provider ?? 'synthetic'}/${model?.model ?? 'rules'}/${history.dataVersion}`}
-                  language={language}
-                  cancel={stopVoice}
-                  submit={submitVoice}
-                  onActiveChange={voiceChanged}
-                  onCallChange={callChanged}
-                  onStateChange={setCall}
-                  available={voiceEnabled && !offline}
-                  visible={visible}
-                  speaker={speaker}
-                  speakerEnabled={speakerEnabled}
-                  onSpeakerChanged={onSpeakerChanged}
-                  speakerModel={speakerModel}
-                  playing={!!speech.playing}
-                />
-              )}
+            <VoiceInput
+              language={language}
+              cancel={stopVoice}
+              submit={submitVoice}
+              onActiveChange={voiceChanged}
+              onCallChange={callChanged}
+              onStateChange={setCall}
+              allowed={voiceReady ? voiceEnabled : false}
+              offline={offline}
+              shown={!!history && !restoring && !sending && voiceReady}
+              scope={`${spokenTo?.provider ?? 'synthetic'}/${spokenTo?.model ?? 'rules'}/${history?.dataVersion}`}
+              visible={visible}
+              speaker={speaker}
+              speakerEnabled={speakerEnabled}
+              onSpeakerChanged={onSpeakerChanged}
+              speakerModel={speakerModel}
+              playing={!!speech.playing}
+            />
             {replaced && !sending && (
               <button type="button" className="restore-draft" onClick={() => fill(replaced, true)}>
                 {uiText(language, 'restoreDraft')}
@@ -1227,7 +1230,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     mode: localChat ? 'local' : 'synthetic'
   });
   const [speechRevision, refreshSpeech] = useState(0);
-  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>();
   const [speakerModel, setSpeakerModel] = useState<SpeakerModel>();
   const speakerStore = useRef(new Map<string, SpeakerVerifier>()).current;
   const [, refreshSpeaker] = useState(0);
@@ -1243,16 +1246,17 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   }
   const [callThreads, setCallThreads] = useState<Record<string, boolean>>({});
   const voiceOwner = useRef<{ id: string; stop: StopVoice } | undefined>(undefined);
-  const stopVoice = useRef(() => {
+  const stopVoice = useRef<StopVoice>(reason => {
     const owner = voiceOwner.current;
     voiceOwner.current = undefined;
-    owner?.stop();
+    owner?.stop(reason);
   }).current;
   // Keep a transcript mounted only while displayed or while it is still handling a turn or a call.
   const [activeThreads, setActiveThreads] = useState<Record<string, number>>({});
   const activityOrder = useRef(0);
   const beginActivity = useRef((id: string, stop?: StopVoice) => {
-    if (!stop || voiceOwner.current?.id !== id) stopVoice();
+    if (!stop) stopVoice('other');
+    else if (voiceOwner.current?.id !== id) stopVoice();
     if (stop) voiceOwner.current = { id, stop };
     const order = ++activityOrder.current;
     setActiveThreads(previous => ({ ...previous, [id]: order }));
@@ -1374,7 +1378,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
     if (reveal) return revealElement(reveal.id);
   }, [reveal]);
   const reloadAccount = useRef(() => {
-    stopVoice();
+    stopVoice('closed');
     setActiveThreads({});
     setCallThreads({});
     setVoiceEnabled(false);
@@ -1439,7 +1443,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   }).current;
   const discardConversation = useRef(async (user: string, id: string) => {
     if (accountUser.current !== user) return;
-    if (voiceOwner.current?.id === id) stopVoice();
+    if (voiceOwner.current?.id === id) stopVoice('changed');
     const key = `${user}/${id}`;
     for (const currentSpeaker of speakerStore.values()) currentSpeaker.removeIdentityConversation(id);
     const speaker = speakerStore.get(key);
@@ -1508,7 +1512,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         if (controller.signal.aborted) return;
         setUnreachable(false);
         if (accountUser.current !== undefined && accountUser.current !== data.user) {
-          stopVoice();
+          stopVoice('closed');
           setAudio(false);
           setVoiceEnabled(false);
           setSpeakerModel(undefined);
@@ -1527,7 +1531,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         expiredUser.current = undefined;
         setExpired(false);
         const ids = new Set(data.conversations.map(item => item.id));
-        if (voiceOwner.current && !ids.has(voiceOwner.current.id)) stopVoice();
+        if (voiceOwner.current && !ids.has(voiceOwner.current.id)) stopVoice('changed');
         setActiveThreads(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(id))));
         setCallThreads(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(id))));
         const draftKeys = new Set(data.conversations.map(item => `${data.user}/${item.id}`));
@@ -1541,7 +1545,7 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
         setUnreachable(false);
         // The login of the account on the page ended, and this read was the first to hear of it.
         if (accountUser.current !== undefined && e instanceof RequestError && e.status === 401) return refresh(401);
-        stopVoice();
+        stopVoice('closed');
         setActiveThreads({});
         setCallThreads({});
         accountUser.current = undefined;
@@ -1586,7 +1590,8 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   // text not sent yet or an answer on its way, also when a phone or a device starts a newer one meanwhile.
   const shown = useRef<string>(undefined);
   const kept = !pet
-    ? undefined
+    ? // At the address without a conversation the page shows the newest too, and must not leave what somebody is saying.
+      account?.conversations.find(({ id }) => id === shown.current && id === voiceOwner.current?.id)
     : (account?.conversations.find(({ id }) => callThreads[id]) ??
       account?.conversations.find(
         ({ id }) => id === shown.current && (id in activeThreads || drafts[`${account.user}/${id}`])
@@ -1602,8 +1607,9 @@ export default function Chat({ atPet = false }: { atPet?: boolean }) {
   }, [place]);
   useEffect(() => {
     if (!pet) return;
-    window.addEventListener('momo-hidden', stopVoice);
-    return () => window.removeEventListener('momo-hidden', stopVoice);
+    const hide = () => stopVoice();
+    window.addEventListener('momo-hidden', hide);
+    return () => window.removeEventListener('momo-hidden', hide);
   }, [pet, stopVoice]);
   // Closed or not, these have to be seen: the login, why replies stopped, a notice to agree to, a call for help.
   const urgent =
