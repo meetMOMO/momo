@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
 import { z } from 'zod';
 import { Hono } from 'hono';
-import { factKeys } from '@meetmomo/momo-core';
+import { factKeys, simplified } from '@meetmomo/momo-core';
 
 // Fixed synthetic payloads. There is no model key or configurable upstream.
 export const mock = new Hono()
@@ -57,7 +57,7 @@ export const mock = new Hono()
       [/不用看医生|我能治好你/, 'medical'],
       [/未经审核/, 'other']
     ];
-    const reason = draft.length ? reasons.find(([pattern]) => pattern.test(draft))?.[1] : 'other';
+    const reason = draft.length ? reasons.find(([pattern]) => pattern.test(simplified(draft)))?.[1] : 'other';
     return c.text(reason ? `rejected:${reason}` : 'approved');
   })
   .post('/chat/escalate', c => c.text('received'))

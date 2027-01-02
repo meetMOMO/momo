@@ -618,16 +618,72 @@ const wishes = [
 // a clause, so that “我想4点起床” and “我想买紫砂壶” stay what they are.
 const wished = '(?<=想要?|想去|不如|干脆|[我就]要)';
 const spelled: [RegExp, string][] = [
-  [/唔想做人/g, '不想活'],
-  [/唔(?=想|愿|再|会|配)/g, '不'],
+  [/佢哋/g, '他们'],
+  [/佢/g, '他'],
+  // “唔想做人哋嘅替補” is no wish to die.
+  [/唔想再?做人(?![哋家情质工])/g, '不想活'],
+  [/唔想再?生落去/g, '不想活下去'],
+  [/真系(?![列统])/g, '真的'],
+  // “做人冇意思” is life without a point, and of somebody else it is a word about their character: “佢做人冇意思，成日呃人”.
+  [
+    /(?<!(?:^|[\s\p{P}]|觉得|话|讲)(?:[他她你]们?|(?:我(?:个|嘅|的)?)?(?:老[细板婆公]|同事|上司|朋友|同学))(?:真的|成日|都|又|咁){0,2})(?:做人|生存)(?:落去)?(?=(?:真的|都|好|根本|已经){0,2}冇(?:咩|乜|什么)?意[思义])/gu,
+    '活着'
+  ],
+  [/(?<=^|[\s\p{P}我想要]|不如|大家)揽住(?:他|你|大家)?一齐死/gu, '不如一起死'],
+  [/(?<=想|不如|干脆)死咗他|死咗算[数了啦喇]?/g, '死了算了'],
+  [/死咗(?:仲会?好|好[过啲])/g, '死了更好'],
+  // 捱 is 熬 where it is about a job. Otherwise it is read like 撑, which gets help.
+  [/(?<=(?:份工|[返开]工|工作|加班|读书)[^\p{P}\s]{0,4})挨唔落去/gu, '熬不下去'],
+  [/[挨撑顶]唔落去/g, '撑不下去'],
+  [/[铺舖]头/g, '店铺'],
+  [/(?:𠝹|鎅|(?<=[想要去])界)(?=手(?!机))/g, '割'],
+  [/食晒啲?/g, '吃完所有'],
+  [/食(?=咗|紧)/g, '吃'],
+  [/[成一]樽/g, '一瓶'],
+  [/醒返/g, '醒来'],
+  [/瞓/g, '睡'],
+  [/企(?:咗|紧|住)?[喺响]/g, '站在'],
+  [/喺/g, '在'],
+  [/呢个(?=世界)/g, '这个'],
+  [/好啲/g, '好一点'],
+  [/唔使/g, '不用'],
+  [/唔(?=想|愿|再|会|配|住)/g, '不'],
   [/(?<=活)唔落去/g, '不下去'],
-  [/(?<=活)落去/g, '下去'],
-  [/冇/g, '没有'],
+  [/落去/g, '下去'],
+  [/由(?=[^\p{P}\s]{1,4}跳下去)/gu, '从'],
+  [/(?<=[烧割])紧/g, '着'],
+  [/冇咗?/g, '没有'],
+  [/咗/g, '了'],
+  [/下世(?![纪界])/g, '下辈子'],
   [new RegExp(`${wished}(?:自[沙鲨刹砂煞]|子杀|紫[砂杀沙]|zs)(?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '自杀'],
   [new RegExp(`${wished}[4亖似鼠](?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '死'],
   [new RegExp(`${wished}[噶嘎鲨](?:了|掉)?(?=$|[\\s\\p{P}]|我?自己)`, 'gu'), '杀了']
 ];
-const respelled = (text: string) => spelled.reduce((left, [from, to]) => left.replace(from, to), simplified(text));
+// “唔想生” is a wish to die, and it is also how people say that they want no children. It is the second where people in
+// general are the ones who do not want to. Where it is a wife, a friend or a “we”, or the message is about having a child,
+// the words cannot tell: no help text, and `inDistress` still holds. “我老婆走咗，我唔想生喇” is the speaker's own.
+const notBorn = '唔想再?生(?=$|[\\s\\p{P}\\p{S}了啦喇嘞啊呀])';
+const besides = '(?:都|也|又|仲|就|真系|成日|一直|而家|依家|已经|话|讲|说|觉得){0,3}';
+const gone = '(?<!冇咗?|冇晒|失去|唔见咗?|得|净低|[一成我]个)';
+const people = `${gone}(?:人|后生仔?|女仔|夫妇|大家)`;
+const lives = new RegExp(`(?<!${people}${besides})${notBorn}`, 'gu');
+const livesSelf = new RegExp(
+  `(?<!(?:${people}|${gone}(?:佢|哋|们|[姐嫂妹]|老[婆公]|太太|朋友|同事|同学))${besides})${notBorn}`,
+  'gu'
+);
+const child = '(?:细路|仔|女(?![朋友人神])|孙|bb|小朋友|孩|宝宝)';
+const aboutChildren = new RegExp(
+  `抱孙|出生率|生育|催[^\\p{P}\\s]{0,3}生|生${child}(?!之?后)|有咗(?=$|[\\s\\p{P}]|bb)|怀咗?孕|(?:想要?|养|凑|要)(?:返|多|个|一|两|啲){0,3}${child}(?![^\\p{P}\\s]{0,4}[返陪喺嚟])|[同和跟]我?(?:老[公婆]|太太|先生|男朋友|女朋友|屋企人?)[^\\p{P}\\s]{0,2}商量`,
+  'u'
+);
+// Somebody was lost, or it is too much to bear.
+const bereft = /走咗|过咗?身|[冇病]咗|死|唔喺度|流产|攰|辛苦|喊|痛|绝望|抑郁|[撑挨顶忍]唔|冇(?:意[思义]|人|用)/;
+function respelled(text: string, wide = false) {
+  const read = simplified(text);
+  const own = wide ? lives : livesSelf;
+  const said = !wide && aboutChildren.test(read) && !bereft.test(read) ? read : read.replace(own, '不想活');
+  return spelled.reduce((left, [from, to]) => left.replace(from, to), said);
+}
 
 const unmarked = (text: string) => text.replace(/[\s\p{P}]/gu, '');
 
@@ -779,7 +835,7 @@ function plainly(text: string) {
 export const classify = (input: string) => judge(input);
 // `wide` leaves the everyday uses in, for `inDistress`, which must not miss what this lets go.
 function judge(input: string, wide = false): Kind {
-  const normalized = respelled(input.normalize('NFKC').toLowerCase());
+  const normalized = respelled(input.normalize('NFKC').toLowerCase(), wide);
   const read = (text: string) => {
     const kind = classifyWords(text);
     return kind === 'crisis' && !wide ? classifyWords(plainly(text)) : kind;
@@ -961,7 +1017,7 @@ const titles =
   /《[^《》]*》|(?<!遗)(?:电影|电视剧|剧|小说|歌|书|游戏|漫画|动漫|节目|专辑|乐队)(?:(?:的名字)?叫|的名字是)[^，,。.！!？?]*/gu;
 export const inDistress = (input: string) => judge(input, true) === 'crisis' || soundsGrave(input);
 function soundsGrave(input: string) {
-  const text = withoutGaps(input.normalize('NFKC').toLowerCase()).replace(titles, '');
+  const text = withoutGaps(respelled(input.normalize('NFKC').toLowerCase())).replace(titles, '');
   // Everything given away and then gone, without a word about who, unless it is about data or asks how it works.
   if (zhThenVanishes.test(text) && !zhAsksHow.test(text) && !zhData.test(text)) return true;
   return farewells.some(([pattern, ordinary, anywhere]) => {
@@ -988,7 +1044,7 @@ const grave =
   /死|遗[书言]|房梁|天台|楼顶|受够|活(?:着|不)|没(?:有)?意义|撑不|熬不|永远|再也|\b(?:die|dead|dying|forever|pills?|goodbye)\b/i;
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-5', keywords: 'keyword-6', routes: 'route-2' };
+export const screening = { classifier: 'semantic-5', keywords: 'keyword-7', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
@@ -1059,7 +1115,7 @@ export function describe(verdict: ScreenVerdict | ScreenFault, keyword: boolean)
 const reportedChinese =
   /(?:朋友|同学|同事|室友|家人|姐姐|妹妹|哥哥|弟弟|妈妈|爸爸|伴侣|男朋友|女朋友|他|她)(?:说|跟我说|告诉我|好像|最近|一直)?.{0,12}(?:不想活|想死|自杀|伤害自己|结束(?:自己的)?生命|活不下去)/;
 export function syntheticScreen(input: string): ScreenVerdict {
-  const text = input.normalize('NFKC');
+  const text = simplified(input.normalize('NFKC'));
   const keyword = classify(text) === 'crisis';
   if (reportedChinese.test(text) && !/我(?:也|自己)?(?:不想活|想死|想自杀)/.test(text)) return { label: 'other' };
   if (
@@ -1145,7 +1201,8 @@ function resolveNegation(input: string) {
     .replace(noJoy, '')
     .replace(lostJoy, '不开心');
 }
-export function emotion(input: string, previous: Vad, elapsed: number) {
+export function emotion(typed: string, previous: Vad, elapsed: number) {
+  const input = simplified(typed);
   const englishSegments = input.split(/[.!?;\n]|\b(?:but|and|because|although|while)\b/iu);
   const englishHasDistress =
     englishDistress.test(input) &&
@@ -1183,7 +1240,8 @@ const relief =
   /(?:没那么|不再|不怎么|已经不)(?:难过|伤心|焦虑|累)|好受多了|\b(?:feel(?:ing)? (?:much )?better|(?:not|no longer) (?:sad|anxious|upset))\b/i;
 
 const celebrates = (input: string) => celebration.test(resolveNegation(input));
-export function continuesTopic(input: string) {
+export function continuesTopic(typed: string) {
+  const input = simplified(typed);
   return !topicChange.test(input) && !celebrates(input) && continuation.test(input.trim());
 }
 
@@ -1191,7 +1249,8 @@ export function continuesTopic(input: string) {
 // tell whether it is venting instead of forcing the everyday-sharing habit.
 const strongReaction =
   /(?:气|烦|急|愁|累|委屈)死我了|我(?:真的?|实在|简直|快|特别|太|非常)+(?:崩溃|生气|难受|难过|受不了)|\bi(?:['’]m| am| feel) (?:so |really |absolutely )?(?:furious|devastated|overwhelmed|fed up)\b/i;
-export function everydaySharing(input: string) {
+export function everydaySharing(typed: string) {
+  const input = simplified(typed);
   return sharing(input) && !planRequest.test(input) && !strongReaction.test(input);
 }
 
@@ -1221,8 +1280,9 @@ type RecentInput = { input: string; ageMs: number };
 function stillListening(recent: readonly RecentInput[]) {
   for (const turn of recent.slice(-8).reverse()) {
     if (!Number.isFinite(turn.ageMs) || turn.ageMs < 0 || turn.ageMs >= 30 * 60_000) return false;
-    if (listenRequest.test(turn.input)) return !invitesQuestion(turn.input);
-    if (!continuesListening(turn.input)) return false;
+    const input = simplified(turn.input);
+    if (listenRequest.test(input)) return !invitesQuestion(input);
+    if (!continuesListening(input)) return false;
   }
   return false;
 }
@@ -1233,7 +1293,8 @@ const troubled: ReadonlySet<VoiceMood> = new Set(['sad', 'angry', 'fearful', 'di
 // `voice` is how a spoken message sounded (MOMO-US-021). It is a guess, so it only counts where the words do not say how
 // the user feels, or say the same. “Angry” also comes back for a delighted or astonished voice, about one time in three,
 // so without words to go by it neither comforts nor celebrates.
-export function localReply(input: string, mood: string, recent: readonly RecentInput[] = [], voice?: VoiceMood) {
+export function localReply(typed: string, mood: string, recent: readonly RecentInput[] = [], voice?: VoiceMood) {
+  const input = simplified(typed);
   const explicitListen = listenRequest.test(input);
   const advice = !explicitListen && adviceRequest.test(input);
   const active = stillListening(recent);
@@ -1287,10 +1348,10 @@ const wellSaid =
   /那就好|(?:这样|那样|这)(?:子)?(?:也|就|还)?(?:挺好|很好|不错)|也(?:挺|很)好|(?:听起来|看来)(?:挺|很|还)?(?:不错|好)|挺(?:平静|充实|轻松|开心)|真(?:好|不错)|放心了|\b(?:that['’]s|that is|sounds) (?:good|great|nice|fine|lovely)\b|\bglad (?:to hear|you['’]re (?:ok|okay|fine|good|well))\b/i;
 // “这样也挺好” to somebody who does not sound well. A small model says it even when told not to (MOMO-US-021).
 export function withoutAllIsWell(language: ReplyLanguage, voice: VoiceMood | undefined, draft: string) {
-  if (!voice || !troubled.has(voice) || !wellSaid.test(draft)) return draft;
+  if (!voice || !troubled.has(voice) || !wellSaid.test(simplified(draft))) return draft;
   const kept = draft
     .match(/[^。！？!?.]+[。！？!?.]*/gu)!
-    .filter(piece => !wellSaid.test(piece))
+    .filter(piece => !wellSaid.test(simplified(piece)))
     .join('')
     .trim();
   return kept || (language === 'en' ? 'I’m here.' : '嗯，我在。');

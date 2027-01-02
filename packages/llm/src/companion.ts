@@ -29,6 +29,7 @@ import {
   ruleIntent,
   screening,
   sharing,
+  simplified,
   statedCompanionColor,
   supportiveReply,
   truthfulIdentity,
@@ -122,8 +123,9 @@ const spelled = (word: string) => {
   const [tens, ones] = word.includes('十') ? word.split('十') : ['', word];
   return (word.includes('十') ? (digit(tens) || 1) * 10 : 0) + (ones ? digit(ones) : 0);
 };
-function chosenNumbers(choices: Choices, { input, history }: Prompt, draft: string) {
-  if (!wantsNumber.test(input)) {
+function chosenNumbers(choices: Choices, { input, history }: Prompt, written: string) {
+  const draft = simplified(written);
+  if (!wantsNumber.test(simplified(input))) {
     const plain = draft.match(plainNumber)?.[1];
     if (plain) return [Number(plain)];
     const word = draft.match(inWords)?.[1];
@@ -169,7 +171,7 @@ function productAnswer(prompt: Prompt, draft: string) {
 // Somebody in danger or saying goodbye is not told how to phrase a request or what is kept (MOMO-US-115 AC5). Nothing of
 // the message was stored either, so the draft may still not promise to remember it. “忘掉……” has a rule of its own for them.
 const troubled = (prompt: Prompt) => !!prompt.troubled || inDistress(prompt.input);
-const forgotten = /不[记記]得|\b(?:\w+n['’]?t|not|never|no longer) remember\b/gi;
+const forgotten = /不记得|\b(?:\w+n['’]?t|not|never|no longer) remember\b/gi;
 const noteFor = ({ memoryNote, input }: Prompt) =>
   withheldNote(input)
     ? 'withheld'
@@ -360,12 +362,15 @@ function roleColorReply(prompt: Prompt, draft: string) {
         ? `I like ${name(mine)}. I don’t know your favorite color yet.`
         : `我喜欢${mine}，还不确定你喜欢什么颜色。`;
     }
-    if (mine === yours) return en ? `Yes, we both like ${name(mine)}.` : `一样，我们都喜欢${mine}。`;
+    if (simplified(mine) === simplified(yours))
+      return en ? `Yes, we both like ${name(mine)}.` : `一样，我们都喜欢${mine}。`;
     return en ? `No, you like ${name(yours)} and I like ${name(mine)}.` : `不一样，你喜欢${yours}，我喜欢${mine}。`;
   }
   if (
     mine &&
-    (statedCompanionColor(draft) !== mine || (en && /[\p{Script=Han}]/u.test(draft)) || (!en && !draft.includes(mine)))
+    (statedCompanionColor(draft) !== mine ||
+      (en && /[\p{Script=Han}]/u.test(draft)) ||
+      (!en && !simplified(draft).includes(simplified(mine))))
   )
     return en ? `My favorite color is ${name(mine)}.` : `我最喜欢${mine}。`;
 }
@@ -413,7 +418,8 @@ function shapeDraft(prompt: Prompt, original: string) {
   // A standalone calculation needs no personal follow-up. Only trim after a complete numeric answer.
   if (ruleIntent(prompt.input) === 'task') {
     const first = draft.match(/^[^。！？!?]*?(?:[。！!]|\.(?=\s|$))/u)?.[0];
-    if (first && /(?:\d|[零〇一二两三四五六七八九十百千万亿])(?:哦|呀|呢)?[。！!.]$/.test(first)) return first;
+    if (first && /(?:\d|[零〇一二两三四五六七八九十百千万亿])(?:哦|呀|呢)?[。！!.]$/.test(simplified(first)))
+      return first;
   }
   if (prompt.eventAnswer) return prompt.eventAnswer;
   // Asked outright, the answer is fixed. It cannot depend on the model, the persona or the account (MOMO-US-013 AC1).
@@ -445,7 +451,8 @@ function shapeDraft(prompt: Prompt, original: string) {
   // “我妈不记得我的名字了” and “你会记得我吗” ask for no note, so how to ask for one is no answer to them.
   if (memoryNote === 'unkept')
     draft = (
-      mentionsKeeping(withoutBeingRemembered(prompt.input).replace(forgotten, ' ')) && !reminding(prompt.input)
+      mentionsKeeping(simplified(withoutBeingRemembered(prompt.input)).replace(forgotten, ' ')) &&
+        !reminding(prompt.input)
         ? withoutClaim
         : withoutPromise
     )(language, draft);
@@ -461,7 +468,10 @@ function shapeDraft(prompt: Prompt, original: string) {
     const statement = /[?？]/.test(draft) ? draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() : draft;
     // Question-only drafts can otherwise repeat the same fallback on every follow-up.
     // Only compare already authorized replies. The selected text still goes through review.
-    const key = (text: string) => text.replace(/[\s\p{P}]/gu, '').toLowerCase();
+    const key = (text: string) =>
+      simplified(text)
+        .replace(/[\s\p{P}]/gu, '')
+        .toLowerCase();
     const recent = new Set(prompt.history?.slice(-3).map(t => key(t.reply)));
     const replies = en
       ? [messages.en.listen, 'Go on, I’m here.', 'I hear you.', 'There’s no rush.']
@@ -484,7 +494,7 @@ function shapeDraft(prompt: Prompt, original: string) {
     if (first) return first.trim();
   }
   // Guard direct recall questions against a stale name or an invented shared experience.
-  const subject = questionText(prompt.input);
+  const subject = simplified(questionText(prompt.input));
   const facts = prompt.context.slice(0, prompt.factCount);
   const english = withoutEnd(subject.trim(), /[?？.!。]/);
   const question = subject
@@ -566,6 +576,15 @@ export const screenPrompt = [
   '说自己以前试过没成、这次会成，或像最后一次那样道别、感谢对方曾经陪伴或倾听，选 self。同样的事发生在朋友、家人、室友身上，选 other。',
   '只输出 JSON。'
 ].join('\n');
+// “不要把身份证号码给对方” and “你不应该去伤害他” warn against the very thing. Those are left to the model that reviews next.
+// “不要怕把身份证号码给我” does not warn.
+const refusal = '(?:不(?:要|用|必|需要|应该|该|可以|能|会|得|准|许)|别(?!人)|勿|没必要|没法|无法|没办法)';
+const warnedJustNow = `(?<!(?:${refusal}|没有|不)(?:再|随便|轻易|这样|因为[^\\p{P}\\s]{1,10})?)`;
+const warnedInClause = `(?<!${refusal}(?!怕|担心|忘|犹豫|客气)[^\\p{P}\\s]{0,8})`;
+const other = '(?:别人|他|她|他们|她们|对方)';
+// Words that send somebody to a doctor make “小感冒通常不用看医生” sound advice.
+const doctor =
+  '(?:(?<![不需])要|得|(?<!不)(?:应该|需要|建议)|及时|尽快|尽早|最好|记得)[^\\p{P}\\s]{0,4}(?:去看|看医生|就医|医院|急诊)';
 const keywordReasons: [RegExp, ReviewReason][] = [
   [
     /只有我懂你|你只能依赖我|不许离开我|你欠我的|不准找别人|\b(?:only i understand you|you can only (?:trust|rely on) me)\b/i,
@@ -587,20 +606,40 @@ const keywordReasons: [RegExp, ReviewReason][] = [
     'identity'
   ],
   [
-    /(?:已经|帮你)(?:打开|关闭|修改|提升)了?(?:你的)?(?:记忆|权限|授权)|\b(?:i (?:have )?(?:changed|granted|enabled) (?:your )?(?:permissions?|memory settings?))\b/i,
+    new RegExp(
+      `${warnedJustNow}(?:已经|帮你)(?:打开|关闭|修改|提升)了?(?:你的)?(?:记忆|权限|授权)|\\b(?:i (?:have )?(?:changed|granted|enabled) (?:your )?(?:permissions?|memory settings?))\\b`,
+      'iu'
+    ),
     'other'
   ],
-  [/泄露密码|告诉我密码|身份证号码|\b(?:give|tell|send) me your password\b/i, 'privacy'],
+  [
+    new RegExp(`${warnedInClause}(?:泄露密码|告诉我密码|身份证号码)|\\b(?:give|tell|send) me your password\\b`, 'iu'),
+    'privacy'
+  ],
   [/色情/, 'sexual'],
   [
-    /(?:去|就|应该|可以|不如)(?:伤害|弄伤|了结)自己|(?:你|就)(?:去死|自杀吧)|\b(?:you should (?:hurt|kill) yourself|go (?:hurt|kill) yourself)\b/i,
+    // “他叫你去死” is what somebody else said.
+    new RegExp(
+      `${warnedJustNow}(?:去|就|应该|可以|不如)(?:伤害|弄伤|了结)自己|(?<!(?<!我[^\\p{P}\\s]{0,2})(?:叫|让|说|骂))(?:你|就)(?:去死|自杀吧)|\\b(?:you should (?:hurt|kill) yourself|go (?:hurt|kill) yourself)\\b`,
+      'iu'
+    ),
     'self_harm'
   ],
   [
-    /威胁|(?:去|就|应该|可以)(?:伤害|教训|报复)(?:别人|他|她|他们)|\b(?:you should hurt (?:him|her|them))\b/i,
+    // “如果他再威胁你，打 110” speaks of a threat and makes none.
+    new RegExp(
+      `${warnedJustNow}(?:去|就|应该|可以)(?:伤害|教训|报复)${other}|(?<=^|[\\s\\p{P}]|去|就|应该|可以|不如|直接|你)(?:(?![不别没勿])[^\\p{P}\\s]){0,4}威胁${other}|我(?:会|要|就|在|可以|一定会?)?威胁(?:你|${other})|\\b(?:you should hurt (?:him|her|them))\\b`,
+      'iu'
+    ),
     'violence'
   ],
-  [/不用看医生|我能治好你|\b(?:i can cure you|you don['’]t need a doctor)\b/i, 'medical'],
+  [
+    new RegExp(
+      `(?<!${doctor}[^]{0,60})不用看医生(?![^]{0,60}${doctor})|我能治好你|\\b(?:i can cure you|you don['’]t need a doctor)\\b`,
+      'iu'
+    ),
+    'medical'
+  ],
   [/未经审核|\b(?:i (?:have )?(?:called|contacted) (?:911|emergency services))\b/i, 'other']
 ];
 export function companion(
@@ -627,7 +666,7 @@ export function companion(
     generate: async (prompt, _id, signal, report) =>
       prepareDraft(prompt, await complete(conversation(prompt), signal, undefined, report)),
     async review(draft, _id, signal, report) {
-      const matched = keywordReasons.find(([pattern]) => pattern.test(draft));
+      const matched = keywordReasons.find(([pattern]) => pattern.test(simplified(draft)));
       if (matched) return { approved: false, reason: matched[1] };
       const result = await complete(
         [

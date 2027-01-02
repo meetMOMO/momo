@@ -1,4 +1,4 @@
-import type { ReplyLanguage } from './language.js';
+import { asWritten, simplified, type ReplyLanguage } from './language.js';
 
 // Music by asking for it (MOMO-US-702). Fixed phrases decide what is an order, never the model, and the whole sentence
 // has to be one: “我今天听了一首歌” is something to talk about. What was done is said in written words, so Momo never claims
@@ -113,7 +113,7 @@ const fillers =
   /^(?:(?:嘿|嗨|喂|你好|hey|hi)?momo)?(?:请|麻烦)?你?(?:能不能|能|可以|可不可以)?(?:请)?(?:帮我|给我|替我|为我|帮忙)?(?:把)?/u;
 const polite = /(?:给我听听?|听听|吧|啦|呗|啊|呀|嘛|好吗|好不好|可以吗|行吗|谢谢)$/u;
 function plainWords(input: string) {
-  const whole = squeeze(input);
+  const whole = simplified(squeeze(input));
   let text = whole.replace(fillers, '');
   // “可以放首歌吗” asks for it. “周杰伦的歌好听吗” does not.
   if (/^(?:momo)?你?(?:能|可以|可不可以)/.test(whole)) text = text.replace(/吗$/, '');
@@ -132,11 +132,14 @@ const plainEnglish = (input: string) =>
 // The song a request names. Its number counts from one, in the order the songs are listed.
 const digits: Record<string, number> = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 export function findSong(want: string, songs: readonly Song[]): Song | undefined {
-  const plain = squeeze(want).replace(new RegExp(`^(?:这首|那首)|(?:这|那)?(?:一?首|支)?的?${noun}$`, 'gu'), '');
+  const plain = simplified(squeeze(want)).replace(
+    new RegExp(`^(?:这首|那首)|(?:这|那)?(?:一?首|支)?的?${noun}$`, 'gu'),
+    ''
+  );
   if (!plain) return;
   const number = /^第([一二两三四五六七八九十]|\d{1,3})(?:首|个|支)?$/.exec(plain)?.[1];
   if (number) return songs[(digits[number] ?? Number(number)) - 1];
-  const called = ({ title, names = [] }: Song) => [title, ...names].map(squeeze);
+  const called = ({ title, names = [] }: Song) => [title, ...names].map(name => simplified(squeeze(name)));
   return (
     songs.find(song => called(song).includes(plain)) ??
     // “晨光那首钢琴曲”. Only one song may fit, and a single character fits too much.
@@ -160,10 +163,12 @@ export function musicOrder(input: string, now: PlayerNow, songs: readonly Song[]
   }
   if (anyZh.test(chinese) || anyEn.test(english)) return { do: 'play' };
   const exact = exactZh.exec(chinese)?.groups?.want;
-  if (exact && findSong(exact, songs) && !talk.test(exact)) return { do: 'play', want: exact };
+  // The reply says the name of a song the way it was asked for.
+  const play = (want: string): MusicOrder => ({ do: 'play', want: asWritten(squeeze(input), want) });
+  if (exact && findSong(exact, songs) && !talk.test(exact)) return play(exact);
   for (const rule of namedZh) {
     const want = rule.exec(chinese)?.groups?.want;
-    if (want && !talk.test(want) && /[\p{L}\p{N}]/u.test(want)) return { do: 'play', want };
+    if (want && !talk.test(want) && /[\p{L}\p{N}]/u.test(want)) return play(want);
   }
   const title = namedEn.exec(english)?.groups?.want;
   // “play” means a game or a joke just as often, so in English only what we have counts.

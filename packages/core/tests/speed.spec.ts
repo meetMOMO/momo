@@ -53,6 +53,7 @@ import {
   withoutGaps,
   withoutInventedLife
 } from '../dist/index.js';
+import { rules } from './traditional.ts';
 
 // Every rule here once needed seconds or longer for a message of the allowed length, because a repeated part could be
 // read in more than one way or was searched again from every character. The server answers nobody else meanwhile.
@@ -505,4 +506,27 @@ test('说到日子的字和系统附注重复到上限', () => {
     ' '
   ])
     for (const end of ['〕', ']', '。', '天', '\n']) inTime(() => withoutGapMarks(long('', part, end, draft)));
+});
+// A character can be another one in some words, and what is taken out of a message is found again by its place in it.
+test.each([
+  '著',
+  '乾',
+  '計畫',
+  '紀帳覆身分',
+  '我媽媽',
+  '說錯了，不是',
+  '我喜歡藍色，',
+  '唔想生',
+  '老婆都話',
+  '同老公商量',
+  '想要個',
+  '份工捱唔',
+  '我人工得',
+  '反覆',
+  '做人真係',
+  '攬住你',
+  '死咗'
+])('繁体字 · 「%s」重复到上限，每条规则都很快', part => {
+  const text = long('', part, '嗎');
+  for (const [, rule] of rules) inTime(() => rule(text, same => same));
 });

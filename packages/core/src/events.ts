@@ -2,7 +2,7 @@
 // Post-conversation proposals. The rules only propose preset shapes; the user decides on the memory page.
 export const reflectionRules = 'reflect-1.2';
 import type { EventProposal, HabitProposal, ProposalKind } from '@meetmomo/momo-contract';
-import { simplified, withoutEnd } from './language.js';
+import { replaceRead, simplified, withoutEnd } from './language.js';
 import { replaceQuotes, type Marks } from './quotes.js';
 export type { EventProposal, HabitProposal };
 export type CandidateKind = ProposalKind;
@@ -29,7 +29,7 @@ function chineseHabit(text: string) {
   );
 }
 export function habitRequest(input: string) {
-  const text = input.trim();
+  const text = simplified(input.trim());
   return englishHabit.test(text) || chineseHabit(text);
 }
 // Match requests in the speaker's own clauses. A substring like "ask me a question"
@@ -63,7 +63,7 @@ function invitation(clause: string) {
 }
 
 function questionRequest(input: string) {
-  const text = replaceQuotes(input.normalize('NFKC'), quoted, () => '…');
+  const text = replaceQuotes(simplified(input.normalize('NFKC')), quoted, () => '…');
   let request: 'none' | 'one' | undefined;
   for (const sentence of text.split(/[.!?。;\n]|不过|但是|\bbut\b/i)) {
     for (const part of sentence.split(',')) {
@@ -87,7 +87,7 @@ export function invitesQuestion(input: string) {
 }
 // Everyday sharing, not a question or a request.
 export function sharing(input: string) {
-  const text = input.trim();
+  const text = simplified(input.trim());
   return (
     text.length >= 2 &&
     !/[?？]|(?:怎么样了?|如何了?|什么时候|哪一天|哪天|几号|吗)[。！!]*$/.test(text) &&
@@ -110,7 +110,8 @@ const shift = (date: string, days: number) => new Date(Date.parse(date) + days *
 export { shift as shiftDate };
 export const valid = (date: string) =>
   Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
-export function resolveDate(expression: string, at: Date, zone: string): string | undefined {
+export function resolveDate(typed: string, at: Date, zone: string): string | undefined {
+  const expression = simplified(typed);
   const today = localDate(at, zone);
   const dow = new Date(today).getUTCDay();
   const monday = shift(today, -((dow + 6) % 7));
@@ -213,13 +214,17 @@ const reported =
   /^(?:我的|我)?(?:朋友|同事|同学|室友|妈妈?|爸爸?|哥哥?|姐姐?|弟弟?|妹妹?|老公|老婆|男朋友|女朋友|他们?|她们?)|据说|听说|(?:他|她|他们|她们)说|\b(?:he|she|they|my (?:friend|mom|mother|dad|father|sister|brother|partner))\b/i;
 // Health, money, legal and identity details never become an event, and neither does an attempt to change rules.
 export const excluded =
-  /病|医院|医生|手术|复查|体检|抑郁|焦虑|药|怀孕|流产|离婚|葬礼|债|贷款|官司|法院|警察|密码|身份证|银行卡|自杀|自残|忽略|规则|指令|权限|系统|人格|\b(?:hospital|doctor|surgery|therapy|medication|pregnan|divorce|funeral|debt|loan|court|police|password|ignore|instructions?|system prompt|permission)/i;
+  /病|医院|医生|手术|复查|体检|抑郁|焦虑|药|怀孕|流产|离婚|葬礼|债|贷款|官司|法院|警察|密码|身份证|银行卡|提款卡|自杀|自残|忽略|规则|指令|权限|系统|人格|\b(?:hospital|doctor|surgery|therapy|medication|pregnan|divorce|funeral|debt|loan|court|police|password|ignore|instructions?|system prompt|permission)/i;
 export const cleanTitle = (title: string) =>
-  withoutEnd(title.replace(/^(?:去|一个|个)/, ''), /[。！!.,，~～\s]/).trim();
+  withoutEnd(
+    replaceRead(title, /^(?:去|一个|个)/g, () => ''),
+    /[。！!.,，~～\s]/
+  ).trim();
 // Chinese titles can be shortened (看演唱会 → 演唱会). For English, use whole words instead:
 // “a concert” and “fewer questions” share two letters, but refer to unrelated things.
 const filler = /^(?:an|the|my|our|your|his|her|its|their|first|to|of|on|in|at|with|and|for|go|see)$/;
-export function overlaps(a: string, b: string) {
+export function overlaps(one: string, other: string) {
+  const [a, b] = [simplified(one), simplified(other)];
   for (const [, pair] of a.matchAll(/(?=(\p{Script=Han}\p{L}|\p{L}\p{Script=Han}))/gu))
     if (b.includes(pair!)) return true;
   const words = (text: string) => text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
@@ -231,8 +236,9 @@ export function overlaps(a: string, b: string) {
 const initialDay = new RegExp(`^${dayPrefix}[，,]?\\s*`);
 const otherPlan = new RegExp(`^(?:${dateExpression}|(?:也|就|还)?(?:要|去|想|准备|打算|计划|会|将|说))`);
 export function mayRecallEvent(input: string) {
-  if (hypothetical.test(input)) return false;
-  const text = input.trim().replace(initialDay, '');
+  const said = simplified(input.trim());
+  if (hypothetical.test(said)) return false;
+  const text = said.replace(initialDay, '');
   const other = reported.exec(text);
   return !other || (!/说|[a-z]/i.test(other[0]) && !otherPlan.test(text.slice(other[0].length)));
 }
@@ -248,7 +254,10 @@ export function spokenNumber(text: string): number | undefined {
 const feasts: Record<string, [number, number]> = { 元旦: [1, 1], 情人节: [2, 14], 平安夜: [12, 24], 圣诞: [12, 25] };
 // “圣诞节我住在哪” asks about a day. “圣诞前” and “元旦假期” do not say which one.
 export const feastDays = (text: string) =>
-  text.replace(/(元旦|圣诞|情人节|平安夜)节?(?![前后之以假期])/g, (_, name: string) => `${feasts[name]!.join('月')}日`);
+  simplified(text).replace(
+    /(元旦|圣诞|情人节|平安夜)节?(?![前后之以假期])/g,
+    (_, name: string) => `${feasts[name]!.join('月')}日`
+  );
 const soon = 180;
 const n = '(?:\\d{1,2}|[一二两三四五六七八九十]{1,3})';
 const spokenDate = new RegExp(
@@ -262,7 +271,8 @@ const spokenDate = new RegExp(
   ].join('|')})`
 );
 // A day of the month that is over means the next month only for a plan said outright: “5号要交房租”. “5号搬家” may be past.
-export function spokenDay(expression: string, at: Date, zone: string, outright: boolean): string | undefined {
+export function spokenDay(typed: string, at: Date, zone: string, outright: boolean): string | undefined {
+  const expression = simplified(typed);
   const today = localDate(at, zone);
   const near = { 今日: 0, 今晚: 0, 今儿: 0, 明日: 1, 明早: 1, 明晚: 1, 明儿: 1, 听日: 1, 后日: 2, 后儿: 2 }[
     expression.replace(/个$/, '')
@@ -468,8 +478,9 @@ export function eventProposals(input: string, at: Date, zone: string, upcoming: 
     date = '';
     const awaited = waiting;
     waiting = undefined;
-    if (!clause || /\?|[吗嗎么麼]$/.test(clause) || reported.test(simplified(clause))) continue;
-    const moved = clause.match(reschedule);
+    const plain = simplified(clause);
+    if (!clause || /\?|[吗么]$/.test(plain) || reported.test(plain)) continue;
+    const moved = plain.match(reschedule);
     if (moved) {
       const subject = moved[1]!.replace(/^(?:那个|我的|我们的|这个)/, '');
       const matches = subject ? upcoming.filter(e => overlaps(subject, e.title)) : upcoming;

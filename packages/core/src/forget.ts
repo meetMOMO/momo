@@ -1,6 +1,6 @@
 import { worksOnWriting, type Saved } from './amend.js';
 import type { FactKey } from './facts.js';
-import { simplified, type ReplyLanguage } from './language.js';
+import { replaceRead, simplified, type ReplyLanguage } from './language.js';
 import { noteRequest } from './notes.js';
 import type { RelationType } from './understanding.js';
 import { relationCues } from './understanding.js';
@@ -410,7 +410,7 @@ function readRequest(
 ): { kind: ForgetRequest; objects: string[] } | undefined {
   // “帮我记住……” and a text to work on have their own rules.
   if (noteRequest(input) || worksOnWriting(input)) return;
-  let before = earlier.at(-1);
+  let before = earlier.length ? simplified(earlier.at(-1)!) : undefined;
   const editing = !!before && worksOnWriting(before);
   let found: ForgetRequest | undefined;
   const objects: string[] = [];
@@ -654,9 +654,11 @@ export function thingsToForget<T extends Saved>(
   );
   const isMeant = (person: Extract<Saved, { kind: 'person' }>) => {
     const names = [person.name, ...person.aliases].filter(name => !!name);
-    const own = relationsIn(names.join(' '));
+    const own = relationsIn(simplified(names.join(' ')));
     return people.some(object => {
-      if (names.some(name => [...name!].length > 1 && !relationsIn(name!).kinds.size && holds(object, name!)))
+      if (
+        names.some(name => [...name!].length > 1 && !relationsIn(simplified(name!)).kinds.size && holds(object, name!))
+      )
         return true;
       const { rows, kinds } = relationsIn(object.replace(/^(?:我们?家?的?|my )/, ''));
       // “我老公的哥哥” is neither of them.
@@ -876,7 +878,7 @@ export function withoutForgetting(language: ReplyLanguage, draft: string, asked:
   const whole = asked
     ? draft.replace(/(?<=[\p{L}\p{N}*])[ \t]*\n[ \t]*(?=[\p{L}*])(?![a-z]?[*\-•])/gu, language === 'en' ? ' ' : '')
     : draft;
-  const said = pieces(whole.replaceAll(notDeleted[language], ''));
+  const said = pieces(replaceRead(whole, new RegExp(notDeleted[language], 'g'), () => ''));
   const left = said.filter(piece => !claimsForgotten(piece, asked));
   if (!asked && left.length === said.length) return draft;
   const kept = left.join('').trim();
