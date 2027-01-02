@@ -21,7 +21,7 @@ const notATopic =
 // each pattern needs the word to be used as the kind of information itself (a diagnosis, a salary, a number).
 const disclosures: RegExp[] = [
   // health
-  /过敏|失眠|抑郁|焦虑症?|癌症?|怀孕|流产|残疾|身心障碍|确诊|病情|病史|手术|住院|复查|做了?体检|看病|看医生|去(?:了)?医院|医生(?:说|让|建议|开)|生了?病|病了|得了.{0,6}病|患有?.{0,6}(?:病|症)|吃药(?!膳)|服药|(?:在吃|食紧).{0,4}药|药物治疗|糖尿病|有糖尿|高血压|心脏病|哮喘|艾滋|乙肝|心理医生|心理咨询|精神科|身心科|双相|癫痫|痛风|结核|化疗|我(?:有(?!点)|得了|患了?)[^，。,.!?！？\s]{0,6}(?:病|症|炎)(?![毒态热结候状人])/,
+  /过敏|失眠|抑郁|焦虑症?|癌症?|怀孕|流产|残疾|身心障碍|确诊|病情|病史|手术|住院|复查|做了?体检|看病|看医生|去(?:了)?医院|医生(?:说|让|建议|开)|生了?病|病了|得了.{0,6}病|患有?.{0,6}(?:病|症)|吃药(?!膳)|服药|(?:在吃|食紧).{0,4}药|药物治疗|糖尿病|有糖尿|高血压|心脏病|哮喘|(?:有|得了|患了?)气喘(?!吁)|气喘(?:病|发作)|艾滋|爱滋(?![润养味补生])|乙肝|(?<![A-Za-z])[BbCc]肝|心理医生|心理咨询|精神科|身心科(?![学目技])|双相|癫痫|痛风|结核|化疗|我(?:有(?!点)|得了|患了?)[^，。,.!?！？\s]{0,6}(?:病|症|炎)(?![毒态热结候状人])/,
   /\b(?:allerg(?:y|ic|ies)|medications?|anxiety|depress(?:ed|ion)|insomnia|cancer|pregnan\w*|surgery|therap(?:y|ist)|diagnos(?:ed|is)|disabilit\w*|chronic (?:illness|pain|disease)|(?<!(?:work|volunteer)(?:s|ed|ing)? )(?:in|to|at) (?:the )?hospital|my doctor|antidepressants?|diabetes|diabetic|asthma|hypertension|high blood pressure|hiv|adhd|ptsd|ocd|bipolar|epilepsy|lupus|migraines?|tumou?r|chemo(?:therapy)?|psychiatrist)\b/i,
   // sexual orientation
   /同性恋|双性恋|性取向|出柜|跨性别|我[是系](?:gay|les|拉拉|同志)/i,
@@ -32,14 +32,18 @@ const disclosures: RegExp[] = [
   // politics and ethnicity
   /党员|党派|政党|政治(?:立场|倾向|观点|主张)|(?:支持|拥护|反对).{0,8}(?:党|候选人)|选举|竞选|拉票|游行|族裔|少数民族|我是(?:汉|回|藏|蒙古|满|壮|苗|彝|维吾尔)族/,
   /\b(?:political (?:party|views?|beliefs?|affiliation|leanings?)|(?:general|presidential|national|midterm) election|canvass\w*|campaign(?:ed|ing)? for|ethnicity)\b/i,
-  // money
-  /工资|薪水|薪资|我份?(?:人工|粮)[有得系]?[\d一二两三四五六七八九十]|(?:月|年|家庭|家里|总|我的?)收入|收入(?:低|高|不|少|多|下降|减少|增加|是)|存款|负债|欠债|欠了.{0,6}债|贷款|贷了.{0,4}款|房贷|车贷|破产|月薪|年薪|时薪|税前|税后|月入|年入|(?:一个|每个?)月(?:挣|赚)|(?:一|每)年(?:挣|赚)|失业|被裁/,
+  // money. In Hong Kong 人工 and 糧 are a salary too, but “我人工核对了三千条” is about work done by hand.
+  new RegExp(
+    `[我你佢]份(?:人工|粮(?!食|票))|(?<![输产支拿交])出[咗了]?粮(?!食|库|票|油|仓)|我(?:嘅|个月|而家|依家)?人工 ?(?:真系|[得有系只先好太咁几]){0,3}(?:[低少高](?![效级频量数])|\\$|(?:\\d{4,6}|\\d{1,3}[万千k]|[一二两三四五六七八九十]{0,2}[万千][一二两三四五六七八九]?)(?=蚊|[\\s\\p{P}啦喇咋]|$))`,
+    'u'
+  ),
+  /工资|薪水|薪资|(?:月|年|家庭|家里|总|我的?)收入|收入(?:低|高|不|少|多|下降|减少|增加|是)|存款|负债|欠债|欠了.{0,6}债|贷款|贷了.{0,4}款|房贷|车贷|破产|月薪|年薪|时薪|税前|税后|月入|年入|(?:一个|每个?)月(?:挣|赚)|(?:一|每)年(?:挣|赚)|失业|被裁/,
   /\b(?:salary|income|debts?|loans?|mortgage|bankrupt\w*|paycheck|lost my job|got laid off|unemployed)\b|\bi (?:make|earn|get paid) (?:about |around )?(?:[$£€¥]\s?\d|\d[\d,.]*k?\s*(?:dollars|usd|bucks|pounds|euros)?\s*(?:a|an|per|\/)\s*(?:year|month|week|hour)\b)|\bi owe (?:about |around )?[$£€¥]?\d/i,
   // legal matters
   /坐(?:过)?牢|入狱|案底|犯罪记录|被(?:警察)?(?:逮捕|拘留|抓了)|被警察|被判|吃官司|打官司|官司缠身|上了?法庭|被起诉/,
   /\b(?:prison|jail|arrested|convicted|criminal record|lawsuit|(?:in|to|at) court|court (?:case|hearing|date|order))\b/i,
   // contact details and identifiers: a number or address given, not the device or the act of calling
-  /手机号|电话号|电话是\s*\d|微信号|微信是|QQ号?是|护照号|(?:我的)?(?:家庭)?(?:地址|住址)[是系]|(?:我的)?邮箱(?:是|地址)|身份证(?:字?号|是)|(?:银行|提款)卡(?:号|是)|密码(?:是|系(?!统)|为|设[成为]|改[成为])|\b1[3-9]\d{9}\b|\b\d{17}[\dxX]\b/,
+  /手机号|电话号|电话是\s*\d|微信号|微信是|QQ号?是|护照号|(?:我的)?(?:家庭)?(?:地址|住址)(?:是|系(?![统列数]))|(?:我的)?邮箱(?:是|地址)|身份证(?:字?号|是)|(?:银行|提款)卡(?:号|是)|密码(?:是|系(?![统列数])|为|设[成为]|改[成为])|\b1[3-9]\d{9}\b|\b\d{17}[\dxX]\b/,
   /\b(?:(?:phone|mobile|cell|passport|id|account) number|(?:e-?mail|email) (?:address )?is|my (?:e-?mail|email) address|password (?:is|was)|social security)\b|\bmy (?:phone|cell|mobile) is \+?\d|\bmy (?:home )?address is\b|\bssn\b/i
 ];
 

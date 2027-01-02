@@ -16,7 +16,7 @@ const rules: readonly (readonly [RegExp, string])[] = [
   [/\b(?:https?:\/\/|www\.)\S+/giu, '[链接]'],
   [/(?<![\p{L}\p{N}])@[\p{L}\p{N}._-]{2,}/gu, '[账号]'],
   // A password or code stated in words, up to the next space or punctuation.
-  [/(?:密码|口令|验证码|password|passcode|pin)\s*(?:是|为|:|：|=|is)?\s*[\p{L}\p{N}!@#$%^&*._-]{3,}/giu, '[口令]'],
+  [/(?:密码|口令|验证码|password|passcode|pin)\s*(?:是|系|为|:|：|=|is)?\s*[\p{L}\p{N}!@#$%^&*._-]{3,}/giu, '[口令]'],
   // An 18-digit citizen id, then any run of seven or more digits, which covers phones, cards and accounts.
   [/(?<!\d)\d{17}[\dXx](?!\d)/g, '[证件号]'],
   [/(?<![\d.])\+?\d(?:[ -]?\d){6,}(?!\d)/g, '[号码]'],

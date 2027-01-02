@@ -153,13 +153,40 @@ test('114 115.4 · 台湾和香港叫法不同的证件、病和钱，也说明�
     '我食緊血壓藥',
     '我住址係彌敦道八號',
     '我人工兩萬蚊',
-    '我份糧兩萬'
+    '我份糧兩萬',
+    '我份人工得萬八蚊',
+    '我人工得萬五',
+    '我份糧得萬二',
+    '我份人工 $18000',
+    '我出糧兩萬',
+    '我人工好低',
+    '我有氣喘',
+    '我有B肝',
+    '我有愛滋'
   ])
     expect(unsavedSensitive(text), text).toBe(true);
   for (const text of ['我的提款卡掉了', '我的健保卡在抽屜', '我張信用卡喺屋企', '我有看身心科'])
     expect(noteProblem(text), text).toBe('sensitive');
-  for (const text of ['我們公司的密碼系統很好用', '人工智慧很有趣', '糧食都買好了', '他今天身心舒暢'])
+  // A lost card is no note, but nothing was told that a word about not keeping it would answer.
+  expect(unsavedSensitive('我的提款卡掉了')).toBe(false);
+  for (const text of [
+    '我們公司的密碼系統很好用',
+    '人工智慧很有趣',
+    '糧食都買好了',
+    '他今天身心舒暢',
+    // The same words in simplified characters are not about a salary, an address, a clinic or a password.
+    '最近在看達文西密碼系列小說，很好看',
+    '最近在看达芬奇密码系列小说，很好看',
+    '我人工一条条核对了三百多份表格',
+    '我人工核对了三千条记录',
+    '我粮一点都没浪费',
+    '今天公司的地址系统又崩了',
+    '我在学身心科学',
+    '身心科目考完了',
+    '他跑得气喘吁吁'
+  ])
     expect(unsavedSensitive(text), text).toBe(false);
+  expect(noteProblem('我人工一条条核对的表格在桌面')).toBeUndefined();
 });
 
 test('114 · 询问是否记住：覆盖常见中英文说法，不把普通陈述当作询问', () => {
