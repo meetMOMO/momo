@@ -11,7 +11,7 @@ const words = `
   脱发 脫髮  发型 髮型  干净 乾淨  干燥 乾燥  饼干 餅乾  干杯 乾杯  干脆 乾脆  干涉 干涉
   干扰 干擾  皇后 皇后  公里 公里  联系 聯繫  系统 系統  系列 系列  面条 麵條  面包 麵包
   面粉 麵粉  吃面 吃麵  拉面 拉麵  泡面 泡麵  一只 一隻  两只 兩隻  几只 幾隻  这只 這隻
-  那只 那隻  复杂 複雜  重复 重複  复习 複習  复印 複印  复制 複製  日历 日曆  农历 農曆  松树 松樹
+  那只 那隻  复杂 複雜  重复 重複  反复 反覆  复习 複習  复印 複印  复制 複製  日历 日曆  农历 農曆  松树 松樹
   松鼠 松鼠  宿舍 宿舍  冲澡 沖澡  制作 製作  尽管 儘管  尽量 儘量  尽快 儘快  日志 日誌
   手表 手錶  注册 註冊  备注 備註  划船 划船  胡子 鬍子  台风 颱風  不准 不准  批准 批准
   念书 唸書  游泳 游泳  老板 老闆  向往 嚮往  借口 藉口  抽烟 抽菸  茶几 茶几  计划 計畫
@@ -232,14 +232,14 @@ export const ask: Record<string, Ask> = {
   beforeQuestion: text => core.beforeQuestion('zh-CN', text, '好。')
 };
 
-// These write a sentence of their own, count, or read something that no person wrote.
+// These write a sentence of their own, count, compare two names, wait for a model, or read something that no person wrote.
 export const unread = new Set(
   `localPersona changeValue changeText amendReply localDate valid shiftDate dateOfPlan spokenNumber zonedMidnight
-  simplified replaceRead asWritten withoutEnd cityInEnglish leaveReply minorNotice nowLine relativeDay gapMarks musicReply speaksForItself noteReply noteLine
+  simplified sameName replaceRead asWritten withoutEnd cityInEnglish leaveReply minorNotice nowLine relativeDay gapMarks musicReply speaksForItself noteReply noteLine
   knownZone openingDay agreedInTime openingText openingLine support faultNotice otherSupport helpLine helplineAnswer
   haltNotice screenVerdict route describe reviewVerdict advance englishPreference recallMessage parseRecall
   intentMessage parseIntent ruleOverride traitReady traitUncertain modelApproved memoryScope noRecord notSavedHere
-  neverKept savedAnswer memoryNoteRule`.split(/\s+/)
+  neverKept savedAnswer memoryNoteRule screen amendAsked`.split(/\s+/)
 );
 
 // The answer as text, so that two of them can be compared.

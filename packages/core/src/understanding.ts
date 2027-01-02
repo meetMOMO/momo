@@ -1,6 +1,6 @@
 import { fewerQuestionsNow, habitRequest, invitesQuestion } from './events.js';
 import { factClauses } from './facts.js';
-import { asWritten, replaceRead, simplified } from './language.js';
+import { asWritten, replaceRead, sameName, simplified } from './language.js';
 import { chineseColorStatement } from './preferences.js';
 import { recallRules } from './recall.js';
 import { relationTypes, traitCategories, type RelationType, type TraitCategory } from '@meetmomo/momo-contract';
@@ -358,9 +358,7 @@ const shortText = (value: unknown, max: number): value is string =>
 const oneOf = <T extends string>(value: unknown, list: readonly T[]): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
 const normalize = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
-// 媽媽 and 妈妈 are one person.
-const sameWords = (a: string | null | undefined, b: string | null | undefined) =>
-  !!a && !!b && simplified(a) === simplified(b);
+const sameWords = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && sameName(a, b);
 const parentTitle = /^(?:我的?(?:爸爸?|妈妈?|老爸|老妈|父亲|母亲)|爸爸|妈妈|老爸|老妈|父亲|母亲)/;
 const parentRelation = (title: string) => (/爸|父/.test(title) ? 'father' : 'mother');
 const parentOf = (text: string) => {
@@ -811,6 +809,11 @@ export function mentionedPeople<T extends KnownPerson>(input: string, people: re
   // The same sensitive messages that skip extraction must not retrieve a relative's profile either.
   if (withheld(text)) return { single: [], ambiguous: [] };
   const hits = new Map<string, T[]>();
+  const named = new Set<string>();
+  const says = (said: string, label: string) =>
+    [...label].every(ch => ch.charCodeAt(0) < 128)
+      ? new RegExp(`\\b${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(said)
+      : said.includes(label);
   // In a color question, match the parent the user actually named, even if their saved alias
   // differs. A bare title must start a clause or follow a question prefix, never 朋友的 or 他.
   const colors = colorTopic.test(text);
@@ -827,11 +830,11 @@ export function mentionedPeople<T extends KnownPerson>(input: string, people: re
       if (!written || [...written].length < 2) continue;
       const label = simplified(written);
       if (colors && label !== title && isParentTitle(label, person.relation)) continue;
-      const found = [...label].every(ch => ch.charCodeAt(0) < 128)
-        ? new RegExp(`\\b${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text)
-        : text.includes(label);
-      if (!found) continue;
-      const list = hits.get(label) ?? [];
+      // 林悦 and 林悅 are one name. 陳杰 and 陳傑 are two, and with both on record the one that was typed is meant.
+      const exact = says(typed, written);
+      if (!exact && (named.has(label) || !(says(text, written) || says(typed, label)))) continue;
+      const list = (exact && !named.has(label) ? undefined : hits.get(label)) ?? [];
+      if (exact) named.add(label);
       if (!list.includes(person)) list.push(person);
       hits.set(label, list);
     }

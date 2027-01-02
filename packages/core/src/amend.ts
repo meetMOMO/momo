@@ -37,8 +37,9 @@ export type Amendment =
 // How many things a question may name.
 const most = 5;
 // “1 月 9 号” is one word, although a space before a Chinese character usually ends a clause. “哦不对，” is “不对，”.
-const plainText = (input: string) =>
-  simplified(input.normalize('NFKC'))
+const plainText = (input: string) => withoutStart(simplified(input.normalize('NFKC')));
+const withoutStart = (text: string) =>
+  text
     .trim()
     .replace(/^(?:(?:哦|噢|喔|啊|呀|呃|额|诶|欸|哎|唉|嗯|等等|等一下)[,\s]*)+(?=不对)/, '')
     .replace(/(?<=\d)\s+(?=[年月日号点岁楼层班次个排座室])|(?<=\d\s*[年月])\s+(?=\d)/g, '');
@@ -491,16 +492,36 @@ export function amendment(
   at: Date,
   zone: string | null
 ): Amendment | undefined {
-  const read = saved.map((item): Saved => {
-    if (item.kind === 'note') return { ...item, text: simplified(item.text) };
-    if (item.kind === 'event') return { ...item, title: simplified(item.title) };
-    return { ...item, name: item.name && simplified(item.name), aliases: item.aliases.map(simplified) };
-  });
-  const found = amended(input, read, at, zone);
-  if (!found) return;
+  if (!mayAmend(input)) return;
   const typed = input.normalize('NFKC');
-  const text = simplified(typed);
-  // “不叫陳杰，叫陳傑” says one name twice in simplified characters, so no other word of it is the new name.
+  // “不叫陳杰，叫陳傑” says one name twice for the rules. Where nothing else is found, a character that the message writes in
+  // two ways is left as it is.
+  const ways = new Map<string, Set<string>>();
+  for (const letter of typed) ways.set(simplified(letter), (ways.get(simplified(letter)) ?? new Set()).add(letter));
+  const both = new Set([...ways.values()].filter(({ size }) => size > 1).flatMap(letters => [...letters]));
+  const asTyped = (text: string) =>
+    simplified(text).replace(/[^]/g, (letter, at: number) => (both.has(text[at]!) ? text[at]! : letter));
+  return (
+    correction(typed, saved, simplified, at, zone) ??
+    (both.size ? correction(typed, saved, asTyped, at, zone) : undefined)
+  );
+}
+function correction(
+  typed: string,
+  saved: readonly Saved[],
+  read: (text: string) => string,
+  at: Date,
+  zone: string | null
+): Amendment | undefined {
+  const text = read(typed);
+  const known = saved.map((item): Saved => {
+    if (item.kind === 'note') return { ...item, text: read(item.text) };
+    if (item.kind === 'event') return { ...item, title: read(item.title) };
+    return { ...item, name: item.name && read(item.name), aliases: item.aliases.map(read) };
+  });
+  const found = amended(withoutStart(text), known, at, zone);
+  if (!found) return;
+  // Then no other word of the message is the new name.
   const twice = ({ field, before }: Change) => {
     const way = (from: number) => typed.slice(from, from + before.length);
     return field === 'name' && way(text.indexOf(before)) !== way(text.lastIndexOf(before));
@@ -510,9 +531,7 @@ export function amendment(
   const written = <T extends { target: Change['target']; before: string; after?: string }>(change: T): T => {
     const item = saved.find(({ kind, id }) => kind === change.target.kind && id === change.target.id)!;
     const whole = item.kind === 'note' ? item.text : item.kind === 'event' ? item.title : (item.name ?? '');
-    const own = [whole, ...(item.kind === 'person' ? item.aliases : [])].find(
-      text => simplified(text) === change.before
-    );
+    const own = [whole, ...(item.kind === 'person' ? item.aliases : [])].find(label => read(label) === change.before);
     const before = own ?? change.before;
     if (change.after === undefined) return { ...change, before };
     const after = change.after;
@@ -521,16 +540,19 @@ export function amendment(
     while (from < Math.min(before.length, after.length) && change.before[from] === after[from]) from++;
     while (left < Math.min(before.length, after.length) - from && change.before.at(-1 - left) === after.at(-1 - left))
       left++;
-    const said = asWritten(`${before}\n${typed}`, after.slice(from, after.length - left));
+    // Looked up with what stands beside them in the message too: “小于” is not the “由於” of the next clause.
+    const end = after.length - left;
+    let [first, last] = [from, end];
+    while (first > 0 && text.includes(after.slice(first - 1, last))) first--;
+    while (last < after.length && text.includes(after.slice(first, last + 1))) last++;
+    const said = asWritten(typed, after.slice(first, last)).slice(from - first, end - first);
     return { ...change, before, after: before.slice(0, from) + said + before.slice(before.length - left) };
   };
   if (found.kind === 'change') return { ...found, change: written(found.change) };
   if (found.kind === 'which') return { ...found, changes: found.changes.map(written) };
   return found.kind === 'sensitive' ? written(found) : { ...found, things: found.things.map(written) };
 }
-function amended(input: string, saved: readonly Saved[], at: Date, zone: string | null): Amendment | undefined {
-  if (!mayAmend(input)) return;
-  const text = plainText(input);
+function amended(text: string, saved: readonly Saved[], at: Date, zone: string | null): Amendment | undefined {
   const slipped = slip.test(text);
   const plain = text.replace(opening, '');
   const said = parts(plain);
