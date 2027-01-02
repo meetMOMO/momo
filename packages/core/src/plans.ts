@@ -1025,12 +1025,23 @@ export function planOfNote(text: string, written: Date, at: Date, zone: string) 
   ).replace(/[\s,，。.!！]+/g, '');
   return title.length > 1 && title.length <= 12 ? { title, date } : undefined;
 }
+// “下周五二十五号车要年审” and “25号（周五）” name their day twice, and both go.
+const sameDayAgain =
+  /^[\s,，]{0,2}[(（]?(?:([\d一二三四五六七八九十]{1,3})[号日](?![楼线院店门库]|车[厢间])|(?:下下?个?|这个?|本)?(?:周|星期|礼拜)([一二三四五六日天]))[)）]?/;
 // The note with its day moved. It names the date: “周六” would be read from the day the note was written.
 export function movedNote(text: string, written: Date, to: string, zone: string) {
   const [day, ...others] = namedDays(simplified(text), written, zone, true).filter(({ date }) => date);
-  if (!day || others.length) return;
+  if (!day) return;
   const [, month, date] = to.split('-').map(Number);
-  return `${text.slice(0, day.from)}${month}月${date}日${text.slice(day.to)}`;
+  const rest = text.slice(day.to);
+  const again = sameDayAgain.exec(simplified(rest));
+  const weekday = '日一二三四五六'[new Date(day.date!).getUTCDay()];
+  const same = again?.[1]
+    ? spokenNumber(again[1]) === Number(day.date!.slice(-2))
+    : again?.[2]?.replace('天', '日') === weekday;
+  const end = day.to + (same ? again![0].length : 0);
+  if (others.some(({ to }) => to > end)) return;
+  return `${text.slice(0, day.from)}${month}月${date}日${text.slice(end)}`;
 }
 // “上次跟李总吃饭是哪天” wants to hear of what is over.
 export const asksAboutPast = (input: string) =>

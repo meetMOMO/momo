@@ -447,6 +447,11 @@ test('106.9 106.10 · 只记成了原话的安排，也能改期', () => {
   const written = new Date('2027-01-11T02:00:00Z');
   expect(planOfNote('周五下午三点家长会', written, at, zone)).toMatchObject({ date: '2027-01-15' });
   expect(movedNote('周五下午三点家长会', written, '2027-01-16', zone)).toBe('1月16日下午三点家长会');
+  // The same day said twice goes as one.
+  for (const text of ['周五15号保养', '15号（周五）保养', '周五十五号保养'])
+    expect(movedNote(text, written, '2027-01-16', zone), text).toBe('1月16日保养');
+  expect(movedNote('下周五二十二号车要年审', written, '2027-01-25', zone)).toBe('1月25日车要年审');
+  expect(movedNote('周五15号楼开会', written, '2027-01-16', zone)).toBe('1月16日15号楼开会');
   // Nothing to move: no day, more than one, or over.
   expect(planOfNote('猫不吃鸡肉', written, at, zone)).toBeUndefined();
   expect(planOfNote('周五家长会，周六爬山', written, at, zone)).toBeUndefined();
