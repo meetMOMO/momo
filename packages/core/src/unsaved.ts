@@ -3,7 +3,7 @@
 // sensitive topic was mentioned, so there is nothing to export, summarise or delete afterwards.
 import { sharing } from './events.js';
 import type { FactKey } from './facts.js';
-import { asYouAndMe, replaceRead, simplified, withoutGaps, type ReplyLanguage } from './language.js';
+import { asYouAndMe, replaceRead, simplified, withoutEnd, withoutGaps, type ReplyLanguage } from './language.js';
 import { errand, harmless, neverNoted } from './never-noted.js';
 import { spokenPieces } from './pieces.js';
 import type { Prompt } from './policy.js';
@@ -730,7 +730,8 @@ export function withoutChange(language: ReplyLanguage, draft: string, input = ''
         !wrong.some(said => simplified(rest).includes(said)) &&
         (rest.match(/[\p{L}\p{N}]/gu) ?? []).length > 1 &&
         !/^(?:好|行|嗯|能改?|可以)[的了呀啊]?[,，。！!]*$/u.test(rest);
-      return says ? rest.replace(/[,，]+$/u, '。') : '';
+      const cut = withoutEnd(rest, /[,，]/u);
+      return !says ? '' : cut === rest ? rest : `${cut}。`;
     })
     .join('')
     .trim();

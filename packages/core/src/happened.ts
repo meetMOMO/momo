@@ -691,7 +691,7 @@ function stateNote(language: ReplyLanguage, { keeping = [], waiting = [], off = 
 }
 // “加上了。” and “还没呢。”, as the answer to that question.
 const saysYes =
-  /^(?:嗯|对|有|是|的|当然|早就?|已经?|都|也|刚刚?|[帮给替][你您]|放心|[那这]条|好|[,，。\s])*(?:记|加|存|写|放|排|改|挪|取消)(?:录|下来?|住|上|好|进去?|过|掉)*[了啦着过]|^(?:yes|yep|yeah|sure|of course)\b/i;
+  /^(?:嗯|对|有|是|的|当然|早就?|已经?|都|也|刚|[帮给替][你您]|放心|[那这]条|好|[,，。\s])*(?:记|加|存|写|放|排|改|挪|取消)(?:录|下来?|住|上|好|进去?|过|掉)*[了啦着过]|^(?:yes|yep|yeah|sure|of course)\b/i;
 const saysNo =
   /^(?:嗯|还|这个|那个|暂时|抱歉|[,，\s])*没(?:有|呢|哦|啊|记|加|存|写|放|改|挪|取消|划|删|[\s\p{P}]|$)|^(?:no|not yet)\b/iu;
 const saysGone = /取消|划[掉了]|[拿去]掉|删[掉了]|不算|\b(?:cancel+ed|removed|off)\b/i;
@@ -741,7 +741,10 @@ const places =
   /(?:\d+|[一二两三四五六七八九十百]{1,5})\s?(?:号(?=[房楼桌床店院线门仓库车栋铺机])|[楼层栋床室桌路])\p{Script=Han}?/gu;
 const exact = (text: string) => {
   const read = text.normalize('NFKC').toLowerCase();
-  return [...(read.match(/[a-z]+-?\d+|\d+(?![ap]m)[a-z]+/g) ?? []), ...(read.match(enDays) ?? [])];
+  const codes = (read.match(/[a-z\d]+(?:-\d+)?/g) ?? []).filter(
+    word => /[a-z]/.test(word) && /\d/.test(word) && !/^\d+[ap]m/.test(word)
+  );
+  return [...codes, ...(read.match(enDays) ?? [])];
 };
 export function saysNote(
   language: ReplyLanguage,

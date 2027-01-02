@@ -846,8 +846,8 @@ test('102.7 · 电影、梦和别人嘴里的「我」不改掉记着的称呼�
   // Said in passing. It waits, once, and says where it is from.
   for (const input of ['人在厦门 今天风好大', '人在厦门']) assert.equal((await send(input)).job, undefined, input);
   await send('灰粉色的 我最喜欢的颜色');
-  // Another name without a word of change may be anybody's.
-  assert.equal((await send('我叫林夏')).job, undefined);
+  // Another name among other things, without a word of change, may be anybody's.
+  assert.equal((await send('刚到家 我叫林夏')).job, undefined);
   assert.deepEqual(await current(), { name: '阿宁' });
   assert.deepEqual(
     (await waiting()).map(c => [c.facts, c.device]),

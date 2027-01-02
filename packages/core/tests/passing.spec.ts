@@ -82,7 +82,11 @@ test.each([
 test('102 · 记着一个称呼或城市时，没说改了的另一个先等确认', () => {
   const doubt = (text: string, key: 'name' | 'city', value: string) =>
     inDoubt({ key, value, ends: null }, text, { name: '小满', city: '洛阳' });
-  for (const text of ['我叫林夏', '我叫林夏 刚下载的']) expect(doubt(text, 'name', '林夏'), text).toBe(true);
+  for (const text of ['我叫林夏 刚下载的', '到家了 我叫林夏']) expect(doubt(text, 'name', '林夏'), text).toBe(true);
+  // Not a word more: that is how somebody gives another name. “满小雨” may be the one in the papers of “小满”.
+  for (const text of ['我叫林夏', '我叫 林夏。', '你好，我叫林夏'])
+    expect(doubt(text, 'name', '林夏'), text).toBe(false);
+  expect(doubt('我叫满小雨', 'name', '满小雨')).toBe(true);
   for (const text of ['别叫我小满了 叫我林夏', '叫我林夏吧', '我改名了 我叫林夏', '打错了 我叫林夏', 'Call me 林夏'])
     expect(doubt(text, 'name', '林夏'), text).toBe(false);
   expect(doubt('我住在兰州', 'city', '兰州')).toBe(true);
@@ -91,7 +95,8 @@ test('102 · 记着一个称呼或城市时，没说改了的另一个先等确�
   // The same one again, and the first one, are not in doubt.
   expect(doubt('我叫小满', 'name', '小满')).toBe(false);
   expect(inDoubt({ key: 'name', value: '林夏', ends: null }, '我叫林夏', {})).toBe(false);
-  expect(likely('我叫林夏', { name: '小满' })).toEqual(['name=林夏']);
+  expect(likely('到家了 我叫林夏', { name: '小满' })).toEqual(['name=林夏']);
+  expect(likely('我叫林夏', { name: '小满' })).toEqual([]);
   expect(likely('别叫我小满了 叫我林夏', { name: '小满' })).toEqual([]);
 });
 

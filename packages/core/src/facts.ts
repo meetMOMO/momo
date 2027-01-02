@@ -398,6 +398,8 @@ export function proposals(
 // come from anywhere.
 const renames =
   /[叫喊]我|称呼我|不叫|改(?:了|个|过)?名|改(?:成|为|[叫喊])|改一下|换(?:个|了|成).{0,2}(?:名|称呼|昵称)|(?:说|打|写|记|搞|弄)错|(?:现在|以后|今后|从今|开始|还是|重新)[你您我就都请也可以改起天]{0,4}(?:[叫喊]|称呼)|\b(?:call me|changed my name|now|from now on|not|actually|wrong|typo|mistake)\b/i;
+const introduces =
+  /^\s*(?:你好|[嗨嘿]|hi|hello)?[\s,，]*(?:我(?:的名字)?(?:叫|是)\s?|my name is )[^\s,，]{1,8}[\s。.!！~]*$/i;
 const moves =
   /搬|迁|移居|定居|落户|安家|现居|不住|离开|换(?:到|了|个)|(?:说|打|写|记|搞)错|不是|(?:现在|目前|如今|以后|开始)[我人就都是]{0,2}[住在]|[回来].{2,8}(?:住|工作|上班|生活)?了|新家|\b(?:moved?|moving|relocated|now|currently|no longer|not|actually|wrong|new)\b/i;
 export function inDoubt(
@@ -407,7 +409,13 @@ export function inDoubt(
 ) {
   const message = simplified(typed);
   const [before, changed] = key === 'name' ? [name, renames] : key === 'city' ? [city, moves] : [];
-  return !!value && !!before && !!changed && simplified(before) !== simplified(value) && !changed.test(message);
+  if (!value || !before || !changed || simplified(before) === simplified(value) || changed.test(message)) return false;
+  // “我叫晓风” and not a word more is how somebody gives another name. “老范” and “范长顺” can both be theirs, so that is asked.
+  return (
+    key !== 'name' ||
+    !introduces.test(message) ||
+    [...simplified(before)].some(char => simplified(value).includes(char))
+  );
 }
 
 // Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value. Whose words they are is not asked here.
