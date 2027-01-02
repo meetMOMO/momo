@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { accessCopy, contactCopy, feedbackCopy } from '@meetmomo/momo-wording';
+import { accessCopy, contactCopy, feedbackCopy, memoryCopy } from '@meetmomo/momo-wording';
 import { Failure, type Client } from '../src/client.ts';
 import { openLine, type CallView, type Dial, type Line, type Sound } from '../src/line.ts';
 import { show } from './page.ts';
@@ -1444,4 +1444,94 @@ test('012.5 · 手机上对安全提示申诉后，编号和网页、值班后�
   page = show(Chat);
   await settled();
   expect(underReply().texts().join()).toContain('编号 ABCDEF12。');
+});
+
+// A page about the memory whose answers the test gives.
+const remembering = async (answer: (method: string, path: string) => unknown) => {
+  const memory = { enabled: true, facts: [], notes: [], candidates: [] };
+  phone.call = async (method, path) => (path === '/memory' && method === 'GET' ? memory : answer(method, path));
+  page = show(Memory);
+  await settled();
+};
+test.each(['offline', 'busy'])(
+  '103.7 · 手机上改记忆或删除没有明确答复（%s）：说没能确认结果，可能已经成功；被拒绝的照常说',
+  async code => {
+    const plan = { key: 'name', facts: 1, files: 0, turns: [1], extras: [], fragments: [], revision: 'r', cutoff: 1 };
+    let refusal = new Failure(code, true);
+    await remembering((_, path) => {
+      if (path === '/deletions/preview') return { ...plan, items: [] };
+      throw refusal;
+    });
+    const {
+      unconfirmed,
+      failures: { changed }
+    } = appCopy['zh-CN'];
+    expect(unconfirmed).toContain('没能确认结果，可能已经成功');
+    const allow = () => page.all(Toggle)[0]!.props.onChange(false);
+    allow();
+    await settled();
+    expect(reasons()).toEqual([unconfirmed]);
+    refusal = new Failure('changed', false);
+    allow();
+    await settled();
+    expect(reasons()).toEqual([changed]);
+    // Nothing was asked for but to look, so the plain sentence is right.
+    buttonOf(appCopy['zh-CN'].deleteAll)!.onPress();
+    await settled();
+    const confirm = () => page.all(Deletion)[0]!.props.confirm(plan);
+    refusal = new Failure(code, true);
+    confirm();
+    await settled();
+    expect(reasons()).toEqual([unconfirmed]);
+    // What is on the page stays, so that it can be tried again.
+    expect(page.all(Deletion)).toHaveLength(1);
+    refusal = new Failure('changed', false);
+    confirm();
+    await settled();
+    expect(reasons()).toEqual([changed]);
+  }
+);
+test('103.1 · 手机上等导出时断了一下接着等；数据有变化就说导出取消了；90 秒还没有才说没完成', async () => {
+  const { createExport, exportCancelled, errors } = memoryCopy['zh-CN'];
+  const answers: (() => unknown)[] = [
+    () => {
+      throw new Failure('offline', true);
+    },
+    () => ({ status: 202 }),
+    () => {
+      throw new Failure('not_found', false);
+    }
+  ];
+  phone.request = async () => answers.shift()!();
+  await remembering(() => ({ id: 'e' }));
+  buttonOf(createExport)!.onPress();
+  await settled();
+  expect([reasons(), buttonOf(createExport)!.busy]).toEqual([[], true]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect([reasons(), buttonOf(createExport)!.busy]).toEqual([[exportCancelled], false]);
+  phone.request = async () => {
+    throw new Failure('busy', true);
+  };
+  buttonOf(createExport)!.onPress();
+  await vi.advanceTimersByTimeAsync(89_000);
+  expect(reasons()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reasons()).toEqual([errors.exportFailed]);
+});
+
+test('613.6 · 停用一次登录、解绑一台设备以前，写明几秒内就用不了，想再用要做什么', () => {
+  const login = { id: 'a', client: 'ios' as const, name: '旧手机', current: false, last_used: '2027-01-01T00:00:00Z' };
+  const device = { id: 'a', recall: false, remember: false, outdated: false };
+  for (const [linked, press, said] of [
+    [undefined, devicesText.stop, devicesText.stopText],
+    [device, devicesText.unlink, devicesText.unlinkText]
+  ] as const) {
+    page = show(() =>
+      Login({ login, device: linked, memory: true, receiver: '', busy: false, run: async () => true } as never)
+    );
+    expect(texts()).not.toContain(said);
+    buttonOf(press)!.onPress();
+    expect(texts()).toContain(said);
+    page.close();
+  }
 });

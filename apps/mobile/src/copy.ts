@@ -24,6 +24,8 @@ export type AppCopy = {
   outdated: { title: string; text: string };
   broken: { title: string; text: string };
   unsent: string;
+  // No clear answer to a change, so it may have been made.
+  unconfirmed: string;
   // Above a note that was written on the web page.
   feedbackNote: string;
   retry: string;
@@ -155,6 +157,7 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       text: '你的对话和记忆都在服务器上，不会丢。请再试一次，还不行就关掉 App 重新打开。'
     },
     unsent: '没发出去，字还在下面。再点一次发送，不会发成两条。',
+    unconfirmed: '没能确认结果，可能已经成功，也可能没有。请看一下现在的内容，没有变就再试一次。',
     feedbackNote: '你写的说明',
     retry: '再试一次',
     remove: phoneNames['zh-CN'].remove,
@@ -373,6 +376,8 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
       text: 'Your conversations and memory are safe on the server. Try again. If it happens again, close the app and open it once more.'
     },
     unsent: 'Not sent. Your text is still below. Tap Send again, it will not be sent twice.',
+    unconfirmed:
+      'The result could not be confirmed. It may have worked, or not. Look at what is there now, and try again if nothing has changed.',
     feedbackNote: 'Your note',
     retry: 'Try again',
     remove: phoneNames.en.remove,

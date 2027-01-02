@@ -55,7 +55,10 @@ export const failed = ({ code, retry }: Failure) =>
       ...own.failures,
       ...own.apple.failures,
       ...own.watch.failures,
-      notice_changed: own.signup.noticeChanged
+      notice_changed: own.signup.noticeChanged,
+      unconfirmed: own.unconfirmed,
+      export_cancelled: memory.exportCancelled,
+      export_failed: memory.errors.exportFailed
     }) as Record<string, string>
   )[code] ?? (retry ? own.failures.busy : own.failures.refused);
 export const when = (time: string) => at(language, time);

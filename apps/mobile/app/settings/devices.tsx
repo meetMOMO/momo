@@ -151,6 +151,7 @@ export function Login({
         </>
       ) : mode === 'stop' ? (
         <>
+          <Words accessibilityLiveRegion="polite">{device ? text.unlinkText : text.stopText}</Words>
           <Button
             kind="danger"
             label={device ? text.confirmUnlink : text.confirmStop}
