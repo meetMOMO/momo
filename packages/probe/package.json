@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./dist/index.js",
+    "./limit": "./dist/limit.js",
     "./log": "./dist/log.js",
     "./profile": "./dist/profile.js",
     "./secret": "./dist/secret.js"

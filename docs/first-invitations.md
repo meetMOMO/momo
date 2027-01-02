@@ -16,6 +16,8 @@
 - [ ] [负责人表](../requirements/owners.md)填好姓名，安全和隐私两位没有写过本项目的代码。
 - [ ] 值班两个人定好，[演练过](../requirements/stories/conversation/MOMO-US-011-safety-readiness.md)。
 - [ ] [值班手册](duty-handbook.md#还没有定的事)里标着“建议”的，由安全、隐私和技术负责人定好，值班的两个人都看过，各存了一份。手册里的[后台管理员](duty-handbook.md#找谁)是谁也定好。
+- [ ] 以前泄露过的口令和备份密钥已经[换掉](rotate-credentials.md)，或者那台调试服务器已经关掉。新服务器的 `.env` 从模板填起，不从那台复制。
+- [ ] [安全检查记录](security-review.md)看过，里面「要负责人定的」逐条有了答复。
 - [ ] 求助电话 12356 由安全负责人打通并核对。求助提示里要不要直接写 110 和 120，也由安全负责人定。
 - [ ] 安全负责人给一句试危机用的话，第 4 节最后要发一次。
 - [ ] [自由试聊 211](../requirements/stories/release/MOMO-US-211-free-trial.md) 的结论是「继续」，[外部模型评测 409](../requirements/stories/server/MOMO-US-409-external-eval.md) 有人给出通过的结论。

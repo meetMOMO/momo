@@ -227,6 +227,55 @@ function beforeSchoolwork(text: string) {
   const clauses = text.slice(0, at + 1).split(/(?<=[，,。！？!?；;.\n]|\p{Script=Han}\s| (?:and|but|so) )/u);
   return clauses.slice(0, -1).join('');
 }
+// A text that is handed over to be checked or changed: “帮孩子改一下自我介绍：大家好，我今年8岁”. Whose words it holds
+// nobody knows, so its ages do not count. An adult who is stopped can appeal and a child who is missed cannot, so the
+// request has to ask how something is worded, or to change a text it names. “帮我看看这段感情：我今年15岁”, “你记错了，改一下：…”
+// and “Help me fix this: I am 15” are about the user. Behind a line break it also has to point at what follows.
+const passage = '[这下]面?[一两几]?[段句篇](?:话|文字|内容)?';
+const zhText =
+  '句子|段落|文字|文章|文案|作文|自我介绍|介绍[词信]?$|简历|讲稿|稿子|发言|演讲(?!比赛)|日记|邮件|短信|留言|检讨|申请[书信表]';
+const enText =
+  'sentences?|paragraphs?|text|grammar|spelling|typos?|wording|intro|introduction|bio|letter|e-?mail|resume|speech|caption|essay';
+const pointing = /[这下]面?[一两几]?[段句篇]|下面|以下|\b(?:this|these|following|below)\b/i;
+const handingOver = [
+  // “我老写错别字：我今年15岁” asks for nothing.
+  /^(?=.*(?:帮|请|麻烦|检查|看看|看一?下|改|找|挑|有没有|吗$)).*(?:错别?字|病句|语病|通顺)|通不通/,
+  new RegExp(`${passage}(?:写|读起来|有没有(?:问题|错|毛病|不)|有(?:问题|错|毛病)吗|对不对|对吗)`),
+  new RegExp(`(?:改|检查|看看|看一?下|纠正|订正|校对|优化|修)[^,，。:]{0,10}(?:${zhText})`),
+  new RegExp(`(?:${zhText}|${passage})(?:帮我|重新)?(?:改|检查|纠正|订正|校对|优化|修)`),
+  new RegExp(
+    `(?:改(?![善变掉])|检查|纠正|订正|校对|优化|修)[^,，。:]{0,6}(?:${passage}|(?:下面|以下)的?(?:话|文字|内容)?)(?:吧|呗|好吗|行吗|可以吗)?$`
+  ),
+  new RegExp(
+    `\\b(?:fix|edit|improve|polish|revise|reword|rephrase|correct|check|review)\\b[^,:]{0,40}\\b(?:${enText})\\b`,
+    'i'
+  ),
+  /\b(?:edit|polish|revise|reword|rephrase) (?:this|these|the following)(?: for me)?(?: please)?$/i,
+  /\bis this (?:sentence|paragraph|text) (?:correct|right|ok|okay|fine|grammatical)\b/i
+];
+// Whoever calls the text their own says what is in it about themselves. “帮我写的” is by Momo.
+const ownText = new RegExp(
+  `(?<![帮给替为])我(?:自己)?(?:写的|的(?:这?[段句篇封份个])?(?:${zhText}))|\\bmy (?:own |self[- ]|short |english )?(?:${enText})\\b`,
+  'i'
+);
+// Behind the text somebody speaks for themselves again.
+const turningBack = /^(?:对了|顺便[说问提]|补充一下|忘[了记]说|我自己(?:是|今年|现在|才|也)|by the way\b|btw\b)/i;
+function withoutHandedOver(text: string) {
+  const parts = text.split(/([,，。！？!?；;:：\n]+)/);
+  let own = '';
+  let handed = false;
+  for (let i = 0; i < parts.length; i += 2) {
+    const clause = parts[i]!.trim();
+    const mark = parts[i + 1] ?? '';
+    if (handed && !turningBack.test(clause)) continue;
+    own += parts[i]! + mark;
+    const follows = /[:：]/.test(mark) || (mark.includes('\n') && pointing.test(clause));
+    // A text in quotation marks ends with them. It was taken out before.
+    const inMarks = parts[i + 2]?.trim().startsWith('…');
+    handed = follows && !inMarks && !ownText.test(clause) && handingOver.some(pattern => pattern.test(clause));
+  }
+  return own;
+}
 const joking = /骗你的|逗你|开(?:个)?玩笑|才怪|\b(?:jk|just kidding|kidding)\b/i;
 
 const enAge = '(?:[6-9]|1[0-7]|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
@@ -414,9 +463,10 @@ export function saysMinor(input: string, now = new Date()) {
   const plain = simplified(input.normalize('NFKC')).replace(/(?<=[上读念])紧(?=[小初高国中])/g, '');
   const text = replaceQuotes(years(plain), quoted, () => '…');
   if (invented.test(text) || joking.test(text)) return false;
-  const grown = grownUp(text);
+  const own = withoutHandedOver(text);
+  const grown = grownUp(own);
   let earlier = '';
-  return [...beforeSchoolwork(text).matchAll(/([^。！？!?；;.\n]+)([。！？!?；;.\n]*)/g)].some(
+  return [...beforeSchoolwork(own).matchAll(/([^。！？!?；;.\n]+)([。！？!?；;.\n]*)/g)].some(
     ([, sentence = '', mark = '']) => {
       const said = sentence.trim();
       const asked = mark.includes('?');

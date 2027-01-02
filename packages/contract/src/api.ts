@@ -67,6 +67,11 @@ export const apiErrors = {
     meaning: '访问令牌过期，或者这个登录已经停用。先用刷新令牌换一次，还是这样就请用户重新登录'
   },
   wrong_password: { status: 403, retry: false, meaning: '账号或口令不对' },
+  weak_password: {
+    status: 400,
+    retry: false,
+    meaning: '新口令太常见，或者和账号名太像，容易被人猜到。请用户换一个。已有的口令不受影响，照常登录'
+  },
   registration_closed: { status: 403, retry: false, meaning: '现在不开放注册' },
   signup_needed: {
     status: 403,
@@ -222,7 +227,7 @@ export const operations: readonly Operation[] = [
     open: true,
     body: phoneLogin,
     answers: { 200: answers.appTokens },
-    errors: ['wrong_password', 'registration_closed', 'new_password_needed', 'name_taken', 'too_many'],
+    errors: ['wrong_password', 'registration_closed', 'new_password_needed', 'name_taken', 'weak_password', 'too_many'],
     means: { 401: 'wrong_password', 403: 'registration_closed', 409: 'name_taken' }
   },
   {
@@ -258,6 +263,7 @@ export const operations: readonly Operation[] = [
       'adults_only',
       'notice_changed',
       'name_taken',
+      'weak_password',
       'too_many',
       'not_found'
     ],
@@ -353,7 +359,7 @@ export const operations: readonly Operation[] = [
     open: true,
     body: recoveryRequest,
     answers: { 200: answers.recoveryCode },
-    errors: ['wrong_password', 'too_many'],
+    errors: ['wrong_password', 'weak_password', 'too_many'],
     means: { 401: 'wrong_password' }
   },
   {
@@ -363,7 +369,7 @@ export const operations: readonly Operation[] = [
     summary: '改口令。其他登录马上失效，这台手机不受影响。没有口令的账号返回 changed',
     body: passwordChange,
     answers: null,
-    errors: ['wrong_password', 'too_many', 'changed'],
+    errors: ['wrong_password', 'weak_password', 'too_many', 'changed'],
     means: { 403: 'wrong_password' }
   },
   {

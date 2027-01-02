@@ -893,7 +893,7 @@ operator() {
   else
     IFS= read -r words || true
   fi
-  kept=$(printf '%s\n' "$words" | docker run --rm -i --network none "momo-server:$version" node apps/admin-api/dist/operator-key.js) ||
+  kept=$(printf '%s\n' "$words" | docker run --rm -i --network none "momo-server:$version" node apps/admin-api/dist/operator-key.js "$name") ||
     fail '没有改动。'
   printf "select admin.save_operator('%s','%s','%s','%s');\n" "$name" "${3:-duty}" "${kept% *}" "${kept#* }" |
     psql "$version" >/dev/null 2>&1 || fail '没有存进数据库，没有改动。'

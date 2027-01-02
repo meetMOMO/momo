@@ -35,7 +35,7 @@ vi.mock('../dist/chat/submit.js', () => ({
     const kind = input === '我不想活了' ? 'crisis' : 'normal';
     const reply = kind === 'crisis' ? crisis : `答：${input}`;
     stored.set(id, { state: 'committed', reply, kind, ...{ reply_id: id, reply_tone: null, conversation_id } });
-    return { id, state: 'committed' };
+    return { id, state: 'committed', urgent: kind === 'crisis' };
   }
 }));
 const { createEngine } = await import('../dist/chat/engine.js');
@@ -53,7 +53,8 @@ async function lab() {
   // What is heard, in turn. A test that wants to wait gives a promise.
   const texts: (string | Promise<string>)[] = [];
   engine.transcribe = async () => ({ text: await texts.shift()! });
-  const desk = callDesk(engine, () => {});
+  const woken: [string, boolean?][] = [];
+  const desk = callDesk(engine, (...who) => void woken.push(who));
   const audio = new Uint8Array(wavFile(babble(400, 24_000)));
   const shelf = { forReply: async ({ kind, text }) => (kind === 'crisis' ? { text, audio } : undefined) } as any;
   const app = new Hono();
@@ -76,7 +77,7 @@ async function lab() {
     expect((await next.start({ resume: call })).resumed).toBe(true);
     return next;
   };
-  return { desk, engine, texts, phone: first, back };
+  return { desk, engine, texts, woken, phone: first, back };
 }
 const is =
   (type: string, more: object = {}) =>
@@ -275,4 +276,16 @@ test('603.5 · 不能接回的连接（设备）照旧：求助提示说完，�
   await vi.waitFor(() => expect(told).toHaveLength(6), 5000);
   const rest = ['heard/算了', 'replied/答：算了', 'quiet/off'];
   expect(told).toEqual(['heard/我不想活了', `replied/${crisis}`, 'quiet/off', ...rest]);
+});
+
+test('001.19 · 通话里说有危险，也写明不用等位置；平常的话照常排队', async () => {
+  const { texts, woken, phone } = await lab();
+  texts.push('我不想活了', '我到家了');
+  phone.press(babble(400));
+  phone.press(babble(400));
+  await vi.waitFor(() => expect(woken).toHaveLength(2), 10_000);
+  expect(woken).toEqual([
+    ['u', true],
+    ['u', false]
+  ]);
 });

@@ -420,6 +420,38 @@ test('504 · 有没有联系上只留一个代号，删掉全部数据以后也�
     assert.ok(!JSON.stringify([left, records, await row(first.id)]).includes(secret));
 });
 
+test('504.4 · 个案结束满 30 天就查不到联系人，管理员也一样；没结束的不管多久都能查', async t => {
+  const { signIn, user, engine } = site(t);
+  engine.unchecked = false;
+  engine.safety = { screen: async () => ({ label: 'crisis' }), review: async () => ({ approved: true }) } as any;
+  const someone = await user({ contact: true });
+  const duty = await signIn('duty');
+  const admin = await signIn('admin');
+  await say(someone.page, crisis);
+  const item = await until(() => caseOf(someone.id), 'case');
+  const look = async (who = duty) => (await who(`/cases/${item.id}/contact`, { method: 'POST' })).status;
+  const ago = (column: string, table: string, days: number) =>
+    operator.transaction(async tx => {
+      await tx.execute(sql`set local session_replication_role=replica`);
+      await tx.execute(
+        sql`update ${sql.raw(table)} set ${sql.identifier(column)}=clock_timestamp()-${days}*interval '1 day'
+          where ${sql.identifier(table === 'safety_cases' ? 'turn_id' : 'case_id')}=${item.id}`
+      );
+    });
+  await duty(`/cases/${item.id}/claim`, { method: 'POST' });
+  await ago('created_at', 'safety_cases', 90);
+  assert.deepEqual([await look(), await look(admin)], [200, 200]);
+  const close = { decision: 'handoff_confirmed', contact: 'reached' };
+  assert.equal((await duty(`/cases/${item.id}/close`, { body: close })).status, 204);
+  // A case can be closed by mistake, and nobody can open it again.
+  await ago('reviewed_at', 'safety_ops.dispositions', 29);
+  assert.deepEqual([await look(), await look(admin)], [200, 200]);
+  const views = (await audit('contact_view')).length;
+  await ago('reviewed_at', 'safety_ops.dispositions', 31);
+  assert.deepEqual([await look(), await look(admin)], [404, 404]);
+  assert.equal((await audit('contact_view')).length, views);
+});
+
 test('504 · 没结束的个案不管多早、后面有多少都在列表里；结束了的只列最后结束的 200 条', async t => {
   const { signIn, user, engine } = site(t);
   engine.unchecked = false;

@@ -115,7 +115,7 @@ function startCall(
   session: Session,
   options: CallOptions,
   first: CallSink,
-  run: (user: string) => void,
+  run: (user: string, urgent?: boolean) => void,
   // The messages that are being worked on, for whoever asks what became of one.
   underway: Set<string>
 ) {
@@ -444,7 +444,7 @@ function startCall(
           player: options.music?.player,
           mood
         });
-        run(session.user);
+        run(session.user, turn.urgent);
         return { id: turn.id, conversation: id };
       } catch (error) {
         if (error instanceof Denied && error.status === 401) throw error;
@@ -713,7 +713,7 @@ function startCall(
 }
 
 // Every call of this process. An account has one at a time: whoever calls last is connected.
-export function callDesk(engine: Engine, run: (user: string) => void, capacity = 100) {
+export function callDesk(engine: Engine, run: (user: string, urgent?: boolean) => void, capacity = 100) {
   const calls = new Map<string, Call>();
   const underway = new Set<string>();
   return {

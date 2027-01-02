@@ -311,7 +311,7 @@ async function openOperator(name, role) {
   await needDocker();
   const password = randomBytes(12).toString('base64url');
   await running(async () => {
-    const kept = await run(process.execPath, ['apps/admin-api/dist/operator-key.js'], { input: password });
+    const kept = await run(process.execPath, ['apps/admin-api/dist/operator-key.js', name], { input: password });
     const [salt, key] = kept.trim().split(' ');
     await psql(`select admin.save_operator('${name}','${role}','${salt}','${key}')`);
   });

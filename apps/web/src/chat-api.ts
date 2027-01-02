@@ -1,3 +1,4 @@
+import { passwordErrors } from '@meetmomo/momo-contract';
 import { serverBuild } from './server-build';
 
 // Switching between personal and synthetic chat always navigates to a new document. The server build has only the
@@ -17,6 +18,10 @@ export class RequestError extends Error {
     super('请求失败');
   }
 }
+
+// The new password is one that others would guess (MOMO-US-404).
+export const guessable = (error: unknown) =>
+  error instanceof RequestError && passwordErrors.some(code => code === error.code);
 
 async function request(path: string, method: string, body?: unknown, signal?: AbortSignal) {
   const res = await fetch(`${chatApi}${path}`, {

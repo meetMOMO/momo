@@ -13,7 +13,7 @@ import {
   type AppPlatform,
   type Operation
 } from '@meetmomo/momo-contract/api';
-import { accessErrors, appleErrors, type RegisterError } from '@meetmomo/momo-contract';
+import { accessErrors, appleErrors, passwordErrors, type RegisterError } from '@meetmomo/momo-contract';
 import { voicePath } from '@meetmomo/momo-contract/voice';
 import { sql, type Database } from '@meetmomo/momo-database';
 
@@ -63,7 +63,7 @@ const unregistered: Record<RegisterError, ApiError> = {
   notice_changed: 'notice_changed'
 };
 const reasons = new Map<unknown, ApiError>([
-  ...[...accessErrors, ...appleErrors].map(reason => [reason, reason] as const),
+  ...[...accessErrors, ...appleErrors, ...passwordErrors].map(reason => [reason, reason] as const),
   ...(Object.entries(unregistered) as [RegisterError, ApiError][])
 ]);
 // These start a login, so the server has to know which phone it is.
@@ -155,7 +155,7 @@ async function forward(chat: Chat, operation: Operation, platform: AppPlatform, 
   }
   // The reasons an app has to tell apart from everything else that is refused.
   const limited = recording && response.status === 429;
-  if (response.status === 403 || limited) {
+  if (response.status === 403 || response.status === 400 || limited) {
     const { error } = (await response.json().catch(() => ({}))) as { error?: unknown };
     // Too many recordings at once, refused before the first byte is read. Today's limit is another matter.
     if (limited && error === 'busy') return refuseUpload(request, 'busy');

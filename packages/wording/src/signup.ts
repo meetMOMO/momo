@@ -26,7 +26,7 @@ type Copy = {
   notice: { title: string; lines: string[]; agree: string };
   submit: string;
   sending: string;
-  errors: Record<RegisterError | 'taken' | 'invalid' | 'limited' | 'unavailable', string>;
+  errors: Record<RegisterError | 'taken' | 'weak' | 'invalid' | 'limited' | 'unavailable', string>;
   // What reads differently while anyone may sign up without an invitation (D-41).
   anyone: { open: string; title: string; intro: string; errors: { taken: string; invalid: string } };
 };
@@ -67,6 +67,7 @@ export const signupCopy: Record<UiLanguage, Copy> = {
       adults_only: 'Momo 只向年满 18 周岁的成年人开放。你填的内容没有保存。',
       notice_changed: '说明刚刚更新过。请刷新页面，看过新的说明再注册。',
       taken: '这个账号名已经用过了，请换一个。邀请码还能用。',
+      weak: '这个口令太常见，或者和账号名太像，容易被人猜到。请换一个。',
       invalid: '请检查填写的内容：账号名格式、口令至少 8 位、出生日期和联系电话。',
       limited: '尝试次数过多，请过一会儿再试。',
       unavailable: '暂时无法注册，请检查连接后重试。'
@@ -116,6 +117,7 @@ export const signupCopy: Record<UiLanguage, Copy> = {
       adults_only: 'Momo is only open to adults aged 18 or older. Nothing you entered was saved.',
       notice_changed: 'The notice has just been updated. Reload the page and read the new one before signing up.',
       taken: 'That account name has been used. Choose another. Your invitation code still works.',
+      weak: 'That password is too common or too close to the account name, so others could guess it. Choose another.',
       invalid:
         'Check what you entered: the account name format, a password of at least 8 characters, the date of birth and the phone number.',
       limited: 'Too many attempts. Try again later.',

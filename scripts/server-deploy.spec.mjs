@@ -703,6 +703,20 @@ test('402.7、504 · 恢复以后没有人能登录后台就不开放，写明�
   );
 });
 
+test('501.6 · 用命令设后台口令，太常见的和拿账号名拼的都不收，没有开成账号', t => {
+  const it = deployed(t);
+  const add = input => spawnSync('./momo.sh', ['operator', 'add', 'zhangsan', 'duty'], { ...it.options, input });
+  for (const words of ['password1234', 'zhangsan@20270102']) {
+    const { status, stderr } = add(`${words}\n`);
+    assert.equal(status, 1, words);
+    assert.match(stderr, /这个口令太常见，或者和账号名太像，容易被人猜到。请换一个。\n.*没有改动/);
+  }
+  assert.doesNotMatch(readFileSync(join(it.place, 'answers/operators'), 'utf8'), /zhangsan/);
+  const made = add('雨天想吃一碗热的小馄饨呀\n');
+  assert.equal(made.status, 0, made.stderr);
+  assert.match(made.stdout, /已开后台账号 zhangsan，值班员。/);
+});
+
 test('508.4 · 只调试过的服务器恢复以后，没有人能登录后台也能按调试开放', t => {
   const it = deployed(t);
   assert.equal(it.run('restore', backupOf(it)).status, 1);
@@ -761,14 +775,15 @@ test('413.5 · 数据库口令改了还没部署就换备份密钥：停下时�
   assert.ok(existsSync(join(it.place, 'far', it.list('backups').at(-1))));
 });
 
-// The robot of the group answers from this very process, so nothing may block it meanwhile.
+// The robot of the group answers from this very process, so nothing may block it meanwhile. Whoever opens an account types
+// a password for it.
 const waiting =
   ({ options }) =>
   (...args) =>
     new Promise(resolve =>
       execFile('./momo.sh', args, options, (error, stdout, stderr) =>
         resolve({ status: error?.code ?? 0, stdout, stderr, output: stdout + stderr })
-      ).stdin.end()
+      ).stdin.end(args[0] === 'operator' ? '雨天想吃一碗热的小馄饨呀\n' : '')
     );
 // The real program of the console sends it, and the real chat service reads what momo.sh writes down about it.
 test('206.5、504.1 · 测试通知送到值班群才算数；没送到时说明是哪一种，不显示地址；换了群或去掉群以后不再算数', async t => {

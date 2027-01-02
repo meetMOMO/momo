@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
 import { buildExport, connect, asUser, sql } from '@meetmomo/momo-database';
+import { keep } from '@meetmomo/momo-probe/secret';
 import { asTest } from './fixture.ts';
 import { chatRoutes } from '../dist/chat/routes.js';
 import { createEngine } from '../dist/chat/engine.js';
@@ -382,6 +383,33 @@ test('404.9 · 别人从另一个来源输错口令，本人照样能登录', as
   for (let i = 0; i < 10; i++) assert.equal((await attack('wrong-password')).status, 401);
   assert.equal((await attack(password)).status, 429);
   assert.equal((await request('/login', { user, password }, { source: '203.0.113.67' })).status, 200);
+});
+
+test('404.9 · 太常见或者和账号名太像的口令，注册、改口令和找回都不收；以前设过的照样能登录', async t => {
+  const { request, form } = site(t);
+  const { code, id } = await issue();
+  const body = form(code);
+  const old = '12345678';
+  const weak = [old, '88888888', 'Password', body.user, `${body.user}123`];
+  const refused = async (answer: ReturnType<typeof request>, what: string) => {
+    const { status } = await answer;
+    assert.deepEqual([status, await (await answer).json()], [400, { error: 'weak_password' }], what);
+  };
+  for (const password of weak) await refused(request('/register', { ...body, password }), password);
+  // None of them used up the invitation, and nothing was created.
+  assert.equal(await used(id), 0);
+  const made = await request('/register', body);
+  assert.equal(made.status, 201);
+  const cookie = made.headers.get('set-cookie')!.split(';')[0]!;
+  const recovery = (await (await request('/recovery-code', {}, { cookie })).json()).code;
+  for (const next of weak) {
+    await refused(request('/password', { current: body.password, next }, { cookie }), next);
+    await refused(request('/recover', { user: body.user, code: recovery, next }), next);
+  }
+  // Somebody who chose one before this rule is not shut out. None of the tries above counted as a guess either.
+  const { salt, key } = await keep(old);
+  await rows(sql`update local_credentials set salt=${salt},verifier=${key} where user_id=${`local:${body.user}`}`);
+  assert.equal((await request('/login', { user: body.user, password: old })).status, 200);
 });
 
 test('404.7 · 注册以后能看、能换紧急联系人，写错的不收，不能留空，别的账号读不到；恢复登记里没有名字和号码', async t => {

@@ -1728,12 +1728,16 @@ export async function executeTurn(base: Engine, claimed: Turn) {
 // Multiple API instances may wake at once. The database grants each lease, including after restart.
 // `wake` starts work for a turn this instance just registered. The poller recovers everything else (an
 // expired lease, a restart, a turn registered on another instance) by asking the database which accounts
-// have a claimable turn, so each tick costs one query however many accounts exist.
-export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) {
+// have a claimable turn, so each tick costs one query however many accounts exist. One account gets `share` of the slots,
+// so that it cannot keep everybody else waiting. `urgent`: somebody may be in danger, which waits for nobody's messages.
+export function startRunner(engine: Engine, { slots = 24, share = 4, pollMs = 1000 } = {}) {
   const tasks = new Set<Promise<void>>();
+  const running = new Map<string, number>();
   let stopped = false;
-  function wake(user: string) {
-    if (stopped || tasks.size >= slots) return;
+  function wake(user: string, urgent = false) {
+    const own = running.get(user) ?? 0;
+    if (stopped || (urgent ? own > share : own >= share || tasks.size >= slots)) return;
+    running.set(user, own + 1);
     const task = (async () => {
       for (;;) {
         if (stopped) return;
@@ -1746,18 +1750,24 @@ export function startRunner(engine: Engine, { slots = 24, pollMs = 1000 } = {}) 
       if (!(error instanceof Denied)) logger.warn('turn_interrupted', { error: codeOf(error) });
     });
     tasks.add(task);
-    void task.finally(() => tasks.delete(task));
+    void task.finally(() => {
+      tasks.delete(task);
+      const rest = running.get(user)! - 1;
+      if (rest) running.set(user, rest);
+      else running.delete(user);
+    });
   }
   let polling = false;
   let quietUntil = 0;
   const interval = setInterval(async () => {
-    if (stopped || polling || tasks.size >= slots) return;
+    if (stopped || polling) return;
     polling = true;
     try {
-      // Another engine in this process may serve some of these accounts, so ask for more than the free slots.
-      for (const user of await readyTurnUsers(engine.db, 200)) {
-        if (tasks.size >= slots) break;
-        if (engine.admit(user)) wake(user);
+      // Another engine in this process may serve some of these accounts, so ask for more than the free slots. Also while
+      // none is free: a cry for help that was left over needs none, and those come first.
+      for (const { user_id: user, urgent } of await readyTurnUsers(engine.db, 200)) {
+        if (!urgent && tasks.size >= slots) break;
+        if (engine.admit(user)) wake(user, urgent);
       }
     } catch (error) {
       // The next tick retries. Claims need the same database, so no turn is lost meanwhile. One line a minute says so.

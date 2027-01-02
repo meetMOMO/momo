@@ -426,6 +426,20 @@ test.each([
     expect(waysBack()).toEqual(shut);
   }
 );
+test.each([
+  ['修改口令', Password],
+  ['忘了口令', Recover]
+])('404.9 · %s：新口令太常见时写明换一个，不说口令或恢复码不对', async (_, Page) => {
+  phone.open = phone.call = async () => {
+    throw new Failure('weak_password', false);
+  };
+  page = show(Page);
+  for (const { props } of page.all(Field)) props.onChangeText('12345678');
+  page.all(Button)[0]!.props.onPress();
+  await vi.advanceTimersByTimeAsync(0);
+  const said = page.all(Words).flatMap(({ props }) => (props.kind === 'danger' ? [props.children] : []));
+  expect(said).toEqual(['这个口令太常见，或者和账号名太像，容易被人猜到。请换一个。']);
+});
 test('509.5 · 忘了口令：已经改用新口令登录时，这一页不报错，也不显示空的恢复码', async () => {
   phone.open = async () => ({});
   page = show(Recover);

@@ -164,7 +164,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   }
 
   // One for devices and phones, because an account has one call at a time, whatever it comes in on (MOMO-US-603).
-  function voiceDesk(engine: Engine, wake: (user: string) => void, notices?: string) {
+  function voiceDesk(engine: Engine, wake: (user: string, urgent?: boolean) => void, notices?: string) {
     const desk = callDesk(engine, wake);
     desks.push(desk);
     const texts = noticeTexts(engine.support?.region ?? 'unknown', engine.support?.line, !!engine.hosted);
@@ -209,7 +209,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
   function mountChat(
     engine: Engine,
     login: LoginConfig,
-    wake: (user: string) => void,
+    wake: (user: string, urgent?: boolean) => void,
     { devices, notices }: Pick<NonNullable<Config['server']>, 'devices' | 'notices'>
   ) {
     const voice = voiceDesk(engine, wake, notices);
@@ -378,7 +378,7 @@ export function composeApi(app: Hono, db: Database, config: Config) {
         logger.warn('openai_config_invalid', { hint: 'check OPENAI_API_KEY, OPENAI_MODEL and OPENAI_BASE_URL' });
       }
     mountSkills(engine, local.skills);
-    // Pending turns are found through ready_turn_users, which returns identifiers only. A restart does not
+    // Pending turns are found through waiting_turn_users, which tells who and nothing of what they wrote. A restart does not
     // wait for the account to log in again before its queued turns run.
     const runner = startRunner(engine);
     runners.push(runner);

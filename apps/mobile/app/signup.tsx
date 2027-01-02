@@ -44,6 +44,7 @@ export default function Signup() {
       invitation_refused: errors.invitation,
       adults_only: errors.adults_only,
       name_taken: errors.taken,
+      weak_password: errors.weak,
       invalid_request: apple ? own.signup.apple.invalid : errors.invalid,
       apple_refused: own.signup.apple.refused,
       too_many: errors.limited
