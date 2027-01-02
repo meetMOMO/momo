@@ -170,6 +170,38 @@ test('611.8 · 写了一半的名字和介绍：登录失效时留着，只给�
   expect(app.profileDraft.read()).toBeUndefined();
 });
 
+test('404.7 · 换了紧急联系人：App 只记得有这么一个，名字和电话不存到手机上；没换成或者已经换人登录，就不说换好了', async () => {
+  const app = await start();
+  const contact = { name: '小陈', phone: '139 1111 2222' };
+  const sent: object[] = [];
+  let answer: () => Response = () => new Response(null, { status: 204 });
+  let user = 'xiaoyu';
+  phone.answer = (path, body) => {
+    if (path === '/conversations') return Response.json({ user, conversations: [], contact: 'check' });
+    if (path !== '/contact') return server(path, body);
+    sent.push(body);
+    return answer();
+  };
+  await app.signIn(user, 'secret-one', '手机');
+  await app.reloadAccount();
+  answer = () => Response.json({ error: 'invalid_request', retry: false }, { status: 400 });
+  await expect(app.saveContact(contact)).rejects.toMatchObject({ code: 'invalid_request' });
+  expect(app.current().account?.contact).toBe('check');
+  answer = () => new Response(null, { status: 204 });
+  await app.saveContact(contact);
+  expect(sent).toEqual(Array(2).fill({ contact, agreed: true }));
+  expect(app.current().account?.contact).toBe('given');
+  expect(JSON.stringify([[...phone.kept], [...phone.files], app.current()])).not.toMatch(/小陈|139 1111/);
+  const onItsWay = Promise.withResolvers<Response>();
+  answer = () => onItsWay.promise as unknown as Response;
+  const late = app.saveContact(contact);
+  await app.signIn((user = 'laowang'), 'secret-two', '手机');
+  await app.reloadAccount();
+  onItsWay.resolve(new Response(null, { status: 204 }));
+  await late;
+  expect(app.current().account).toMatchObject({ user: 'laowang', contact: 'check' });
+});
+
 test('614.5 · 一页画不出来也记下来，下次打开时报告一次，不带出错的文字', async () => {
   let app = await start();
   await app.signIn('xiaoyu', 'secret-one', '手机');

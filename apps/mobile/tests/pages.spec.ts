@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { accessCopy } from '@meetmomo/momo-wording';
+import { accessCopy, contactCopy } from '@meetmomo/momo-wording';
 import { Failure, type Client } from '../src/client.ts';
 import { openLine, type CallView, type Dial, type Line, type Sound } from '../src/line.ts';
 import { show } from './page.ts';
@@ -18,6 +18,8 @@ const phone = vi.hoisted(() => ({
   state: {} as object,
   // What was typed about Momo when the login ended.
   unsaved: undefined as object | undefined,
+  // Whether the account has a password.
+  password: true,
   call: (async () => ({})) as (method: string, path: string, body?: unknown) => Promise<unknown>,
   open: (async () => ({})) as () => Promise<unknown>,
   request: (async () => ({})) as () => Promise<unknown>,
@@ -25,6 +27,7 @@ const phone = vi.hoisted(() => ({
   signOut: (async () => {}) as () => Promise<unknown>,
   reload: (async () => {}) as () => Promise<unknown>,
   save: (async () => {}) as (edit: object) => Promise<unknown>,
+  saveContact: (async () => {}) as (contact: object) => Promise<unknown>,
   opened: [] as string[],
   asked: [] as [string, string, { text: string; onPress?: () => void }[]][]
 }));
@@ -72,11 +75,12 @@ vi.mock('../src/app.ts', () => ({
   client: {
     call: (method: string, path: string, body?: unknown) => phone.call(method, path, body),
     open: () => phone.open(),
-    request: () => phone.request()
+    request: () => phone.request(),
+    user: async () => 'local:xiaoyu'
   },
   drafts: { read: async () => undefined, write: async () => {} },
   recover: async () => ((await phone.open()) as { code?: string }).code,
-  hasPassword: ({ account }: { account?: object }) => !!account,
+  hasPassword: ({ account }: { account?: object }) => !!account && phone.password,
   codeKept: () => void (phone.app = { ...phone.app, codeMissed: undefined }),
   signOut: () => phone.signOut(),
   useApp: () => ({ ...phone.app, ...phone.state }),
@@ -84,6 +88,7 @@ vi.mock('../src/app.ts', () => ({
   usesApple: () => false,
   knowAccount: async () => {},
   saveAgent: (edit: object) => phone.save(edit),
+  saveContact: (contact: object) => phone.saveContact(contact),
   profileDraft: {
     read: () => phone.unsaved,
     leave: (draft?: object) => void (phone.unsaved = 'expired' in phone.state ? draft : undefined)
@@ -135,6 +140,7 @@ beforeEach(() => {
   phone.params = {};
   phone.reload = phone.save = async () => {};
   phone.unsaved = undefined;
+  phone.password = true;
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -1187,3 +1193,177 @@ test('103.1 · 手机上删除以前写明什么会留下：忘一项时是「�
   expect(all).toContainEqual(account);
   expect(all).not.toContain(agent);
 });
+
+// The emergency contact (MOMO-US-404), in the language of the phone. Its name and number are invented.
+const inLanguage = async (language: string) => {
+  phone.language = language;
+  vi.resetModules();
+  const ui = await import('../src/ui.tsx');
+  const { default: Contact } = await import('../app/settings/contact.tsx');
+  const { default: Conversations } = await import('../app/index.tsx');
+  const { default: Settings } = await import('../app/settings/index.tsx');
+  const { Failure } = await import('../src/client.ts');
+  return {
+    ...{ Contact, Conversations, Settings, Failure },
+    said: () => page.all(ui.Words).map(({ props }) => [props.children].flat().join('')),
+    button: (label: string) => page.all(ui.Button).find(({ props }) => props.label === label)?.props,
+    fields: () => page.all(ui.Field).map(({ props }) => props),
+    told: () => page.all(ui.Toggle)[0]!.props
+  };
+};
+const contactIs = { name: '小林', phone: '+86 138 0000 0000', changed_at: null, check: false };
+const languages = [
+  ['zh', contactCopy['zh-CN'], '上次更换：2027/1/5'],
+  ['en', contactCopy.en, 'Last replaced: Jan 5, 2027']
+] as const;
+test.each(languages)(
+  '404.7 · 手机设置里能看到并更换紧急联系人：说过征得同意才能存，存好了写明，并写上次更换的日子（%s）',
+  async (language, text, changed) => {
+    const { Contact, Settings, said, button, fields, told } = await inLanguage(language);
+    phone.call = async () => ({ available: {} });
+    // Whoever gave none at signup, and everybody on an older server.
+    phone.state = { account: { user: 'local:xiaoyu' } };
+    page = show(Settings);
+    expect(button(text.title)).toBeUndefined();
+    page.close();
+    for (const contact of ['given', 'check', 'later']) {
+      phone.state = { account: { user: 'local:xiaoyu', contact } };
+      page = show(Settings);
+      button(text.title)!.onPress();
+      page.close();
+    }
+    expect(phone.pushed).toEqual(Array(3).fill('/settings/contact'));
+
+    let kept: object = contactIs;
+    const asked: string[] = [];
+    phone.call = async (method, path) => (asked.push(`${method} ${path}`), kept);
+    const sent: object[] = [];
+    phone.saveContact = async contact => {
+      sent.push(contact);
+      kept = { ...contact, changed_at: '2027-01-05T02:00:00Z', check: false };
+    };
+    page = show(Contact);
+    expect(said()).toContain(text.hint);
+    await settled();
+    expect(fields().map(({ label, value }) => [label, value])).toEqual([
+      [text.name, '小林'],
+      [text.phone, '+86 138 0000 0000']
+    ]);
+    expect(said()).toContain(text.rule);
+    expect(said()).not.toContain(text.check);
+    expect(said().join()).not.toContain(changed.slice(0, 5));
+    expect(button(text.save)!.disabled).toBe(true);
+    expect(told().label).toBe(text.told);
+    fields()[0]!.onChangeText(' 小陈 ');
+    fields()[1]!.onChangeText('139-1111-2222');
+    expect(button(text.save)!.disabled).toBe(true);
+    told().onChange(true);
+    expect(button(text.save)!.disabled).toBe(false);
+    button(text.save)!.onPress();
+    expect(button(text.saving)!.busy).toBe(true);
+    await settled();
+    expect(sent).toEqual([{ name: '小陈', phone: '139-1111-2222' }]);
+    expect(said()).toContain(text.saved);
+    expect(said()).toContain(changed);
+    expect(asked).toEqual(['GET /contact', 'GET /contact']);
+    // The next one has to be told too.
+    expect(told().value).toBe(false);
+    fields()[0]!.onChangeText('');
+    told().onChange(true);
+    expect(button(text.save)!.disabled).toBe(true);
+    expect(said()).not.toContain(text.saved);
+  }
+);
+test.each(languages)(
+  '404.7 · 恢复备份以后，手机的会话列表提醒核对紧急联系人，打开看得到说明，存好以后都不再说（%s）',
+  async (language, text) => {
+    const { Contact, Conversations, said, button, told } = await inLanguage(language);
+    const { reminder } = text;
+    const account = { agreed: true, conversations: [] };
+    for (const contact of [undefined, 'given', 'later']) {
+      phone.state = { account: { ...account, contact } };
+      page = show(Conversations);
+      expect(said()).not.toContain(reminder.text);
+      page.close();
+    }
+    phone.state = { account: { ...account, contact: 'check' } };
+    page = show(Conversations);
+    expect(said()).toContain(reminder.text);
+    button(reminder.open)!.onPress();
+    expect(phone.pushed).toEqual(['/settings/contact']);
+    // Nobody has looked yet, so it is still there on the way back.
+    expect(said()).toContain(reminder.text);
+    button(reminder.later)!.onPress();
+    expect(said()).not.toContain(reminder.text);
+    page.close();
+
+    phone.call = async () => ({ ...contactIs, check: true });
+    page = show(Contact);
+    await settled();
+    expect(said()).toContain(text.check);
+    told().onChange(true);
+    button(text.save)!.onPress();
+    await settled();
+    expect(said()).not.toContain(text.check);
+  }
+);
+test.each(languages)(
+  '404.7 · 手机上换紧急联系人没成：写错了、不确定、读不到各说各的，写的字都还在（%s）',
+  async (language, text) => {
+    const { Contact, Failure, said, button, fields, told } = await inLanguage(language);
+    const { errors } = text;
+    const problems = () => said().filter(line => Object.values(errors).includes(line));
+    phone.call = async () => {
+      throw new Failure('offline', true);
+    };
+    page = show(Contact);
+    await settled();
+    expect([problems(), fields()]).toEqual([[errors.missed], []]);
+    phone.call = async () => contactIs;
+    button(appCopy[language === 'zh' ? 'zh-CN' : 'en'].retry)!.onPress();
+    await settled();
+    expect([problems(), fields()[0]!.value]).toEqual([[], '小林']);
+    fields()[1]!.onChangeText('12');
+    told().onChange(true);
+    for (const [code, line] of [
+      ['invalid_request', errors.invalid],
+      ['too_long', errors.invalid],
+      ['offline', errors.unavailable],
+      ['busy', errors.unavailable]
+    ] as const) {
+      phone.saveContact = async () => {
+        throw new Failure(code, code === 'busy');
+      };
+      button(text.save)!.onPress();
+      await settled();
+      expect([problems(), fields()[1]!.value, told().value]).toEqual([[line], '12', true]);
+    }
+  }
+);
+test.each([
+  ['zh', 'zh-CN'],
+  ['en', 'en']
+] as const)(
+  '404.7 · 服务器的手机接口里没有紧急联系人时写明去哪里看，按钮只打开网页；没有口令的账号不叫他去网页（%s）',
+  async (language, key) => {
+    const { Contact, Failure, said, button, fields } = await inLanguage(language);
+    const { contact, openPage } = appCopy[key];
+    phone.state = { account: { user: 'local:xiaoyu', contact: 'check' } };
+    phone.call = async () => {
+      throw new Failure('not_found', false);
+    };
+    page = show(Contact);
+    await settled();
+    expect(said()).toEqual(expect.arrayContaining([contact.absent, contact.page, 'https://momo.test']));
+    expect(fields()).toEqual([]);
+    button(openPage)!.onPress();
+    expect(phone.opened).toEqual(['https://momo.test']);
+    page.close();
+    phone.password = false;
+    page = show(Contact);
+    await settled();
+    expect(said()).toEqual(expect.arrayContaining([contact.absent, contact.noPage]));
+    expect(said()).not.toContain(contact.page);
+    expect(button(openPage)).toBeUndefined();
+  }
+);

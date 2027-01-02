@@ -390,6 +390,12 @@ export async function saveAgent(edit: AgentEdit) {
   const agent = await client.call<AgentProfile>('PUT', '/agent', edit);
   if (state.account?.user === user) set({ account: { ...state.account!, agent } });
 }
+// Another emergency contact, whom they have told (MOMO-US-404). That there is one is all that stays here.
+export async function saveContact(contact: Invited['contact']) {
+  const user = await client.user();
+  await client.call('PUT', '/contact', { contact, agreed: true });
+  if (state.account?.user === user) set({ account: { ...state.account!, contact: 'given' } });
+}
 // Where it matters what kind of account it is, and the list of conversations may not have got an answer.
 export const knowAccount = async () => {
   if (!state.account) await reloadAccount();

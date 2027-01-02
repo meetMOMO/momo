@@ -1,5 +1,5 @@
 import type { VoiceEnd, VoiceProblem } from '@meetmomo/momo-contract/voice';
-import { devicesCopy, phoneNames, uiWording, type UiLanguage } from '@meetmomo/momo-wording';
+import { devicesCopy, phoneNames, protectionWording, uiWording, type UiLanguage } from '@meetmomo/momo-wording';
 
 // What only the app says (MOMO-US-611, 612). Everything the page says too lives in packages/wording.
 export type AppCopy = {
@@ -45,6 +45,9 @@ export type AppCopy = {
     birthDate: string;
     apple: { title: string; intro: string; invalid: string; refused: string };
   };
+  // A server whose interface for phones has no emergency contact yet (MOMO-US-404). `noPage`: whoever came with Apple has no
+  // password for the web page.
+  contact: { absent: string; page: string; noPage: string };
   // An account that came with Apple.
   apple: {
     failures: Record<'signup_needed' | 'apple_refused' | 'apple_unavailable', string>;
@@ -172,6 +175,11 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         invalid: '请检查填写的内容：出生日期和联系电话。',
         refused: 'Apple 的确认已经过期。请再点一次注册，Apple 会重新问你。'
       }
+    },
+    contact: {
+      absent: '这台服务器还不能让手机查看或更换紧急联系人。',
+      page: `请用浏览器打开 Momo 的网页，登录后到「${protectionWording.table['zh-CN'].entry}」里查看或更换。`,
+      noPage: '网页要用口令登录，你的账号没有口令，要等服务器更新以后再来这里。'
     },
     apple: {
       failures: {
@@ -388,6 +396,12 @@ export const appCopy: Record<UiLanguage, AppCopy> = {
         invalid: 'Check what you entered: the date of birth and the phone number.',
         refused: 'Apple’s confirmation has expired. Tap Sign up again and Apple will ask you once more.'
       }
+    },
+    contact: {
+      absent: 'This server cannot show or replace your emergency contact on the phone yet.',
+      page: `Open Momo in the browser, log in there and look under “${protectionWording.table.en.entry}”.`,
+      noPage:
+        'The web page needs a password and your account has none, so this has to wait until the server is updated.'
     },
     apple: {
       failures: {

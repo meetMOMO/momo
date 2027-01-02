@@ -181,6 +181,19 @@ test('611.8 · 用 Apple 注册、没有口令的人，在手机上也能改 Mom
   assert.equal((await agent(mine)).name, '小满');
 });
 
+// The page about the emergency contact goes by this answer. An older server gives it too, because it does not know the address.
+test('404.7 · 手机问紧急联系人，服务器没有可给的时答得清楚，App 不会当成登录失效，也不显示这一项', async t => {
+  const { phone } = await install(t);
+  const { client, ended } = phone();
+  const form = { user: `u${randomUUID().slice(0, 12)}`, password: 'sample-password' };
+  await client.enter('/register', { ...form, ...agreement });
+  assert.equal((await client.call<Conversations>('GET', '/conversations')).contact, undefined);
+  const contact = { name: '小林', phone: '+86 138 0000 0000' };
+  await assert.rejects(client.call('GET', '/contact'), { code: 'not_found', retry: false });
+  await assert.rejects(client.call('PUT', '/contact', { contact, agreed: true }), { code: 'not_found', retry: false });
+  assert.deepEqual(ended, []);
+});
+
 test('615.4 · 不开放注册的服务器答得清楚，App 不会当成登录失效', async t => {
   const { phone } = await install(t, false);
   const { client, ended } = phone();

@@ -5,7 +5,7 @@ status: In Review
 priority: High
 epic: MOMO-EPIC-010
 created: 2026-12-24
-updated: 2027-01-01
+updated: 2027-01-02
 tags: [mobile, memory, privacy]
 dependsOn: [MOMO-US-103, MOMO-US-112, MOMO-US-611]
 signoff: [1, 2, 3, 4, 5, 6]
@@ -17,7 +17,7 @@ signoff: [1, 2, 3, 4, 5, 6]
 
 ## 范围边界
 
-把网页已有的记忆页、首次说明、同意、导出和删除搬到手机，规则不变。加上「已登录的设备」和小智设备的绑定入口。
+把网页已有的记忆页、首次说明、同意、导出和删除搬到手机，规则不变。加上「已登录的设备」和小智设备的绑定入口。「紧急联系人」那一页见[邀请注册 404](../server/MOMO-US-404-invited-signup.md)。
 
 不新增记忆种类。
 
