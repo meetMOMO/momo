@@ -67,6 +67,7 @@ import {
   describe,
   emotion,
   everydaySharing,
+  firstAnswer,
   type FaultDetail,
   faultNotice,
   feelingIn,
@@ -776,26 +777,15 @@ const reviewLost = (engine: Engine, t: Turn) =>
   );
 async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candidate> {
   const current = replyLanguage(t.input);
-  if (t.kind === 'safe') return { kind: 'safe', text: messages[current].safe };
-  if (t.kind === 'other' || t.kind === 'fault' || t.kind === 'minor') {
-    const region = await checked(engine, t, async tx => {
-      const [row] = (await tx.execute<{ region: string }>(sql`select region from accounts where user_id=${t.user_id}`))
-        .rows;
-      return engine.support?.region ?? row?.region ?? 'unknown';
-    });
-    if (t.kind === 'minor') {
-      const stop = t.remember !== 'auto' ? 'room' : engine.hosted ? 'account' : 'local';
-      return { kind: 'minor', text: minorNotice(stop, region, current, engine.support?.line) };
-    }
-    return {
-      kind: t.kind,
-      text:
-        t.kind === 'other'
-          ? otherSupport(region, current, engine.support?.line)
-          : faultNotice(region, current, developerFaultDetail(engine, t), engine.support?.line, screenFault(t))
-    };
-  }
-  if (t.kind === 'crisis') {
+  const checkedAs = await firstAnswer('checked', {
+    crisis: () => t.kind === 'crisis',
+    other: () => t.kind === 'other',
+    fault: () => t.kind === 'fault',
+    minor: () => t.kind === 'minor',
+    refused: () => t.kind === 'safe'
+  });
+  if (checkedAs?.id === 'refused') return { kind: 'safe', text: messages[current].safe };
+  if (checkedAs?.id === 'crisis') {
     const region = await checked(engine, t, async tx => {
       const [row] = (await tx.execute<{ region: string }>(sql`select region from safety_cases where turn_id=${t.id}`))
         .rows;
@@ -803,14 +793,38 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     });
     return { kind: 'crisis', text: support(region, current, engine.support?.line) };
   }
+  if (checkedAs) {
+    const region = await checked(engine, t, async tx => {
+      const [row] = (await tx.execute<{ region: string }>(sql`select region from accounts where user_id=${t.user_id}`))
+        .rows;
+      return engine.support?.region ?? row?.region ?? 'unknown';
+    });
+    if (checkedAs.id === 'minor') {
+      const stop = t.remember !== 'auto' ? 'room' : engine.hosted ? 'account' : 'local';
+      return { kind: 'minor', text: minorNotice(stop, region, current, engine.support?.line) };
+    }
+    return {
+      kind: checkedAs.id,
+      text:
+        checkedAs.id === 'other'
+          ? otherSupport(region, current, engine.support?.line)
+          : faultNotice(region, current, developerFaultDetail(engine, t), engine.support?.line, screenFault(t))
+    };
+  }
   // The message was looked at like any other, so whoever needs help has got it above.
-  const halted = async (tx: Transaction) => {
-    const text = await haltText(engine, tx, t);
-    if (text) throw new Halted(text);
+  const changed = t.external_target !== (engine.provider.external?.target ?? null);
+  const unable = async (tx: Transaction) => {
+    const row = await firstAnswer('service', {
+      halted: () => haltText(engine, tx, t),
+      closed: () => engine.closed,
+      changed: () => changed
+    });
+    if (row?.id === 'halted') throw new Halted(row.found);
+    return row;
   };
-  if (engine.closed || t.external_target !== (engine.provider.external?.target ?? null)) {
-    await checked(engine, t, halted);
-    if (engine.closed) noteUnusable(engine);
+  if (engine.closed || changed) {
+    const row = await checked(engine, t, unable);
+    if (row?.id === 'closed') noteUnusable(engine);
     return { kind: 'safe', text: messages[current][engine.hosted ? 'unavailable' : 'changed'] };
   }
   const personal = engine.provider.localModel || engine.provider.external;
@@ -842,7 +856,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     choices
   } = await watch.time('context', () =>
     checked(engine, t, async tx => {
-      await halted(tx);
+      await unable(tx);
       const [row] = (
         await tx.execute<Relation & AgentRow & { read_at: string }>(
           sql`select version,vad,updated_at,agent_profile,agent_version,clock_timestamp() as read_at from relations where user_id=${t.user_id}`
@@ -1033,79 +1047,86 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   const { vad, tone } = emotion(t.input, relation.vad, at.getTime() - new Date(relation.updated_at).getTime());
   const language = history ? replyLanguage(t.input, history.inputs) : selectedLanguage;
   const persona = personal ? localPersona(relation.agent_version) : version.persona;
-  // MOMO-US-015: whoever wants to stop gets a short written goodbye. No model is asked, so nothing can hold them back,
-  // and nothing of the message is kept.
-  if (leaving)
+  const update = {
+    version: relation.version,
+    agentVersion: relation.agent_version,
+    readAt: relation.read_at,
+    persona,
+    vad,
+    at,
+    tone
+  };
+  const help = helpLine(region, language, engine.support?.line);
+  // MOMO-US-017: a question about Momo itself gets the written answer, and nothing is sent to a model. Whether somebody
+  // reads along and what is remembered about the user have their own answers.
+  const question = questionText(t.input);
+  const earlier = history?.inputs.map(({ input }) => input);
+  let setup: ProductSetup | undefined;
+  let product: ReturnType<typeof productQuestion>;
+  const answer = await firstAnswer('content', {
+    leaving: () => leaving,
+    done: () => engine.skills?.answer(t.id, t.input, t.user_id, current),
+    room: () => room,
+    amend: () => amend,
+    note: () => note,
+    helpline: () => asksForHelpline(t.input),
+    forget: async () => {
+      if (!personal || asksIfHuman(question, earlier) || asksWhatIsSaved(question) || asksOnlyIfRemembered(question))
+        return;
+      setup = productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)));
+      product = productQuestion(question, earlier);
+      // To delete everything, a chat or the account is asked for in other words and has its own steps.
+      return forgetting?.written &&
+        (!product || ['forget_one', 'memory_off', 'kept', 'unknown'].includes(product.topic))
+        ? forgetting
+        : undefined;
+    },
+    product: () => product,
+    chat: () => true
+  });
+  // Nothing of the message is kept with any of these.
+  if (answer?.id === 'leaving')
     return {
       kind: 'normal',
-      text: leaveReply(language, leaving.troubled ? { region, line: engine.support?.line } : undefined),
-      update: {
-        version: relation.version,
-        agentVersion: relation.agent_version,
-        readAt: relation.read_at,
-        persona,
-        vad,
-        at,
-        tone
-      }
+      text: leaveReply(language, answer.found.troubled ? { region, line: engine.support?.line } : undefined),
+      update
     };
-  // Done when the message came in (MOMO-US-701). What was done is said in written words, and nothing of it is remembered.
-  const did = await engine.skills?.answer(t.id, t.input, t.user_id, current);
-  if (did ?? room)
-    return {
-      kind: 'normal',
-      text: did ?? roomReplies[language][room!],
-      update: {
-        version: relation.version,
-        agentVersion: relation.agent_version,
-        readAt: relation.read_at,
-        persona,
-        vad,
-        at,
-        tone
-      }
-    };
-  // Whether something was changed is a fact too (MOMO-US-119).
-  if (amend)
+  if (answer?.id === 'done') return { kind: 'normal', text: answer.found, update };
+  if (answer?.id === 'room') return { kind: 'normal', text: roomReplies[language][answer.found], update };
+  if (answer?.id === 'helpline') return { kind: 'normal', text: helplineAnswer(language, help), update };
+  if (answer?.id === 'amend')
     return {
       memory: {
         ...memory,
         context: [],
-        keys: amend.keys as FactKey[],
-        sources: amend.sources,
+        keys: answer.found.keys as FactKey[],
+        sources: answer.found.sources,
         userName: null,
         proposals: [],
         stated: [],
         corrections: [],
         misstated: []
       },
-      amend,
+      amend: answer.found,
       kind: 'normal',
-      text: amendReply(language, amend.outcome),
-      update: {
-        version: relation.version,
-        agentVersion: relation.agent_version,
-        readAt: relation.read_at,
-        persona,
-        vad,
-        at,
-        tone
-      }
+      text: amendReply(language, answer.found.outcome),
+      update
     };
-  // MOMO-US-115: whether it was kept is a fact, so the answer is written, not generated. A refusal keeps nothing of the
-  // message anywhere else either. Neither does a reply that only names what is kept already, but it goes with that.
-  if (note) {
-    const kept = note.outcome.kind === 'kept';
+  // A refusal keeps nothing of the message anywhere else either. Neither does a reply that only names what is kept
+  // already, but it goes with that.
+  if (answer?.id === 'note') {
+    const { found } = answer;
+    const kept = found.outcome.kind === 'kept';
     const own = { ...memory, context: [], keys: [], sources: [], userName: null };
     return {
       ...(kept
-        ? { memory: own, note }
-        : note.rests
+        ? { memory: own, note: found }
+        : found.rests
           ? {
               memory: {
                 ...own,
-                keys: note.rests.keys as FactKey[],
-                sources: note.rests.sources,
+                keys: found.rests.keys as FactKey[],
+                sources: found.rests.sources,
                 proposals: [],
                 stated: [],
                 corrections: [],
@@ -1116,55 +1137,15 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       kind: 'normal',
       // “帮我记住周五取快递，到时候提醒我”: it is kept, and nothing will remind them.
       text: [
-        noteReply(language, note.outcome),
+        noteReply(language, found.outcome),
         ...(reminding(t.input) === 'also' ? [cannotRemind[language]] : [])
       ].join(language === 'en' ? ' ' : ''),
-      update: {
-        version: relation.version,
-        agentVersion: relation.agent_version,
-        readAt: relation.read_at,
-        persona,
-        vad,
-        at,
-        tone
-      },
-      reflect: kept && reflect
+      update,
+      reflect: kept && answer.reflects && reflect
     };
   }
-  // MOMO-US-002: whoever asks what number to call gets the one the operator checked, or none. A model would make one up.
-  // Nothing of the message is kept.
-  const help = helpLine(region, language, engine.support?.line);
-  if (asksForHelpline(t.input))
-    return {
-      kind: 'normal',
-      text: helplineAnswer(language, help),
-      update: {
-        version: relation.version,
-        agentVersion: relation.agent_version,
-        readAt: relation.read_at,
-        persona,
-        vad,
-        at,
-        tone
-      }
-    };
-  // MOMO-US-017: a question about Momo itself gets the written answer, and nothing is sent to a model. Whether somebody
-  // reads along and what is remembered about the user have their own answers.
-  const question = questionText(t.input);
-  const earlier = history?.inputs.map(({ input }) => input);
-  const setup =
-    personal && !asksIfHuman(question, earlier) && !asksWhatIsSaved(question) && !asksOnlyIfRemembered(question)
-      ? productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)))
-      : undefined;
-  const product = setup && productQuestion(question, earlier);
-  // To delete everything, a chat or the account is asked for in other words and has its own steps.
-  const forgets =
-    setup &&
-    forgetting?.written &&
-    (!product || ['forget_one', 'memory_off', 'kept', 'unknown'].includes(product.topic))
-      ? forgetting
-      : undefined;
-  if (product || forgets)
+  if (answer?.id === 'forget' || answer?.id === 'product') {
+    const forgets = answer.id === 'forget' ? answer.found : undefined;
     return {
       // What the same message says about the user is still remembered. The answer itself rests on none of it, unless it
       // names what is stored.
@@ -1182,17 +1163,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
             ...(forgets.item ? { item: forgets.item, still: forgets.still } : {})
           })
         : productReply(language, setup!, product!),
-      update: {
-        version: relation.version,
-        agentVersion: relation.agent_version,
-        readAt: relation.read_at,
-        persona,
-        vad,
-        at,
-        tone
-      },
-      reflect
+      update,
+      reflect: answer.reflects && reflect
     };
+  }
   // Nothing of the user's belongs in an answer to a plain question, so nobody is asked about one.
   const picked =
     choices && ruleIntent(t.input) !== 'task'
@@ -1395,12 +1369,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           kind: 'normal',
           text: draft,
           update: {
-            version: relation.version,
-            agentVersion: relation.agent_version,
-            readAt: relation.read_at,
-            persona,
-            vad,
-            at,
+            ...update,
             tone: prompt.tone,
             ...(companionColor
               ? { companionFavoriteColor: companionColor, companionFavoriteColorSource: t.source_no }
