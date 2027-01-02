@@ -139,10 +139,14 @@ test('611.8 · 改了名字，各页马上用新的；答复来晚、已经换�
   expect(app.current().account).toEqual({ user: 'laowang', conversations: [] });
 });
 
-test('611.8 · 写了一半的名字和介绍：登录失效时留着，只给同一个人，不存到手机上；自己返回或退出就没有', async () => {
+const typing = { name: '小满', description: '养了一盆薄荷', style: '' };
+const named = { name: '小陈', phone: '139 1111 2222' };
+test.each([
+  ['611.8 · 写了一半的名字和介绍', 'profileDraft', { known: [{ ...typing, name: 'Momo' }], now: typing }],
+  ['404.7 · 写了一半的紧急联系人', 'contactDraft', { known: [{ ...named, name: '小林' }], now: named }]
+] as const)('%s：登录失效时留着，只给同一个人，不存到手机上；自己返回或退出就没有', async (_, page, draft) => {
   const app = await start();
-  const now = { name: '小满', description: '养了一盆薄荷', style: '' };
-  const draft = { known: [{ ...now, name: 'Momo' }], now };
+  const typed = app[page] as { read(): unknown; leave(draft?: unknown): void };
   const enter = async (user = 'xiaoyu') => {
     await app.signIn(user, 'secret-one', '手机');
     if (user === 'xiaoyu') await app.reloadAccount();
@@ -151,23 +155,85 @@ test('611.8 · 写了一半的名字和介绍：登录失效时留着，只给�
     phone.answer = ended;
     await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
     phone.answer = server;
-    app.profileDraft.leave(draft);
+    typed.leave(draft);
   };
   await enter();
-  app.profileDraft.leave(draft);
-  expect(app.profileDraft.read()).toBeUndefined();
+  typed.leave(draft);
+  expect(typed.read()).toBeUndefined();
   await expire();
   expect([...phone.kept.keys()]).toEqual([]);
   await enter();
-  expect(app.profileDraft.read()).toEqual(draft);
+  expect(typed.read()).toEqual(draft);
   await app.signOut();
   await enter();
-  expect(app.profileDraft.read()).toBeUndefined();
+  expect(typed.read()).toBeUndefined();
   await expire();
   await enter('laowang');
-  expect(app.profileDraft.read()).toBeUndefined();
+  expect(typed.read()).toBeUndefined();
   await enter();
-  expect(app.profileDraft.read()).toBeUndefined();
+  expect(typed.read()).toBeUndefined();
+});
+
+test('404.7 · 换了紧急联系人：App 只记得有这么一个，名字和电话不存到手机上；没换成或者已经换人登录，就不说换好了', async () => {
+  const app = await start();
+  const contact = { name: '小陈', phone: '139 1111 2222' };
+  const sent: object[] = [];
+  let answer: () => Response = () => new Response(null, { status: 204 });
+  let user = 'xiaoyu';
+  phone.answer = (path, body) => {
+    if (path === '/conversations') return Response.json({ user, conversations: [], contact: 'check' });
+    if (path !== '/contact') return server(path, body);
+    sent.push(body);
+    return answer();
+  };
+  await app.signIn(user, 'secret-one', '手机');
+  await app.reloadAccount();
+  answer = () => Response.json({ error: 'invalid_request', retry: false }, { status: 400 });
+  await expect(app.saveContact(contact)).rejects.toMatchObject({ code: 'invalid_request' });
+  expect(app.current().account?.contact).toBe('check');
+  answer = () => new Response(null, { status: 204 });
+  await app.saveContact(contact);
+  expect(sent).toEqual(Array(2).fill({ contact, agreed: true }));
+  expect(app.current().account?.contact).toBe('given');
+  expect(JSON.stringify([[...phone.kept], [...phone.files], app.current()])).not.toMatch(/小陈|139 1111/);
+  const onItsWay = Promise.withResolvers<Response>();
+  answer = () => onItsWay.promise as unknown as Response;
+  const late = app.saveContact(contact);
+  await app.signIn((user = 'laowang'), 'secret-two', '手机');
+  await app.reloadAccount();
+  onItsWay.resolve(new Response(null, { status: 204 }));
+  await late;
+  expect(app.current().account).toMatchObject({ user: 'laowang', contact: 'check' });
+});
+
+test('505 · 写到一半的投诉：登录失效后同一个人还看得到，不存到手机上；退出、全部删除或换人登录就没有', async () => {
+  const app = await start();
+  const draft = { kind: 'complaint', category: 'privacy', text: '我看到了别人的聊天' } as const;
+  const enter = async (user = 'xiaoyu') => {
+    await app.signIn(user, 'secret-one', '手机');
+    if (user === 'xiaoyu') await app.reloadAccount();
+  };
+  const expire = async () => {
+    phone.answer = ended;
+    await expect(app.client.call('GET', '/conversations')).rejects.toThrow();
+    phone.answer = server;
+  };
+  await enter();
+  app.complaintDraft.keep(draft);
+  expect([...phone.kept.values()].join()).not.toContain(draft.text);
+  await expire();
+  await enter();
+  expect(app.complaintDraft.read()).toEqual(draft);
+  await app.signOut();
+  expect(app.complaintDraft.read()).toBeUndefined();
+  await enter();
+  app.complaintDraft.keep(draft);
+  await expire();
+  await enter('laowang');
+  expect(app.complaintDraft.read()).toBeUndefined();
+  app.complaintDraft.keep(draft);
+  await app.eraseAll(async () => ({ user: 'laowang' }) as Receipt);
+  expect(app.complaintDraft.read()).toBeUndefined();
 });
 
 test('614.5 · 一页画不出来也记下来，下次打开时报告一次，不带出错的文字', async () => {

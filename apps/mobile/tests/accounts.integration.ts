@@ -6,6 +6,7 @@ import {
   type AgentProfile,
   type AppTokens,
   type Conversations,
+  type EmergencyContact,
   type LoginRecord,
   type SignupState
 } from '@meetmomo/momo-contract';
@@ -24,14 +25,14 @@ test.after(async () => {
   await operator.$client.end();
 });
 
-async function install(t: TestContext, hosted = true) {
+async function install(t: TestContext, signup: 'anyone' | 'invited' | 'closed' = 'anyone') {
   const apple = fakeApple();
   const lab = await deviceLab(t, {
-    ...(hosted && {
+    ...(signup !== 'closed' && {
       server: {
         idleMs: 3_600_000,
         maxMs: 3_600_000,
-        signup: 'anyone' as const,
+        signup: signup === 'anyone' ? signup : true,
         apple: appleAccounts(apple.settings, { fetch: apple.fetch })
       }
     })
@@ -181,8 +182,49 @@ test('611.8 · 用 Apple 注册、没有口令的人，在手机上也能改 Mom
   assert.equal((await agent(mine)).name, '小满');
 });
 
+test('404.7 · 凭邀请码注册的人在手机上看得到、换得了紧急联系人，写错的和没说过征得同意的不收', async t => {
+  const { phone } = await install(t, 'invited');
+  const { client } = phone();
+  const issued = await operator.execute<{ code: string }>(
+    sql`select code from admin.issue_invitation(null,'服务器命令',1,1)`
+  );
+  const first = { name: '小林', phone: '+86 138 0000 0000' };
+  await client.enter('/register', {
+    user: `u${randomUUID().slice(0, 12)}`,
+    password: 'sample-password',
+    invitation: issued.rows[0]!.code,
+    birthDate: '1990-05-06',
+    contact: first,
+    ...agreement
+  });
+  const read = () => client.call<EmergencyContact>('GET', '/contact');
+  assert.equal((await client.call<Conversations>('GET', '/conversations')).contact, 'given');
+  assert.deepEqual(await read(), { ...first, changed_at: null, check: false });
+  const put = (contact: object, agreed = true) => client.call('PUT', '/contact', { contact, agreed });
+  await assert.rejects(put({ name: '小陈', phone: '没有' }), { code: 'invalid_request' });
+  await assert.rejects(put({ name: '陈'.repeat(41), phone: '13911112222' }), { code: 'too_long' });
+  await assert.rejects(put({ name: '小陈', phone: '13911112222' }, false), { code: 'invalid_request' });
+  assert.deepEqual(await read(), { ...first, changed_at: null, check: false });
+  await put({ name: ' 小陈 ', phone: '139 1111 2222' });
+  const { changed_at, ...now } = await read();
+  assert.deepEqual(now, { name: '小陈', phone: '139 1111 2222', check: false });
+  assert.equal(new Date(changed_at!).toISOString(), changed_at);
+});
+
+test('404.7 · 没有填过紧急联系人的账号，手机上问起来答得清楚，App 不会当成登录失效，也不显示这一项', async t => {
+  const { phone } = await install(t);
+  const { client, ended } = phone();
+  const form = { user: `u${randomUUID().slice(0, 12)}`, password: 'sample-password' };
+  await client.enter('/register', { ...form, ...agreement });
+  assert.equal((await client.call<Conversations>('GET', '/conversations')).contact, undefined);
+  const contact = { name: '小林', phone: '+86 138 0000 0000' };
+  await assert.rejects(client.call('GET', '/contact'), { code: 'not_found', retry: false });
+  await assert.rejects(client.call('PUT', '/contact', { contact, agreed: true }), { code: 'not_found', retry: false });
+  assert.deepEqual(ended, []);
+});
+
 test('615.4 · 不开放注册的服务器答得清楚，App 不会当成登录失效', async t => {
-  const { phone } = await install(t, false);
+  const { phone } = await install(t, 'closed');
   const { client, ended } = phone();
   await assert.rejects(client.open('GET', '/register'), { code: 'not_found', retry: false });
   assert.deepEqual(ended, []);

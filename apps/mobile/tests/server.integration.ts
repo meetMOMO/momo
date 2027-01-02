@@ -122,6 +122,32 @@ test('611.2 · 断网、应答丢失、App 被关掉：没发出去的字还在�
   assert.equal(last.get().draft.text, '对了');
 });
 
+test('012.3 · 手机上开着会话时，在网页上写了说明又撤回：手机改选以前读到的是服务器现在的那份', async t => {
+  const { open, mine } = await install(t);
+  const chat = open();
+  chat.enter();
+  await until(() => chat.get().dataVersion);
+  chat.type('你好');
+  await chat.send();
+  const { reply_id } = await until(() => chat.get().replies[0]);
+  const shown = () => chat.get().replies[0]!.feedback;
+  const web = (method: string, body?: object) => mine.request(`/replies/${reply_id}/feedback`, method, body);
+  const written = { category: 'wrong_memory', note: '上次我说的是周四。', improve: true };
+  assert.equal((await web('PUT', written)).status, 200);
+  assert.equal(shown(), undefined);
+  const { category, note, improve } = (await chat.rated(reply_id))!;
+  assert.deepEqual({ category, note, improve }, written);
+  assert.equal(shown()?.note, written.note);
+  assert.equal((await web('DELETE')).status, 204);
+  // Coming back to the app does not tell it either.
+  chat.leave();
+  chat.enter();
+  await chat.read();
+  assert.equal(shown()?.note, written.note);
+  assert.equal(await chat.rated(reply_id), undefined);
+  assert.equal(shown(), undefined);
+});
+
 test('611 · 网页上忘掉、删除会话、停用登录，手机跟着变', async t => {
   const { open, mine, id, ended, drafts } = await install(t);
   await mine.request('/memory', 'PUT', { enabled: true });

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { EmergencyContact } from '@meetmomo/momo-contract/api';
+import type { EmergencyContact } from '@meetmomo/momo-contract';
 import type { Database, Transaction } from './index.js';
 import { iso } from './time.js';
 

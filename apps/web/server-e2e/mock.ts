@@ -1,7 +1,14 @@
 import type { Page } from '@playwright/test';
 import { signupNoticeVersion } from '@meetmomo/momo-contract';
-import type { EmergencyContact } from '@meetmomo/momo-contract/api';
-import type { AgentProfile, Channels, Conversations, NoticeState, Reply, Voices } from '@meetmomo/momo-contract';
+import type {
+  AgentProfile,
+  Channels,
+  Conversations,
+  EmergencyContact,
+  NoticeState,
+  Reply,
+  Voices
+} from '@meetmomo/momo-contract';
 
 // Two seconds of nothing, long enough to be seen playing.
 const silence = Buffer.alloc(44 + 2 * 48_000);

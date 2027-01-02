@@ -152,13 +152,8 @@ export const phoneRegister = registerRequest
   .extend(phoneOnly);
 export const appleLogin = appleStatement.extend(phoneOnly);
 export const appleRegister = phoneRegister.omit({ user: true, password: true }).extend(appleStatement.shape);
-// Another emergency contact, on the web page so far (MOMO-US-404). The same checks and the same yes as at signup.
+// Another emergency contact (MOMO-US-404). The same checks and the same yes as at signup.
 export const contactRequest = registerRequest.pick({ contact: true, agreed: true });
-// `check`: a backup came back that may hold an older one, and the person has not looked at it yet.
-export type EmergencyContact = z.output<typeof contactRequest>['contact'] & {
-  changed_at: string | null;
-  check: boolean;
-};
 export const handoffLogin = handoffRequest.extend(phoneOnly);
 export const switchRequest = z.strictObject({ enabled: z.boolean() });
 export const speechSwitch = z.strictObject({
@@ -392,6 +387,24 @@ export const operations: readonly Operation[] = [
     method: 'delete',
     path: '/sessions/:id',
     summary: '停用一个登录，也用来解绑小智设备',
+    answers: null,
+    errors: ['not_found']
+  },
+  {
+    id: 'emergency_contact',
+    method: 'get',
+    path: '/contact',
+    summary: '注册时填的紧急联系人。这是别人的姓名和电话，App 不要存。会话列表里没有 contact 的账号返回 not_found',
+    answers: { 200: answers.emergencyContact },
+    errors: ['not_found']
+  },
+  {
+    id: 'replace_contact',
+    method: 'put',
+    path: '/contact',
+    summary:
+      '换一个紧急联系人，规则和注册时一样。用户说过已经告诉对方并征得同意，才能发。恢复过备份的，内容不变也要发一次，算核对过',
+    body: contactRequest,
     answers: null,
     errors: ['not_found']
   },

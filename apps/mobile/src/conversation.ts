@@ -1,4 +1,4 @@
-import type { History, Reply } from '@meetmomo/momo-contract';
+import type { History, Reply, ReplyFeedback } from '@meetmomo/momo-contract';
 import { messageForDraft, reconcileDraft, type Draft } from '@meetmomo/momo-wording';
 import { Failure, told, type Client } from './client.ts';
 import { follow, type Marks } from './events.ts';
@@ -38,6 +38,8 @@ export function openConversation(client: Client, id: string, box: DraftBox, acco
     removed: false
   };
   let cursor = 0;
+  // Where the page began that each reply came with, to read it once more.
+  const pages = new Map<string, number>();
   // Whether everything from before is here.
   let whole = false;
   let reading: Promise<void> | undefined;
@@ -78,9 +80,11 @@ export function openConversation(client: Client, id: string, box: DraftBox, acco
           again = true;
           continue;
         }
+        const began = cursor;
         cursor = page.cursor;
         const known = new Set(view.replies.map(({ reply_id }) => reply_id));
         const fresh = page.replies.filter(({ reply_id }) => !known.has(reply_id));
+        for (const { reply_id } of fresh) pages.set(reply_id, began);
         const draft = view.draft.text ? reconcileDraft(view.draft, page) : view.draft;
         const arrived = whole ? fresh : [];
         whole = !page.more;
@@ -113,6 +117,11 @@ export function openConversation(client: Client, id: string, box: DraftBox, acco
     else show({ problem: error });
   }
 
+  // What somebody said about a reply, or took back (MOMO-US-012).
+  const said = (id: string) => view.replies.find(({ reply_id }) => reply_id === id)?.feedback;
+  const rate = (id: string, feedback?: ReplyFeedback) =>
+    show({ replies: view.replies.map(reply => (reply.reply_id === id ? { ...reply, feedback } : reply)) });
+
   return {
     id,
     get: () => view,
@@ -139,6 +148,17 @@ export function openConversation(client: Client, id: string, box: DraftBox, acco
     },
     type(text: string) {
       if (!view.sending) keepDraft({ ...view.draft, text, dataVersion: view.dataVersion });
+    },
+    rate,
+    // The same as the server has it now. No event tells that it was changed or taken back on the web page.
+    async rated(id: string) {
+      const before = said(id);
+      const { replies } = await client.call<History>('GET', `${path}/turns?after=${pages.get(id) ?? 0}`);
+      const there = replies.find(({ reply_id }) => reply_id === id);
+      if (!there) throw new Failure('not_found', false);
+      // Unless it was changed here meanwhile, which is newer.
+      if (said(id) === before) rate(id, there.feedback);
+      return there.feedback;
     },
     async send(): Promise<string | undefined> {
       if (view.sending || !view.draft.text.trim() || view.dataVersion === undefined) return;

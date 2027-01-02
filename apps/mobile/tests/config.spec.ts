@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 
 // MOMO-US-614: what a build that is handed out refuses.
@@ -37,6 +37,26 @@ test('614 · 发出去的版本只能连写明的 https 服务器', async () => 
       String(address)
     ).rejects.toThrow();
   await expect(build({ MOMO_APP_BUILD: '0' })).rejects.toThrow('MOMO_APP_BUILD');
+});
+
+// The router adds a page that the layout does not name, and anybody could open that one, by a link too.
+test('611 · App 的每一页都写明登录以后还是以前才打得开，设置、会话和通话都要登录', () => {
+  const app = new URL('../app/', import.meta.url);
+  const layout = readFileSync(new URL('_layout.tsx', app), 'utf8');
+  const groups = layout.matchAll(/<Stack\.Protected guard=\{stage === '(\w+)'(.*?)<\/Stack\.Protected>/gs);
+  const named = [...groups].flatMap(([, stage, pages]) =>
+    [...pages!.matchAll(/<Stack\.Screen name="([^"]+)"/g)].map(([, page]) => [page!, stage!] as const)
+  );
+  const pages = readdirSync(app, { recursive: true, encoding: 'utf8' }).flatMap(file =>
+    file.endsWith('.tsx') && file !== '_layout.tsx' ? file.replace('.tsx', '') : []
+  );
+  expect(named.map(([page]) => page).sort()).toEqual(pages.sort());
+  expect(named.flatMap(([page, stage]) => (stage === 'signed_in' ? [] : page)).sort()).toEqual([
+    'deleted',
+    'login',
+    'recover',
+    'signup'
+  ]);
 });
 
 test('614 · 开发版看名字就知道，不会和正式版弄混', async () => {

@@ -3,6 +3,7 @@ import {
   accessCopy,
   accountWording,
   agentCopy,
+  contactCopy,
   devicesCopy,
   displayCopy,
   memoryCopy,
@@ -32,6 +33,7 @@ export const protection = onServer(protectionWording)[language];
 export const access = accessCopy[language];
 export const signup = signupCopy[language];
 export const agreement = signup.notice;
+export const contact = contactCopy[language];
 export const agent = agentCopy[language];
 // The line that is always there follows who can read along (MOMO-US-503).
 export const noticeFor = (staff?: boolean) => (staff === undefined ? protection.notice : watchNotice(language, staff));
@@ -53,7 +55,10 @@ export const failed = ({ code, retry }: Failure) =>
       ...own.failures,
       ...own.apple.failures,
       ...own.watch.failures,
-      notice_changed: own.signup.noticeChanged
+      notice_changed: own.signup.noticeChanged,
+      unconfirmed: own.unconfirmed,
+      export_cancelled: memory.exportCancelled,
+      export_failed: memory.errors.exportFailed
     }) as Record<string, string>
   )[code] ?? (retry ? own.failures.busy : own.failures.refused);
 export const when = (time: string) => at(language, time);
