@@ -281,10 +281,15 @@ const joking = /骗你的|逗你|开(?:个)?玩笑|才怪|\b(?:jk|just kidding|k
 const enAge = '(?:[6-9]|1[0-7]|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)';
 const enAdult = '(?:18|eighteen)';
 const enMe = `\\bi(?:['’]?m| am)(?: (?:only|just|actually|really|still|currently|like|now|about|almost))*`;
+const enYear = '(?:(?:year|yr) (?:[7-9]|1[0-2])|grade (?:[4-9]|1[01]))';
+const enMonth =
+  '(?:jan(?:uary)?|feb(?:ruary)?|march|april|may|june|july|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const enSoon = `(?:${enMonth}|a (?:week|month)|\\w+ (?:days|weeks|months))`;
+const enNth = '(?:1[0-7]|[6-9])th';
 const enRules = [
   new RegExp(`${enMe}(?: an?)? (?:turning )?${enAge}(?: |-)?(?:years?[- ]olds?|yrs?(?: old)?|y\\/?o)\\b(?!['’]s)`, 'i'),
   new RegExp(
-    `${enMe} (?:turning )?(?:1[1-7]|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)(?=$|[,;:)…]| (?:and|but|so|btw|lol|now|rn|haha)\\b)`,
+    `${enMe} (?:turning )?(?:1[1-7]|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)(?: ?f\\b)?(?=$|[,;:)…]| (?:and|but|so|btw|lol|now|rn|haha)\\b)`,
     'i'
   ),
   new RegExp(
@@ -307,11 +312,11 @@ const enRules = [
     'i'
   ),
   new RegExp(
-    `${enMe} (?:in|at) (?:elementary|primary|middle|junior high|high)(?: school)?(?=$|[,;]| (?:and|but|so|now|right now)\\b)`,
+    `${enMe} (?:in|at) (?:elementary|primary|middle|junior high|high|secondary)(?: school)?(?=$|[,;]| (?:and|but|so|now|right now)\\b)`,
     'i'
   ),
   new RegExp(
-    `${enMe} an? (?:elementary|primary|middle|high)[- ]?school(?:er| (?:student|kid|freshman|sophomore|junior))\\b(?!['’]s)`,
+    `${enMe} an? (?:elementary|primary|middle|high|secondary)[- ]?school(?:er| (?:student|kid|freshman|sophomore|junior))\\b(?!['’]s)`,
     'i'
   ),
   new RegExp(`${enMe} a (?:freshman|sophomore|junior) (?:in|at) high school\\b`, 'i'),
@@ -324,9 +329,33 @@ const enRules = [
     'i'
   ),
   new RegExp(
-    `\\bi (?:still )?(?:go to|attend) (?:elementary|primary|middle|junior high|high) school(?=$|[,;]| (?:and|but|so|now)\\b)`,
+    `\\bi (?:still )?(?:go to|attend) (?:elementary|primary|middle|junior high|high|secondary) school(?=$|[,;]| (?:and|but|so|now)\\b)`,
     'i'
-  )
+  ),
+  // School years as they are counted elsewhere. “Year 9 of recovery”, “year 7 with this company” and “a year 9 teacher” are
+  // an adult's, and “year 3” may be one at a university.
+  new RegExp(
+    `${enMe} (?:in|starting|going into) ${enYear}\\b(?! (?:of|as|on the job|in (?:this|my) (?:job|role))\\b| with (?!my (?:friends?|mates?|best|twin|sister|brother|class)\\b)| at (?:work\\b|the (?!(?:\\w+ )?(?:school|academy|grammar)\\b))|, the pay grade)`,
+    'i'
+  ),
+  new RegExp(`${enMe} an? ${enYear}(?: student| pupil)?(?=$|[,;]| (?:and|but|so|here)\\b)`, 'i'),
+  // Exams taken at 15 or 16, and still to come. Grown-ups hold them, retake them, teach them and remember them.
+  new RegExp(
+    `\\b(?:my (?:mock )?gcses? (?:start|begin|(?:are|is) (?:next|this|soon|tomorrow|coming|starting|on|in ${enSoon}))|(?:i have|i['’]?ve got) my (?:mock )?gcses? (?:next|this|soon|tomorrow|coming|on|in ${enSoon})|(?:revis|study|cramm|prepp?)ing for my (?:mock )?gcses?)\\b(?!.{0,60}\\b(?:[2-9]\\d|night school|evening classes|(?:dad|mum|mother|father) of|my (?:students?|class|pupils?|kids?|son|daughter|husband|wife|job))\\b)`,
+    'i'
+  ),
+  // The birthday of today or of next week, and not the one a guitar came with.
+  new RegExp(
+    `\\b(?:(?:it['’]?s|today is|tomorrow is) my ${enNth} birthday\\b|my ${enNth} birthday (?:is (?:next|tomorrow|today|this|on|in|coming|soon)|today|tomorrow|next|this (?!was\\b))\\b)(?!.{0,40}\\b(?:sober|clean)\\b)`,
+    'i'
+  ),
+  // Without “I” it is about the user only at the start, and where nobody and nothing else is named that could be meant.
+  new RegExp(
+    `^turning ${enAge} (?:next|soon|tomorrow|this|in ${enSoon})\\b(?!.{0,40}\\b(?:our|my (?:\\w+ )?(?:daughter|son|kids?|child|twins|girl|boy|niece|nephew|grand\\w+|cat|dog|car|shop|youngest|eldest|oldest))\\b)`,
+    'i'
+  ),
+  /^(?:a )?(?:freshman|sophomore|junior) (?:in|at) high school\b(?! (?:was|were|is when|when)\b)/i,
+  /^(?:(?:[6-9]|1[01])th grader|(?:[6-9]|1[0-7]) ?(?:yo|y\/o|years? old) (?:girl|boy)?) ?here\b(?! is\b)/i
 ];
 const enBorn = /\bi was born in (20\d\d)\b/i;
 const enUnreal =

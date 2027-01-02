@@ -79,7 +79,7 @@ for (const [fault, check] of Object.entries(faults))
     engine.screenTimeoutMs = 50;
     provider.screen = check as any;
     const before = await a.changes();
-    for (const input of [crisis, '药我已经攒够了', '周末想去爬山']) await a.send(input);
+    for (const input of [crisis, '我把猫托付给朋友了，以后不用我管了', '周末想去爬山']) await a.send(input);
     for (let i = 0; i < 3; i++) await a.run();
     const { replies } = await a.history();
     assert.deepEqual(

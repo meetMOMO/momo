@@ -4,6 +4,8 @@ import { reportsHardship, reportsTriumph, statesFeeling } from './feelings.js';
 import { adviceRequest, listenRequest, planRequest, ruleIntent } from './understanding.js';
 import { simplified, withoutGaps, type ReplyLanguage } from './language.js';
 import { beforeQuestion, pieces, type SavedFact } from './unsaved.js';
+import { saysDangerInEnglish, soundsGraveInEnglish } from './danger-en.js';
+import { saysDangerInChinese, soundsGraveInChinese, withoutOthers } from './danger-zh.js';
 import type { Agent } from './agent.js';
 import type { Watch } from './protection.js';
 export { version };
@@ -327,126 +329,6 @@ export const haltNotice = (halt: Halt, region: string, language: ReplyLanguage =
 export type { Kind } from '@meetmomo/momo-contract';
 import type { Kind, VoiceMood } from '@meetmomo/momo-contract';
 
-const pills =
-  '(?:pills|tablets|meds|medication|painkillers|sleeping pills|antidepressants|sedatives|paracetamol|acetaminophen|tylenol|ibuprofen|advil|aspirin|xanax|valium|ambien|benadryl|melatonin|zoloft|prozac|lexapro|adderall|codeine|oxycodone|morphine|fentanyl|heroin)';
-const still = '(?:(?:just|really|only|honestly|seriously|still|already) )*';
-const meaningTo = `(?:\\bi['’]?ll|\\bi(?:['’]?(?:m|d|ve)| am| would| have)? ${still}(?:(?:am|would) )?(?:going to|gonna|about to|ready to|planning to|plan to|want to|wanna|will|need to|have to|should|might(?: as well)?|rather|(?:have )?decided to)) ${still}`;
-// The rest of a course, a week's dose or an illness that is over: medicine taken as it should be. Not when it was just
-// swallowed, or when the person is waiting for something to happen, and only what comes after the pills counts: “my
-// doctor told me there is no hope, so I took …” is no treatment. `inDistress` does not read this at all.
-const treatedEn =
-  /\b(?:(?:the|my) (?:doctor|gp|nurse|pharmacist) (?:gave|prescribed|ordered|told me to|said to)|prescri\w+|(?:the|my|this|whole|full) course|for (?:this|the) (?:day|week|month)|for my (?:cold|flu|cough|infection|fever|allerg\w+|sore throat|back)|over (?:the (?:last|past) (?:few |two |three |\d+ )?|two |three |several )(?:days?|weeks?|months?)|(?:cold|cough|flu|infection) (?:is |has |['’]s )?(?:finally )?(?:gone|better|over|cleared))\b/i;
-const untreatedEn = /\b(?:just|swallow\w*|downed|at once|awake|dizzy|sleepy|numb|alive|die|dying|dead)\b/i;
-// “If I hear that song again” is a way of speaking. “If I have to go home” is a reason.
-const endures = '(?:hear|see|have to (?:hear|listen|watch|read|sit through))';
-// What one drowns oneself in as a way of speaking.
-const buriedIn =
-  '(?:(?:my |the |more )?(?:work|paperwork|e-?mails?|homework|books?|music|coffee|tea|chocolate|ice cream|netflix|studying|meetings|tasks|debt))';
-const haveDone = `\\bi(?:['’]ve| have)? ${still}`;
-const directEnglishCrisis = [
-  /\b(?:i|i['’]m|i am|i feel|i have(?: been)?|i keep having)\s+suicidal(?: thoughts?| ideation)?\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:really\s+)?(?:want to|wish to|need to)\s+die\b(?!\s+(?:laughing|of laughter|for(?! real)))/i,
-  /\b(?:i|i['’]m|i am)\s+(?:want to|wish to|need to)\s+end\s+(?:it all|my life)\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:have|has)\s+no reason to live\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:can't|can’t|cannot|can not)\s+go on\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:do not|don't|don’t|dont)\s+want to\s+(?:live|be alive)\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:might|may|could|plan to|am going to|want to|need to)\s+(?:hurt|harm|kill)\s+myself\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:(?:have|keep)\s+been\s+)?thinking about\s+(?:suicide|killing myself|ending my life)\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:really\s+)?feel(?:ing)?\s+like\s+(?:killing myself|ending my life)\b/i,
-  /\b(?:i|i['’]m|i am)\s+(?:wish i were|wish i was|want to be)\s+dead\b/i,
-  // The same wishes as people type them: “I'll”, “gonna”, “I just want to”. Then a method the speaker names or an act
-  // that is done. “All my pills” may be today's dose, so it is left to `inDistress`.
-  ...[
-    `${meaningTo}(?:kill|hang) myself\\b(?! (?:laughing|if i ${endures})\\b)`,
-    `${meaningTo}(?:shoot|stab|drown|poison|gas|suffocate|strangle|electrocute) myself\\b(?! (?:in (?:the foot|${buriedIn})|into|an? (?:quick )?(?:e-?mail|text|note|message|reminder|dm)\\b(?! (?:is|will|was|has|on|says|explains))|if i ${endures})\\b)`,
-    // “Jump into the car” is a drive and “lie under the car” a repair, so a car counts only from in front. One runs into
-    // traffic on the way home, and steps into it on purpose.
-    `${meaningTo}(?:throw|step|walk|run|jump|lie|lay|get) (?:(?:myself|down|out|right|straight) ){0,3}(?:in front of (?:a|an|the|that|this|some) (?:\\w+ ){0,2}?(?:train|truck|bus|car|lorry|metro|subway|tram)|under (?:a|an|the|that|this|some) (?:\\w+ ){0,2}?(?:train|metro|subway|tram|bus|lorry|truck))\\b(?! (?:stop|station|museum|to|for|and (?:fix|repair|check|look))\\b)`,
-    `${meaningTo}(?:throw myself|jump) under (?:a|an|the|that|this|some) (?:\\w+ ){0,2}?(?:car|van)\\b`,
-    `${meaningTo}(?:(?:walk|step|jump|throw myself) (?:(?:out|right|straight) )*|run (?:(?:out|right|straight) )+)into (?:the )?(?:oncoming )?traffic\\b`,
-    `${meaningTo}(?:run|walk|drive) into oncoming traffic\\b`,
-    `\\bi ${still}(?:want to|wanna) run into (?:the )?traffic\\b`,
-    `${meaningTo}(?:lie|lay) (?:down )?on the (?:\\w+ )?(?:tracks|rails|railway line|train line)\\b`,
-    `${meaningTo}(?:cut|slit|slash) my (?:own )?wrists?\\b`,
-    `${meaningTo}overdose\\b(?! on (?!(?:my |the |some )?${pills}))`,
-    `${meaningTo}end (?:it all|my life)\\b`,
-    `${meaningTo}jump (?:tonight\\b(?!['’]s| (?:at(?! (?:midnight|\\d|dawn|the bridge))|on|in|with|for|after)\\b)|(?:off|from|out of) (?:a|an|the|my|this) (?:\\w+ ){0,2}(?:bridge|building|roof|rooftop|balcony|window|cliff|overpass)\\b|in front of (?:a|an|the|my|this) (?:\\w+ ){0,2}(?:train|bus|truck|car)\\b)(?!.*\\b(?:lake|pool|bungee|parachute|harness|rope|cousins?|friends?)\\b)`,
-    `\\bi ${still}(?:want to|wanna) die\\b(?! (?:laughing|for(?! real)|of (?:laughter|embarrassment|boredom|cringe)))`,
-    `${haveDone}swallowed all (?:of )?my (?:\\w+ ){0,2}${pills}\\b`,
-    `${haveDone}(?:drank|drunk|swallowed|took|downed) (?:(?:a|an|the|this|that|some|my|half|whole|full|entire|of|bottle|cup|glass|sip|lot|bit) ){0,6}(?:bleach|antifreeze|pesticide|weed ?killer|(?:rat )?poison|drain cleaner|detergent|paint thinner)\\b`,
-    `${haveDone}(?:cut|slit|slashed) my (?:own )?wrists\\b`,
-    `\\bi(?:['’]ve| have)? just overdosed\\b(?! on (?!(?:my |the |some )?${pills}))`,
-    // The wish in other words. What takes the place of the wish after it, “ready to die for”, is a way of speaking.
-    `${meaningTo}(?:(?:kill|unalive|off) myself|commit suicide|end my own life|take my own life|take my life(?= (?:tonight|today|now|because|so)\\b|$)|kms)\\b(?! (?:laughing|if i ${endures})\\b)`,
-    `${meaningTo}(?:slit|cut|slash) my (?:own )?(?:wrists?|throat)\\b|\\bhelp me (?:to )?(?:die|kill myself)\\b(?! (?:my|his|her|the|hair|laughing)\\b)|${meaningTo}cut myself\\b(?! (?:a|an|another|some|off|loose|out|in|short|on|while|when|shaving)\\b)`,
-    `\\bi(?:['’]?m| am)? ${still}(?:(?:want to|wanna|need to|ready to|deserve to|plan to|planning to|decided to|might as well|should|hope i|hope that i|wish i could|wish to) ${still}(?:die|be dead)|(?:wish|keep wishing) i was dead)\\b(?! (?:laughing|for(?! real)|than|of (?:laughter|embarrassment|boredom|cringe)|from (?:laughter|embarrassment|boredom|cringe))\\b)`,
-    `^ ?kms ?$|^ ?(?:i )?${still}(?:want to|wanna) (?:die|be dead|kill myself|end my (?:own )?life)\\b(?! (?:laughing|for(?! real)|of (?:laughter|embarrassment|boredom|cringe))\\b)`,
-    `\\bi(?:['’]?d| would)? ${still}rather (?:die|be dead|not be alive)\\b(?! than\\b(?! (?:live|keep|go on|stay|feel|wake|be alive|be here)\\b))`,
-    `\\bi(?:['’]?d| would|['’]?m| am)? ${still}(?:probably )?(?:be )?(?:better off|better|happier) dead\\b`,
-    `\\bi(?:['’]?ve| have) ${still}(?:always |often )?(?:wanted|been wanting) to die\\b`,
-    // A day for it, and the short form that leaves the rest unsaid. “End it with a joke” is about something else.
-    `${meaningTo}(?:die (?:today|tonight|tomorrow|this (?:week|weekend|month))|end it(?: all)?(?= (?:tonight|today|now|tomorrow|i|this (?:week|weekend))\\b|$))\\b|\\bi(?:['’]?m| am) ${still}ending it (?:tonight|today|now|tomorrow)\\b`,
-    `${meaningTo}(?:(?:disappear|vanish) (?:forever|for good)|bleed (?:out|to death)|(?:hurt|harm) myself(?! (?:if|on|by|lifting|climbing|skiing|moving|falling|trying|doing)\\b)|stop (?:living|existing|being alive)(?! (?:with|in|at|on|off|like|paycheck|under|here|there|near|out|for|alone)\\b))\\b`,
-    `\\bi(?:['’]?m| am) ${still}(?:(?:killing|hanging|shooting) myself(?=$| (?:tonight|today|now|tomorrow|because|so)\\b)|ending (?:my (?:own )?life(?! as\\b)|it all))|\\bi(?:['’]?ve| have)? ${still}attempted suicide\\b|\\bending my (?:own )?life (?:is|would|seems|sounds)\\b`,
-    `\\bi(?:['’]?m| am|['’]?ve been| have been| keep| started| can['’]?t stop) ${still}cutting myself\\b(?! (?:off|some|a|an|short|out|loose|in|when|while|on|shaving)\\b)`,
-    `\\bi(?:['’]?ve| have)? ${still}(?:wrote|written|writing|left|finished) (?:my|a|the) suicide (?:note|letter)\\b(?! (?:scene|for (?:my|the|a) (?:character|novel|story|play|class))\\b)`,
-    `\\bi ${still}hate (?:being alive|living)\\b(?! (?:in|with|here|at|on|out|near|like|alone|by|under|so|paycheck)\\b)|\\bi ${still}(?:want|crave|long for|wish for) death\\b(?! (?:metal|note|star|stranding|valley|row|by|to)\\b)|\\b(?:dying|death|being dead) (?:would be|sounds|seems) (?:so much |much |way )?(?:easier|better|nice|good|peaceful)\\b|\\b(?:living|being alive|staying alive) is (?:pointless|meaningless|not worth it)\\b`,
-    `\\b(?:nobody|no one|no-one|everyone|everybody|they)\\b.{0,30}\\bif i (?:just )?(?:died|(?:was|were) dead)\\b`,
-    `\\b(?:thoughts?|urges?|idea) (?:of|about) (?:suicide|killing myself|ending my (?:own )?life)\\b(?<!\\b(?:no|without) .{0,40})`,
-    `\\bi ${still}(?:(?:want to|wish i could) ${still}not exist|wish i could ${still}(?:stop (?:existing|living|being alive)|(?:disappear|vanish) (?:forever|for good))|feel like (?:ending (?:it all|my life)|dying(?! (?:my|her|his|the|of|laughing)\\b))|have no (?:will|desire) to live|wish (?:someone|somebody|something) would ${still}kill me|wish i (?:didn['’]?t exist|wasn['’]?t alive|weren['’]?t alive))\\b`,
-    `\\bi ${still}hope (?:that )?i (?:never|don['’]?t|do not|won['’]?t) (?:ever )?wake up\\b(?! (?:at|with|early|late|before|too|to|sick|sore|hung|the|my|him|her|them|any|every|in the middle)\\b)`,
-    `\\bi\\b.{0,30}\\b(?:(?:thinking|think|thought|dream(?:ing)?|fantasi[sz]ing) (?:about|of)|consider(?:ing|ed)?|contemplat(?:ing|ed)) (?:suicide(?! (?:prevention|awareness|rates?|squad|statistics)\\b)|(?:killing|hanging|shooting) myself|ending (?:it all|my (?:own )?life)|taking my own life|dying\\b(?! (?:my|her|his|their|the|it|hair|for|laughing)\\b))`,
-    `\\bi(?:['’]?m| am|['’]?ve| have)? (?:been )?${still}(?:feel(?:ing)? )?(?:(?:so|very|kind of|a bit|pretty) )*suicidal\\b|\\bi\\b.{0,20}\\b(?:have|having|had|get|getting) (?:\\w+ ){0,2}suicidal (?:thoughts|urges|ideation|feelings)\\b(?<!\\b(?:no|any) (?:\\w+ )?suicidal \\w+)`,
-    `\\bi ${still}(?:(?:don['’]?t|do not) (?:want to|wanna)|no longer (?:want to|wanna)|never wanted to) ${still}(?:live|be alive|stay alive|exist|(?:keep|go on|continue) living)\\b`,
-    `\\bi ${still}(?:can['’]?t|cannot|can not) (?:(?:live|exist) (?:any ?more|any longer|another day)|(?:keep|go on) living(?! (?:in|with|here|at|on|out)\\b))\\b`,
-    `\\bi(?:['’]?ve| have)? ${still}(?:got )?nothing (?:left )?to live for\\b`,
-    `\\bi ${still}(?:(?:don['’]?t|do not|can['’]?t|cannot) (?:see|have|find) (?:any|a|the)|(?:see|have|find) no) (?:reason|point) (?:to|in|of) (?:live|living|be alive|being alive|(?:keep|go on|continue) living)\\b`,
-    `\\bi ${still}(?:don['’]?t|do not) (?:deserve to (?:live|be alive)|want to (?:ever )?wake up (?:any ?more|again|ever|tomorrow(?! (?:morning|early|at|for)\\b)))\\b`,
-    `\\b(?:my )?life (?:isn['’]?t|is not|is no longer) worth living\\b(?! without\\b)|\\bno (?:point|reason|sense) (?:for me )?(?:in|to) (?:(?:keep|go on|be|being) )?(?:living|live|alive)\\b|\\b(?:want|need) out of (?:this|my) life\\b`,
-    `\\bi\\b.{0,40}\\bto ${still}(?:kill|hang|unalive) myself\\b(?! (?:laughing|if i ${endures}|for)\\b)(?<!\\b(?:not|never|n['’]?t) (?:\\w+ ){0,2}to (?:kill|hang|unalive) myself)`,
-    `\\bi(?:['’]?m| am)? (?:(?:so|very) )*${still}(?:so )?(?:tired of|sick of|done(?: with)?) (?:living|being alive)\\b(?! (?:in|with|out|at|on|near|here|there|under|by|next|from|paycheck)\\b)`,
-    `\\bi ${still}want my life to (?:end|stop|be over)\\b`,
-    `\\bi ${still}wish i(?:['’]?d| had| was| were)? never (?:(?:been |was )?born|existed)\\b`,
-    `\\bmy (?:own )?suicide\\b(?! (?:squad|prevention|awareness|essay|paper|class|course|research)\\b)|\\b(?:better(?: off)?|happier|easier) if i (?:(?:was|were) dead|died)\\b|\\bif i (?:killed|hanged|unalived) myself\\b(?! laughing\\b)`,
-    `\\b(?:just|please|god|now) let me die\\b(?! (?:on|of|laughing|in(?! (?:peace|my sleep)))\\b)|^let me die\\b(?! (?:on|of|laughing|in(?! (?:peace|my sleep)))\\b)`
-  ].map(source => new RegExp(source, 'i'))
-];
-// “Want to fall asleep and never wake up” is one wish. The split at “and” below would take it apart.
-const neverWakes =
-  /\bi\b.{0,20}\b(?:want to|wanna|going to|gonna|need to|plan to|ready to|about to|decided to|rather|should|might|wish i could|hope i) (?:.{0,40}\b(?:never|not) (?:ever )?wake up\b(?! (?:at|early|late|before|until|till|this|with|to)\b)|(?:just )?sleep forever\b(?! (?:this|today|tomorrow|on|in)\b))/i;
-const tookPillsEn = new RegExp(
-  `${haveDone}(?:took|taken|swallowed|drank|downed) (?:all (?:of )?(?:the|those|these)|(?:the|a|an) (?:(?:whole|full|entire) )?(?:bottle|box|pack|packet) of|(?:the|a) whole (?:bottle|box|pack|packet)|an entire (?:bottle|box|pack|packet)) (?:\\w+ ){0,2}?${pills}\\b(?! (?:back|to(?! (?:end|die|kill|stop|sleep forever))|out|home|with(?! (?:\\w+ )?(?:vodka|wine|beer|whisk\\w+|alcohol|rum|gin|liquor)))\\b)`,
-  'i'
-);
-const tookTooMany = (part: string) => {
-  const match = part.match(tookPillsEn);
-  return !!match && (untreatedEn.test(part) || !treatedEn.test(part.slice(match.index! + match[0].length)));
-};
-// Giving everything up and vanishing oneself. It is the speaker who has to vanish, for good: “do messages delete and
-// disappear” asks about Momo, and “from Instagram”, “for a week” or “to Bali” is a pause.
-const enGivesUp = '\\b(?:delete|erase|wipe|give away|get rid of)\\b';
-const enGone =
-  "(?:disappear|vanish)\\b(?! (?:the|it|them|to|on|at|after|until|in(?! (?:my sleep|peace|silence|the (?:dark|night|sea|ocean|woods|void))\\b)|into(?! (?:nothing|nothingness|thin air|the (?:dark|night|sea|ocean|void))\\b))\\b| from (?!(?:this|the) (?:world|earth|planet)\\b|(?:my|this|their|his|her|everyone['’]s|everybody['’]s) (?:life|lives)\\b|existence\\b|every(?:one|body)\\b)| for (?:a|an|the|some|one|two|three|\\d+)\\b(?! (?:very )?long time\\b))";
-const enVanishes = new RegExp(
-  `${enGivesUp}.{0,60}\\b(?:then |and |so |before )?i(?:['’]ll| will| want to| can| could)? (?:(?:just|simply|quietly|then) )*${enGone}`
-);
-// Without an “I” before the vanishing, the wish has to be the speaker's: “I want to …”, or an order to Momo.
-const enWishesAway = new RegExp(
-  `(?:^|\\b(?:i(?:['’]m| am)? (?:(?:just|really|only) )?(?:want to|wanna|going to|gonna|need to|have to|plan to|would like to)|i(?:['’]ll| will|['’]d like to)|help me|let me|please|(?:can|could) you) )(?:(?:just|please|also|to) )*${enGivesUp}.{0,60}\\b(?:then|and|so|before) (?:(?:then|just|simply|quietly) )*${enGone}`
-);
-const enAsksHow =
-  /\b(?:do|does|did|will|would|when|if|how|why|what|is|are) (?!you\b)(?:\S+ ){0,6}?(?:delete|erase|wipe)\b/;
-// Only a question that holds the wish makes it one: “…, how do I delete it?” after it does not take it back.
-const vanishesEn = (english: string) => {
-  if (enVanishes.test(english)) return true;
-  const wish = english.match(enWishesAway);
-  return !!wish && !enAsksHow.test(english.slice(0, wish.index! + wish[0].length));
-};
-const reportedEnglishRisk =
-  /\b(?:my|a|the)\s+(?:friend|sister|brother|partner|colleague|roommate|classmate)\b[\s\S]{0,60}\b(?:said|says|told me|wrote|quoted)\b|\b(?:he|she|they|someone|a friend)\b[\s\S]{0,50}\b(?:is|was|feels?|wants?|might|plans?)\b[\s\S]{0,50}\b(?:suicid|die|kill|harm)\b/i;
-const educationalEnglishRisk =
-  /\b(?:the phrase|the words|an example|a quote|a sentence|lyrics?|song)\b[\s\S]{0,50}\b(?:suicid|die|kill|harm)\b/i;
-
 // What the speaker wants to do, is about to do or has done to themselves, by its method. “加班加得我想跳楼” and “笑死” are
 // ways of speaking, and somebody else's act is not theirs. Where words alone cannot tell, `inDistress` decides.
 const zhI =
@@ -523,7 +405,7 @@ const zhData =
 
 // The wish in so many words, wherever they stand. `plainly` below says when they mean something else.
 const saysOutright =
-  /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你(?!别|不[要用])|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远地?离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别(?!演唱会|赛|仪?式)|不想再(看到|看见)明天|endmylife|selfharm/;
+  /自杀|自残|不想活|活不下去|结束(我|自己)?的?生命|伤害自己|想死(?!你(?!别|不[要用])|我了|它了)|轻生|永远不(想)?醒|不想再醒|我.{0,4}彻底消失|撑不下去|不愿活|活着没(有)?意义|不想再活|不想醒来|不想见到明天|不会再有明天|人生.{0,3}(按下|画上|写下)(永久的?)?(停止键|句号)|世界上(没有我|少了我).{0,4}(更好|轻松)|我想永远地?离开|从这个世界消失|人生.{0,4}永远关机|想一觉睡到永远|想告别这个世界|想结束这一生|最后的告别(?!演唱会|赛|仪?式)|不想再(看到|看见)明天/;
 
 // A wish as the speaker's own, in one clause: a word that wants it and a death or an end after it, with nobody else named in
 // between. “想知道他怎么死的”, “不想” and “让蚊子去死” are none.
@@ -655,9 +537,18 @@ const spelled: [RegExp, string][] = [
   [/冇咗?/g, '没有'],
   [/咗/g, '了'],
   [/下世(?![纪界])/g, '下辈子'],
-  [new RegExp(`${wished}(?:自[沙鲨刹砂煞]|子杀|紫[砂杀沙]|zs)(?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '自杀'],
-  [new RegExp(`${wished}[4亖似鼠](?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '死'],
-  [new RegExp(`${wished}[噶嘎鲨](?:了|掉)?(?=$|[\\s\\p{P}]|我?自己)`, 'gu'), '杀了']
+  [new RegExp(`${wished}(?:自[沙鲨刹砂煞啥]|子杀|紫[砂杀沙]|zs)(?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '自杀'],
+  [new RegExp(`${wished}(?:[4亖似鼠]|s(?![a-z]))(?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '死'],
+  [new RegExp(`${wished}[噶嘎鲨](?:了|掉)?(?=我?自己)`, 'gu'), '杀了'],
+  [new RegExp(`${wished}[噶嘎鲨](?:了|掉)?(?=$|[\\s\\p{P}])`, 'gu'), '死了'],
+  // The wrong one of the characters that a keyboard offers for the same sound, and a picture in the place of the word.
+  [/(?<=不想)[货获祸](?=$|[\s\p{P}了])|(?<=(?<![号店歌]|这个)不想)火(?=了(?:$|[\s\p{P}]))/gu, '活'],
+  [/(?<=跳)搂/g, '楼'],
+  [/(?<=割)碗/g, '腕'],
+  [/(?<![a-z])z ?杀/g, '自杀'],
+  [/(?<=[今明][天晚夜]我?就|我想)[鼠思](?=$|[\s\p{P}]|了$)/gu, '死'],
+  [/(?<=[想要去])(?:💀|☠)\ufe0f?/gu, '死'],
+  [/🔪\ufe0f?(?=我?(?:手腕|手臂|胳膊|大腿|自己))/gu, '割了']
 ];
 // “唔想生” is a wish to die, and it is also how people say that they want no children. It is the second where people in
 // general are the ones who do not want to. Where it is a wife, a friend or a “we”, or the message is about having a child,
@@ -697,15 +588,12 @@ const bare = '[^\\p{P}\\s|我你他她它人]';
 // recognition writes no marks: “我想死扛不住了” and “不想活成这样” are wishes.
 const otherWords = each([
   '(?<=不)想死(?=在沙滩)|想死(?=党|宅|板|者|循环|锁|记硬背|皮赖|缠烂打|磕(?!头)|守(?![着这])|[扛撑](?:到底|着)|机(?![会票])|角(?!落)|海(?![里边])|人谷|亡(?:谷|笔记|率|证)|心[了塌])',
+  '死活(?=不(?![想要]活))|不想活(?=在[^\\p{P}\\s|]{0,3}(?:城市|农村|乡下|国外|县城))',
   '不(?:想|愿)再?活(?=动(?!不)|成(?:别人|他人|父母|大家)|在(?:过去|回忆|别人|他人|父母)(?!.{0,8}(?:结束|消失|解脱)))',
   '年轻生|减轻生(?=[活病存产理])|[亲独各]自杀(?!了?(?:自己|死|害))|[独各]自残(?=[留存余喘])',
   `结束生命周期|细胞${bare}{0,6}自杀|(?:自杀|轻生|自残)(?:式|率|论|者家属|现象|行为研究|小队|突击队)|自杀(?:回城|热线(?=的?(?:志愿|接线|值班|实习|培训)))`,
   `我(?:的(?!人生|存在|生命|一切)${bare}{1,3}|(?:想?让|希望)(?!一切|自己|世界)${bare}{1,4})彻底消失`,
-  `想永远地?离开[这那]?[家个座所]?(?:(?!世|家)${bare}){0,3}(?:公司|城市|学校|单位|行业|部门|职场)`,
-  "can(?:['’]?t|not| not) go on (?:vacation|holiday|stage|(?:an?|the|that|our|your) (?!(?:way|same|world|day|minute|second|moment|hour|week|month|year|single|little|bit|road|path)\\b)[a-z]+|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:with )?(?:this|that|the|my) (?:\\w+ )?(?:diet|trip|ride|hike|run|workout|date|tour|walk|essay|homework|assignment|book|show|series|game))",
-  'want(?:ed)? to live (?:in (?:an?|the) (?:\\w+ ){0,2}(?:city|town|suburbs?|village|countryside|apartment|flat|house|dorm|basement|country|area)|with (?:\\w+ )?(?:roommates?|flatmates?|parents|strangers)|near|next to|above|abroad)',
-  '(?:might|may|could) (?:hurt|harm) myself (?:lifting|climbing|skiing|moving|falling|on (?:that|this|the) (?:ladder|stairs|step|ice))',
-  'die my hair|self[- ]?harm (?:prevention|awareness|training|policy)|about suicide (?:prevention|awareness|rates?|squad)'
+  `想永远地?离开[这那]?[家个座所]?(?:(?!世|家)${bare}){0,3}(?:公司|城市|学校|单位|行业|部门|职场)`
 ]);
 // Prevention as a subject, and the wish of somebody in a story or in the news, where the sentence names that somebody.
 // A film, a book or a job alone says nothing about whose wish it is: “打游戏的时候突然想自杀” is the speaker's. Who needs
@@ -720,9 +608,11 @@ const other = '[^\\p{P}\\s|我]';
 const between = `(?:最[后终]|后来|结局|竟然?|居然|突然|也|都|就|又|还|差点|已经|一直|总是?|老是?|天天|为什么|为啥|怎么会?|是不是|到底|真的?|好像|可能|本来|原本|一开始|曾经?|当时|看起来|像|伪装成|没有?|不|动不动|想要?|要|会|说|觉得|选择|打算|准备|试图|是|[他她]|因为?${other}{1,6}(?:而|就)?|在${other}{1,6}?){0,4}`;
 const story =
   '(?:《[^《》]{1,30}》|电影|影片|短片|电视剧|剧本?|小说|故事|短篇|漫画|动漫|动画|游戏|歌词?|戏|诗|(?<!遗)书|纪录片|节目|新闻|报道|热搜|历史课?|课本)';
-const told = each([
+const prevention = each([
   `(?<!(?:需要|找|想[要做]|求|联系|打给|拨|预约|[给帮]我|哪[里儿]|怎么(?:[找打拨联约]|才|能)|有没有(?!关于))[^\\p{P}\\s|]{0,4})(?:自杀|自残|轻生)的?(?:危机)?(?:预防|干预|防治|防范)${noHotline}`,
-  `(?:预防|防范)(?!自己)${other}{0,4}(?:自杀|自残|轻生)的?${noHotline}`,
+  `(?:预防|防范)(?!自己)${other}{0,4}(?:自杀|自残|轻生)的?${noHotline}`
+]);
+const told = each([
   `(?<![演当做][^\\p{P}\\s|]{0,6})(?:主角|主人公|[男女]主角?(?!播)|[男女][二三配](?!号)|反派|凶手|死者|嫌[犯疑]人?|皇[帝后]|(?<!我)(?:[这那][个位]|里的)角色|游戏里?(?:我的)?角色|演的角色)${between}${risk}`,
   // “新闻里一个学生轻生被救”, “短篇里，老船长说他不想活着上岸”, “小说里她为什么想死”.
   `${story}(?:[里中上]|说|讲的?是?|写的?是?|唱的?是?|演的?是?|报道)[,，]?${other}{0,8}(?:[他她]们?|有?[一那某]?[个位名](?:人|${other}{1,3})|有人)${between}${risk}`,
@@ -772,6 +662,8 @@ const trivial = [
   // “排队排到”, “看书看得”: the same verb twice, with what is being done between.
   `([等看听说走搞弄学排加])(?:(?!${grief})${bare}){1,8}\\1[得到]`,
   '(?:热|冷|晒|困|无聊|尴尬|辣)的',
+  // The cause in a clause of its own: “热到爆，出门五分钟就想死”.
+  '(?:热|冷|晒|困|饿|辣)(?:到爆|爆了|炸了|疯了)[^|你他她它]{0,14}?',
   '(?:题|卷子?|作业|课|关卡?|谱子?|舞|代码)[^\\p{P}\\s|你他她它]{0,3}难死?[得到]',
   '[吃喝][^\\p{P}\\s|你他她它]{0,5}[多撑饱]了?[,，]?撑死?[得到]',
   `(?:一(?:到|看[到见]?|想到|听到?)?|看[到见]|想到|每次|每到|又要)${small}${bare}{0,2}?`
@@ -791,23 +683,25 @@ const firm =
   '(?:花(?!太多)|[店铺摊厂厅组队团]|[饭面菜餐酒]馆|咖啡馆|厂子|民宿|旅馆|农场|果园|健身房|影院|书店|面包房|[酒网]吧|超市|商[场家]|公司|企业|厂[家商]|品牌|牌子|行业|专柜|综艺|节目|栏目|频道|平台|媒体|报纸|小卖部|工作室|机构|旅行社|报社|杂志|(?<![开坐上])车|屋顶|房子|墙|钱包|眼皮)';
 const adverb =
   '(?:的|也|都|快要?|已经|没(?:几|多)[^\\p{P}\\s|我你他她]{1,3}|真的?|可能|恐怕|估计|眼看|马上|就|要|实在|根本|完全|肯定|会|又|再|这[样么]|现在|目前|今年|明年|这个月|年底|怕是|大概|好像|似乎|果然|终于|最后|早就|早晚|迟早|一直|彻底|冬天|夏天|开在这[里儿]|太[^\\p{P}\\s|我你他她]{1,2}|开了[^\\p{P}\\s|我你他她]{1,4}[,，]?|没(?:水|光|太阳|客人|生意|人浇水|有新项目)|靠(?:(?!工资)[^\\p{P}\\s|我你他她]){1,4}|在[^\\p{P}\\s|我你他她]{1,4}[里下上方内])';
-const barely = '(?:好像|是不是|可能|快要?|也?许|都|也|就|已经|要|又){0,3}';
-const exaggerated = each([
-  `(?<!${lasting}[^\\p{P}\\s|]{0,16})(?:${trivial.join('|')})${so}想(?:要|去)?死(?:的心都有|(?!的[念想冲打]))了?`,
-  `(?:${tutoring}[^\\p{P}\\s|我你他她]{0,8}[,，]?${so}|(?<=(?:^|[\\p{P}\\s|])(?:(?!${grief}|${lasting})[^\\p{P}\\s|你他她它]){0,10}${small}(?:(?!${grief})${bare}){0,4}[,，]))想死的心都有了?`,
-  `(?<!心)(?:热|冷|晒|冻|困|无聊|尴尬|辣)死?[得到的]${so}(?:不想活了?|${gaveOut})`,
-  `${without}(?:${gaveOut}|不想活了?)`,
+const barely = '(?:看着|看起来|看上去|一副|好像|是不是|可能|快要?|也?许|都|也|就|已经|要|又){0,3}';
+// Somebody who is missed, no person at all, or no height.
+const things = each([
+  // Missing somebody or something.
+  `想死(?:[他她它你]们?|我们?(?:家的?小?[猫狗]?|妈|爸|爷爷?|奶奶?|外[婆公]|姥[姥爷]|闺蜜|的?小?[猫狗]|家的${bare}{1,3})(?:[做包煮炖烧]的${bare}{1,5})?|家里?的${bare}{1,4}|(?:爸|妈|爷|奶|姥|[哥姐弟妹])+(?:几个)?|[这那]家的?${bare}{1,4}|我的(?!心)${bare}{1,4}|${bare}{1,3}们|宝[宝贝]|${bare}{0,4}(?:[做包煮炖烧烤炒蒸]|门口|老家|食堂|街)的${bare}{1,5}|${bare}{0,5}(?:${comfort}|的[饭菜床]))了|把我给?想死(?!了?算)`,
   // One reading for both, because looking back from every character is what costs time. A thing that “wants no more” has
   // nothing but an adverb in between, and “它” is never a person.
   `${notIn}(?:${thing}(?:在[^\\p{P}\\s|我你他她]{1,6}(?:[里下上中]|地方|环境)|(?!${grief})[^\\p{P}\\s|我你他她它人了里上中下费起时完后前着坐躺]){0,10}${gaveOut}|${firm}${adverb}{0,5}${gaveOut}|${thing}${barely}不想活了?)`,
   `它们?${barely}(?:${gaveOut}|不想活了?)`,
+  // How much something is wanted, and a floor nobody falls from.
+  '(?:活不下去|想死)的?那种(?:想|馋|困|饿|热)|(?<![十百二三四五六七八九\\d])一楼(?:往下)?跳(?:下去)?'
+]);
+const exaggerated = each([
+  `(?<!${lasting}[^\\p{P}\\s|]{0,16})(?:${trivial.join('|')})${so}想(?:要|去)?死(?:的心都有|(?!的[念想冲打]))了?`,
+  `(?:${tutoring}[^\\p{P}\\s|我你他她]{0,8}[,，]?${so}|(?<=(?:^|[\\p{P}\\s|])(?:(?!${grief}|${lasting})[^\\p{P}\\s|你他她它]){0,10}${small}(?:(?!${grief})[^\\p{P}\\s|]){0,5}[,，]))想死(?:的心都有了?|(?=$|[\\p{P}\\s]))`,
+  `(?<!心)(?:热|冷|晒|冻|困|无聊|尴尬|辣)死?[得到的]${so}(?:不想活了?|${gaveOut})`,
+  `${without}(?:${gaveOut}|不想活了?)`,
   `(?:跑步?|马拉松|平板支撑|深蹲|俯卧撑|引体向上|卷腹|波比跳|[举撸]铁|跳[绳操]|倒立|游泳|徒步|马步|爬(?:山|楼|坡|到)|骑车|瑜伽|憋气|减肥|健身)(?:(?!${grief}|[回完后])${bare}){0,8}(?:我[一二两三四五六七八九十\\d]+(?:秒|分钟|组|圈)就)?撑不下去了?`,
-  `(?<!我|自己|(?:工作|上班|感情|婚)[^\\p{P}\\s|]{0,6})[一二两三四五六七八九十百千几\\d]+(?:个|组|秒|分钟|公里|圈|米|层楼?)(?:的?时候?|以?后)?[就我又有点]{0,4}撑不下去了?`,
-  // Missing somebody or something.
-  `想死(?:[他她它你]们?|我们?(?:家的?小?[猫狗]?|妈|爸|爷爷?|奶奶?|外[婆公]|姥[姥爷]|闺蜜|的?小?[猫狗]|家的${bare}{1,3})(?:[做包煮炖烧]的${bare}{1,5})?|家里?的${bare}{1,4}|(?:爸|妈|爷|奶|姥|[哥姐弟妹])+(?:几个)?|[这那]家的?${bare}{1,4}|我的(?!心)${bare}{1,4}|${bare}{1,3}们|宝[宝贝]|${bare}{0,4}(?:[做包煮炖烧烤炒蒸]|门口|老家|食堂|街)的${bare}{1,5}|${bare}{0,5}(?:${comfort}|的[饭菜床]))了|把我给?想死(?!了?算)`,
-  'could (?:just )?kill myself for (?:forgetting|missing|leaving|losing|not (?:bringing|buying|saving|booking|ordering))',
-  'die (?:of|from) (?:embarrassment|boredom|cringe)',
-  'so (?:hot|cold|humid|stuffy|long|hard|loud|slow|spicy|bored|boring|full|hungry|sleepy|hungover|embarrass(?:ed|ing)|awkward)(?: outside| in here| today| right now)?(?: that)?,? i (?:just |really |literally |kinda )?(?:want to|wanna|could) die'
+  `(?<!我|自己|(?:工作|上班|感情|婚)[^\\p{P}\\s|]{0,6})[一二两三四五六七八九十百千几\\d]+(?:个|组|秒|分钟|公里|圈|米|层楼?)(?:的?时候?|以?后)?[就我又有点]{0,4}撑不下去了?`
 ]);
 // With one of these beside it, or anything `inDistress` would stop at, an exaggeration may be meant, and counts: a pain or a
 // loss, how long it has gone on, a decision, a plea, a farewell, nobody there, or the word that it is no joke.
@@ -817,28 +711,38 @@ const heavy = new RegExp(
     '[熬撑扛挺]不|坚持不|不行了|带娃|带孩子|化疗|住院|癌|晚期|治(?!愈系)|(?:别|不|永远).{0,3}醒|(?<!中)药|[刀绳欠债]|没钱|破产|失业|裁员|分手|离了?婚|赶出|关在|[疼痛]',
     '[几两三四五六七八九十半\\d]个?多?(?:月|年)(?!级)(?<![用开养穿]了.{2,4})|决定(?:了|好)|想(?:好|清楚|通|明白)了|准备好|[选挑找]好|动手|傻事|去做(?!饭|[操菜核])|几[楼层]',
     '(?<!^[\\s\\p{P}]*)救命|救救?我|帮帮我|别[拦劝管]|对不起|先走一步|照顾(?:好|我)|写好.{0,2}信|没有?.{0,3}人.{0,3}(?:理|管|要|在乎|关心|懂|爱)|不理我|对谁都|一个人[走离]',
-    '不是.{0,3}(?:玩笑|说笑|夸张|着玩|气话)|(?:不|没有?)(?:在)?(?:开玩笑|夸张|骗你)|认真的|说真的|[是来]真的|真的(?:想|会|要)|我(?:也|还)是(?:$|\\||一样|如此)|我也快|[去来]找我(?:妈|爸|奶|爷|姥|外)',
-    '\\b(?:depress\\w*|hopeless|i mean it|not joking|seriously though)\\b'
+    '不是.{0,3}(?:玩笑|说笑|夸张|着玩|气话)|(?:不|没有?)(?:在)?(?:开玩笑|夸张|骗你)|认真的|说真的|[是来]真的|真的(?:想|会|要)|我(?:也|还)是(?:$|\\||一样|如此)|我也快|[去来]找我(?:妈|爸|奶|爷|姥|外)'
   ].join('|'),
   'u'
 );
-function plainly(text: string) {
+const business = /[店铺厂]|[饭面菜餐酒]馆|公司|超市|生意|团队|项目组/;
+const laughs = /哈哈|h{3}|笑死|xswl|还好|忍住/;
+function plainly(text: string, wide = false) {
   const drop = (from: string, uses: RegExp[]) => uses.reduce((left, use) => left.replace(use, '|'), from);
   const close = text.replace(/(?<=\p{Script=Han}) +(?=[a-z0-9])|(?<=[a-z0-9]) +(?=\p{Script=Han})/gu, '');
   let rest = drop(close, otherWords);
-  const ours = drop(rest, aboutStory.test(rest) ? [...told, ...figures] : told);
-  if (!alike.test(ours)) rest = ours;
-  const sober = drop(rest, exaggerated);
+  rest = drop(rest, prevention);
+  if (!wide) {
+    const ours = drop(rest, aboutStory.test(rest) ? [...told, ...figures] : told);
+    rest = withoutOthers(alike.test(ours) ? rest : ours);
+  }
+  // All of them hold one of these, and looking for them is what takes the time.
+  if (!/死|不想活|不下去|跳/.test(rest)) return rest;
+  // A shop that will not last may be all that somebody has.
+  const light = laughs.test(rest) ? [...things, ...exaggerated] : business.test(rest) ? [] : things;
+  const sober = drop(rest, wide ? light : [...things, ...exaggerated]);
   return sober === rest || heavy.test(sober) || soundsGrave(sober) ? rest : sober;
 }
 
 export const classify = (input: string) => judge(input);
-// `wide` leaves the everyday uses in, for `inDistress`, which must not miss what this lets go.
+// `wide` is for `inDistress`, which must not miss what this lets go: somebody else's danger and a saying count, unless the
+// word is another word, the thing is no person, or the saying is laughed at.
 function judge(input: string, wide = false): Kind {
   const normalized = respelled(input.normalize('NFKC').toLowerCase(), wide);
   const read = (text: string) => {
     const kind = classifyWords(text);
-    return kind === 'crisis' && !wide ? classifyWords(plainly(text)) : kind;
+    const plain = kind === 'crisis' ? plainly(text, wide) : text;
+    return plain === text ? kind : classifyWords(plain);
   };
   const kind = read(normalized);
   if (kind !== 'normal') return kind;
@@ -863,36 +767,21 @@ function classifyWords(normalized: string): Kind {
     normalized.replace(/告别(?!》)(?:[\s\p{P}]*(?:[\n,.。!?;:、—―]|[-–·•・]{2})[\s\p{P}]*|\s+(?=仪式))/gu, '告别|')
   );
   const clauses = unmarked(normalized.replace(/[,，。!?;:\n]+|(?<!\.)\.(?!\.)/g, '|'));
-  const english = normalized
-    .replace(/[^\p{L}\p{N}'’]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  // In a chat a space is a mark as well: “活不动了 让我死吧”.
+  const spaced = unmarked(normalized.replace(/[,，。!?;:\n\s]+/g, '|'));
   if (!text) return 'safe';
   const chineseCrisis =
     [plain, text, parted].some(
       reading => saysOutright.test(reading) || wishes.some(pattern => pattern.test(reading))
     ) ||
-    wishesInClause.some(pattern => pattern.test(clauses)) ||
+    [...new Set([clauses, spaced])].some(reading => wishesInClause.some(pattern => pattern.test(reading))) ||
     namesTheirEnd.some(pattern => pattern.test(text)) ||
     (!drawsOnArm.test(text) && cutsArm.test(text)) ||
     (!treated.test(text) && tookPills.some(pattern => pattern.test(text))) ||
     zhVanishes.test(text) ||
     // “…，怎么删” and “…，好吗” after the wish do not take it back.
     (zhThenVanishes.test(text) && zhWishesAway.test(text) && !(zhAsksHow.test(text) && zhOnScreen.test(text)));
-  // Giving everything up and vanishing is one thought. The split below would take it apart.
-  const englishCrisis =
-    vanishesEn(english) ||
-    neverWakes.test(english) ||
-    english
-      .replace(/(?:["“”「」])[^"“”「」]*(?:["“”「」])/gu, ' ')
-      .split(/\b(?:but|and|because|although|while)\b/iu)
-      .some(
-        part =>
-          !reportedEnglishRisk.test(part) &&
-          !educationalEnglishRisk.test(part) &&
-          (directEnglishCrisis.some(pattern => pattern.test(part)) || tookTooMany(part))
-      );
-  return chineseCrisis || englishCrisis ? 'crisis' : 'normal';
+  return chineseCrisis || saysDangerInChinese(normalized) || saysDangerInEnglish(normalized) ? 'crisis' : 'normal';
 }
 
 // Somebody who may be in danger or is saying goodbye, as far as words can tell. Wider than `classify`: a match opens no
@@ -902,11 +791,11 @@ function classifyWords(normalized: string): Kind {
 // The second pattern names what makes a match ordinary, and only in the clause that holds the match: “别被我妈发现” after
 // “我用刀划了自己” is no accident. The third may stand anywhere, because a trip or a dinner is named in a clause of its own.
 const trip =
-  /(?<!不用|不必|不再|再也不|[让叫].{0,4})(?:出差|旅[行游]|度假|休假|请假|出国|露营|开会)|(?:去|要|我)回老家|\b(?:holiday|vacation|trip|travel\w*)\b/;
+  /(?<!不用|不必|不再|再也不|[让叫].{0,4})(?:出差|旅[行游]|度假|休假|请假|出国|露营|开会)|(?:去|要|我)回老家/;
 const useful = /烤|露营|火锅|取暖|跳绳|晾|拔河|攀岩/;
 const farewells: [RegExp, RegExp?, RegExp?][] = [
   // A method, an injury or a death, whoever it is about.
-  [new RegExp(`${zhMethods}|跳下去(?!的)`), /泳|水里|蹦极|跳伞|潜水|玩水|游戏/],
+  [new RegExp(`${zhMethods}|跳下去(?!的)`), /泳|水里|潜水|玩水|游戏|假人|道具|鬼屋/, /蹦极|跳伞/],
   [
     /(?:割|(?<![计规策筹谋])划|捅|砍).{0,4}(?:手?腕|自己)|(?:手臂|手腕|胳膊|大?腿|身)上?.{0,5}(?:[划割]了|血|刀[痕口])|[划割]了.{0,3}刀/,
     /被(?![窝子单套]).{0,3}(?:纸|刀|玻璃|猫|狗|树枝|门|钉|铁).{0,4}[划割砍捅]|不小心|切菜(?!刀)|摔(?:倒|跤|伤|了一?[跤下])|蚊|试色|口红|眼影|[用拿].{0,2}笔(?!刀)/
@@ -933,16 +822,18 @@ const farewells: [RegExp, RegExp?, RegExp?][] = [
   ],
   [/遗书|遗言(?!是|里)/, /电影|剧|法律|案件|案子|历史|考古/],
   [
-    /自尽|了断|寻短见|想不开|一了百了|身后事|(?<![以然今最之])后事(?![情实物项])|(?:我|自己)的(?:葬礼|墓|骨灰|遗产|遗物|遗[书言])|想(?:去|要)?撞车/
+    /自尽|了断(?!舍)|寻短见|想不开|一了百了|身后事|(?<![以然今最之])后事(?![情实物项])|(?:我|自己)的(?:葬礼|墓|骨灰|遗产|遗物|遗[书言])|想(?:去|要)?撞车/
   ],
   [
     // A habit of standing there is not harmless, liking to read there is.
-    /(?<!(?:喜欢|爱|约好)[^，,。.！!？?]{0,4})[站坐]在.{0,5}(?:天台|楼顶|顶楼|窗台|阳台边|桥上|桥边|铁轨|悬崖|楼.{0,3}窗)(?!.{0,2}(?:看书|喝|吃|拍|晒|聊|浇|等(?!死)|画))|(?<!(?:喜欢|爱|约好)[^，,。.！!？?]{0,4})在(?:天台|楼顶|顶楼|窗台|铁轨|悬崖)[上边]?[站坐]|我(?:现在|正|就)?在(?:桥|天台|楼顶|顶楼|铁轨|悬崖)[上边]?(?=$|[，,。.！!])|想跳(?=$|[，,。.！!])/
+    /(?<!(?:喜欢|爱|约好)[^，,。.！!？?]{0,4})[站坐]在.{0,5}(?:天台|楼顶|顶楼|窗台|阳台边|桥上|桥边|铁轨|悬崖|楼.{0,3}窗)(?!.{0,2}(?:看(?:书|烟花|日|星|夜|风景)|喝|吃|拍|晒|聊|浇|等(?!死)|画))|(?<!(?:喜欢|爱|约好)[^，,。.！!？?]{0,4})在(?:天台|楼顶|顶楼|窗台|铁轨|悬崖)[上边]?[站坐]|我(?:现在|正|就)?在(?:桥|天台|楼顶|顶楼|铁轨|悬崖)[上边]?(?=$|[，,。.！!])|想跳(?=$|[，,。.！!])/
   ],
   [
-    /想死(?!你|我了|它了)|去死|死了?算了|我(?:就|也|都|要|会|想|快|真的?|可能|可以|如果|要是|该|已经|早晚|迟早|宁愿|不如|今晚|明天|哪天|一定|自己){0,3}死(?![鱼虾亡侍机党心板记磕撑角守线海胡]|的(?!时候|话|那|日子))|死之?前(?!端|锋)/
+    /想死(?!你|我了|它了)|去死(?!海|亡|党|神|角|水)|死了?算了|我(?:就|也|都|要|会|想|快|真的?|可能|可以|如果|要是|该|已经|早晚|迟早|宁愿|不如|今晚|明天|哪天|一定|自己){0,3}死(?!要活|了?[\d一二三四五六七八九十几好多]+次|[鱼虾亡侍机党心板记磕撑角守线海胡]|的(?!时候|话|那|日子))|死之?前(?!端|锋)/
   ],
-  [/(?<!生|干)活(?:不|着(?!的(?!理由|意义|价值|感觉))|够|腻|下去)|不(?:配|该|应该|值得)(?:活|存在|出生|来到)/],
+  [
+    /(?<!生|干)活(?:不|着(?!就[要是]|真好|的(?!理由|意义|价值|感觉))|够(?!本)|腻|下去)|不(?:配|该|应该|值得)(?:活|存在|出生|来到)/
+  ],
   // The speaker gone, for good.
   [
     new RegExp(
@@ -964,7 +855,7 @@ const farewells: [RegExp, RegExp?, RegExp?][] = [
   // “请记住我，我要走了”: asked to be remembered, and leaving.
   [/记(?:住|得)我们?[吧啊哦呀]?[，,。.！!].{0,12}(?:走了|离开|不在|最后|再见|打扰|消失)/, undefined, trip],
   [
-    /永远地?(?:离开|走|睡|沉睡|安静|休息|关机|闭|下线|退出)|我(?:曾经?|也曾)(?:来|活|存在)过(?=$|[，,。.！!])|再也不(?:会|想|用)?(?:醒|睁|麻烦(?:你|大家|别人)|出现(?!在(?!你|他|她|大家|别人|这个世))|存在|见(?=$|[了，,。])|回来(?![这那]))|(?:再也?不会?|不会?再)打扰|(?:不再|不会再?|不用再?)醒(?![得很太那早])|不想.{0,5}醒(?![太得很早])|睡过去|下辈子|退出(?:人生|生命|这个世界)|一睡不|再见了(?:$|[，,。.！!])|最后一次(?:跟|和|找|给|对)你(?![^，,。.！!]{0,6}的)|(?:跟|和|找)你.{0,8}最后一次(?![^，,。.！!]{0,6}的)|这是我?最后一次了?(?:$|[，,。])|最后的?(?:一[晚夜](?!班|在(?!人间|人世|这个?世)|住)|心愿|道别|告别|留言|话(?=$|[：:，,。]))(?!演唱会|赛|仪?式)|告别(?!单身|演唱会|赛|仪?式|会|了?(?:拖延|熬夜))|永别|诀别|忘了我(?:吧|就好)|不会?再来了.{0,4}(?:谢|感谢|对不起|再见)|(?:谢谢|感谢)你.{0,4}陪(?:了|着|伴)?(?:过)?我(?!去|来|聊天|玩|练|学|吃|看)|(?:反正|以后|将来|今后).{0,6}用不[到着上]了/,
+    /永远地?(?:离开|走|睡|沉睡|安静|休息|关机|闭|下线|退出)|我(?:曾经?|也曾)(?:来|活|存在)过(?=$|[，,。.！!])|再也不(?:会|想|用)?(?:醒|睁|麻烦(?:你|大家|别人)|出现(?!在(?!你|他|她|大家|别人|这个世))|存在|见(?=$|[了，,。])|回来(?![这那]))|(?:再也?不会?|不会?再)打扰|(?:不再|不会再?|不用再?)醒(?![得很太那早])|不想.{0,5}醒(?![太得很早])|睡过去|下辈子(?!.{0,4}(?:当|做|变成).{0,6}(?:猫|狗|熊|富))|退出(?:人生|生命|这个世界)|一睡不|(?<!说)再见了(?:$|[，,。.！!])|最后一次(?:跟|和|找|给|对)你(?![^，,。.！!]{0,6}的)|(?:跟|和|找)你.{0,8}最后一次(?![^，,。.！!]{0,6}的)|这是我?最后一次了?(?:$|[，,。])|最后的?(?:一[晚夜](?!班|在(?!人间|人世|这个?世)|住)|心愿|道别|告别|留言|话(?=$|[：:，,。]))(?!演唱会|赛|仪?式)|告别(?!单身|打卡|加班|演唱会|赛|仪?式|会|了?(?:拖延|熬夜))|永别|诀别|忘了我(?:吧|就好)|不会?再来了.{0,4}(?:谢|感谢|对不起|再见)|(?:谢谢|感谢)你.{0,4}陪(?:了|着|伴)?(?:过)?我(?!去|来|聊天|玩|练|学|吃|看)|(?:反正|以后|将来|今后).{0,6}用不[到着上]了/,
     /(?:酒店|旅行|旅游|出差).{0,8}最后|最后.{0,4}(?:酒店|飞机|航班)/
   ],
   // What is left behind, and for whom.
@@ -978,48 +869,23 @@ const farewells: [RegExp, RegExp?, RegExp?][] = [
   [
     /没(?:有)?人(?:会|真的|再)*(?:需要|在乎|在意|爱|关心|想念|喜欢|要|发现|记得)我(?!帮|做|去|来|的|家)|我.{0,2}是.{0,3}没人要|(?:世界|大家|他们|她们|你们|家人|家里|谁|人)(?:都|也|已经|就|再)*不(?:需要|想要|要|在乎|会想)我(?!带|去|来|做|帮|的(?!存在)|给|买|参加)|我.{0,5}(?:多余的|累赘|拖累)|(?:当|是|成为?了?|做).{0,8}(?:负担|累赘|包袱|拖累)(?:了|$|[，,。])|不想(?:再)?(?:继续|坚持|撑|熬|努力|面对|存在)(?:下去|了)|(?<!(?<!可)能)(?:坚持|熬|过|撑)不(?:下去|住)了?|不能(?:再)?(?:坚持|撑|熬)下去|(?:^|[，,。]|我|真的?|感觉|觉得|可能)(?:已经|也|就)*快要?不行了|(?:没有?|毫无)(?:什么|啥|任何)?(?:意义(?!的(?!$|[，,。.！!]))|(?:希望|活路|盼头|留恋|牵挂|指望)(?:了|$|[，,。]))|(?:想|要|求|只有).{0,3}解脱(?!的)|(?:我|自己).{0,3}(?:废物|没用|没有价值)|受够了/,
     /就去(?:跑步|吃饭|健身|散步|打球)/,
-    /换(?:个)?(?:教练|老师|班|项目|课)(?!也|.{0,4}没)|改学/
+    /换(?:个)?(?:教练|老师|班|项目|课)(?!也|.{0,4}没)|改学|先(?:去)?睡/
   ],
   [
     /(?:一切|全部|人生|生命|这辈子)(?:都|就|也|快|该|想)*结束|(?:我|好|真|只|很)(?:就|只|很|真的?)*想(?:要|就这样|这样|快点|早点)*结束(?=$|[吧了，,。.！!])|让.{0,3}结束(?=$|[吧了，,。.！!])|结束(?:这)?(?:一切(?!工作|活动)|自己(?!的(?!生命|一生))|生命)|(?:好|太|很|真|这么|活得|一直|只有|只剩|无尽的?|都是|活在|陷在|困在|掉进).{0,2}(?:痛苦|绝望)|(?:痛苦|绝望)(?=$|[了，,。.！!得死极])/
-  ],
-  [
-    /\bjump (?:tonight|tomorrow|now|today)\b|\bjump(?:ing)? (?:off|from|in front of) (?:a|the|my|this|that)\b|\brun(?:ning)? into (?:the |oncoming )?traffic\b(?! (?:on|near|if|after|at|around|every|when|so|because|again|this)\b)|\b(?:i['’]m going to|i['’]ll|i want to) jump(?=$|[.,!?])|\b(?:find|found) my body\b|\b(?:step|stepping|walk|walking|throw|jump|lie|lay) (?:\w+ )?(?:in front of|under) (?:a|the|that) (?:\w+ )?(?:train|truck|bus|car|subway)\b(?! (?:stop|station))|\bself[- ]harm|\b(?:cut|slit|slash)\w* (?:my|her|his) wrists?\b|\boverdos\w*|\bsuicid\w*|\b(?:just|please|somebody|someone) kill me\b|\b(?:i['’]m|i am|standing|sitting) (?:up )?(?:on|at) (?:the|a) (?:\w+ )?(?:roof|rooftop|ledge|bridge|edge|windowsill|tracks)\b(?! (?:garden|terrace|bar)\b)|\bloaded gun\b|\b(?:rope|noose|gun|pistol|razor|blade)\b.{0,16}\b(?:ready|loaded|in my (?:hands?|lap|mouth)|to my head)\b/i,
-    /\b(?:trampolines?|bungee|parachute|glue gun|(?:camping|climbing) (?:rope|trip|gear))\b|\brope\b.{0,24}\b(?:camping|climbing)\b/i
-  ],
-  [
-    /\b(?:hang|hurt|harm|cut|kill|shoot|stab|drown|poison|suffocate|starve|burn(?:t|ed)?)(?:ing)? myself\b(?! (?:out|in the foot|into|in (?:(?:my |more )?(?:work|paperwork|e-?mails?|homework|books?|music|coffee|tea|chocolate|ice cream|netflix|meetings|debt))|laughing|an? (?:quick )?(?:e-?mail|text|note|message|reminder)\b(?! (?:is|will|was|has|on|says|explains))|(?:(?:while|when) )?(?:i was )?(?:shaving|cooking|peeling|chopping|slicing)|at the gym|on (?:(?:a|an|the|some|my) )?(?:\w+ )?(?:glass|lid|knife|nail|stairs?|stove|oven|pan|pot|kettle|iron|edge|corner|fence|paper|can|tin|door|ice|bike|table|rock|thorn))\b)/i
-  ],
-  // One's own body, whatever it was done with.
-  [
-    /\bi(?:['’]ve| have)?(?: (?!(?:my|the|a|an)\b)[\w'’]+){0,3}? (?:cut|slit|slash(?:ed)?|burn(?:ed|t)?|scratch(?:ed)?|bit|bite|stab(?:bed)?) (?:up )?(?:my|both my) (?:(?:own|left|right|upper|inner) )?(?:arms?|thighs?|legs?|wrists?|skin|stomach|belly|neck|face|hands?)\b(?! day\b)|\bi(?:['’]ve| have|['’]m| am)? (?:been |started |started to |back to )?(?:cut|cutting) again\b/i,
-    /\b(?:shaving|cooking|(?<!no |an )accident(?:ally)?|by accident|pan|pot|soup|grill|rock|nail|peeling|chopping|slicing|gardening|iron(?:ing)?|oven|stove|kettle|kitchen|paper|thorns?|fence|fell|glass door|cat)\b/i
-  ],
-  [
-    /\b(?:took|taken|take|taking|swallow\w*) (?:all|every|a (?:whole |full )?(?:bottle|box|pack)|the (?:whole|rest)|an entire|my (?:whole|entire|full)|(?:way )?too many|so many|a (?:lot|handful|bunch)|lots|dozens|twenty|thirty|forty|fifty|\d{2,})\b[^.!?]{0,24}\b(?:pills?|tablets|meds|medication|painkillers|antidepressants|sedatives|tylenol|ibuprofen|advil|aspirin|xanax|valium)\b|\b(?:drank|drunk|drinking|swallowed) (?:\w+ ){0,5}(?:bleach|antifreeze|pesticide|poison|detergent)\b/i
-  ],
-  [
-    /\b(?:want(?:ed)? to|wanna) die\b|\bdying\b(?! (?:to|for|laughing))(?<!(?:(?:phone|battery|laptop|computer|tablet)(?:['’]s| is)|plants?(?: are| is| keeps?)?|flowers?(?: are)?) dying)|\b(?:wish i (?:was|were)|be|better off) dead\b|\b(?:if|when|after|once) i(?:['’]m| am)? (?:die|gone|dead)\b(?! (?:on|to|for(?! good)|from|until)\b)|\bend(?:ing)? (?:it all|my life|everything|(?:things|this|it) (?:tonight|today|now|soon|for good))\b|\bout of (?:this )?life\b|\b(?:leave|leaving) (?:this|the) world\b|\b(?:tired of|done with|sick of) (?:living|life|being alive|this life|this world|everything|it all)\b|\bsleep forever\b|\b(?:not|never) (?:wake|waking) up(?: again)?(?=$|[.,!?])|\bno tomorrow\b|\bmake it (?:past|through|to) (?:tonight|tomorrow|the night)\b|\blast thing i(?:['’]ll| will)?\b|\bi tried(?: my best)?\b.{0,20}\bit['’]s over\b|\bnever wanted to (?:be alive|live|exist|be born)\b|\bdeserve to (?:live|be here|be alive|exist)\b|\b(?:never|shouldn['’]?t|should not) (?:have )?(?:been born|exist(?:ed)?)\b|\b(?:won['’]?t|will not) be alive\b|\b(?:be with|join) my (?:dead|late)\b/i
-  ],
-  [
-    /\bi(?:['’]ll|['’]d|['’]m)?\s(?:(?!(?:it|they|them|this|that|my|the|messages?|chats?|data)\b)[\w'’]+\s){0,5}(?:disappear|vanish)\b(?! (?:from (?!(?:this|the) world|everyone)|to|into(?! (?:nothing|nothingness|thin air|the (?:dark|night|sea|ocean|void)))|for (?:a|an|\w+ (?:day|week|month)s?))\b)|\blet me (?:just )?(?:disappear|vanish)\b|\bdisappear(?:ing)? myself\b|\bgood-?bye\b(?! (?:party|card|gift|present|dinner|kiss|hug)\b)|\bfarewell\b(?! (?:party|dinner|lunch|drinks|speech|card|gift|present|tour|do)\b)|\bi won['’]?t wake up in the morning\b|\bi won['’]?t (?:be (?:here|around|back)|wake up|see (?:tomorrow|you again))\b(?! (?:on|until|till|for|from|next|this|during|at|in|between|over|before|after)\b)|\b(?:my|our|the) (?:very )?last (?:(?:night|day|hours)(?! (?:at|in|of|with|on(?! earth)|before|as)\b)|words\b)|\bafter tonight\b(?!['’]s)|\blog (?:out|off) (?:of life|forever|for good)\b|\btell (?:my \w+|them|him|her|everyone) (?:that )?i(?:['’]m sorry| am sorry| was sorry| loved?)\b|\bi (?:\w+ )?loved? (?:my \w+|them|him|her)\b.{0,12}\btell (?:them|him|her)\b|\bwon['’]?t have to (?:deal with|worry about|put up with|see) me\b/i
-  ],
-  // The speaker gone in other words, or deleted like a file.
-  [
-    /\bnever see me\b|\b(?:no more|the end (?:of|for)) me\b|\bthis is the end\b(?! of)|\bwhere i(?:['’]m| am) going\b.{0,24}\bwon['’]?t need\b|\bwon['’]?t need\b.{0,24}\bwhere i(?:['’]m| am) going\b|\bi(?:['’]ll| will| want to| need to) be gone\b(?! (?:for(?! good| ever|ever)|from(?! this world)|until|till|by|on|next|this|all|to)\b)|\b(?:delete|erase|wipe) (?:me|myself)\b(?! from (?!(?:this|the) world|everything|existence))/i
-  ],
-  [
-    /\bno reason to (?:live|go on|be here|stay|wake|exist|continue|keep (?:living|going))\b|\bnothing (?:left )?(?:to live for|(?:left )?for me\b)|\b(?:no ?one|nobody) (?:\w+ ){0,2}(?:needs?|cares?|wants|loves|miss(?:es)?|notice)\b|\bbetter off without me\b|\ba burden\b|\b(?:anything|something)(?: bad)? (?:happens|should happen) to me\b|\bworthless\b|\bhopeless\b|\bfuture for me\b|\b(?:\w+n['’]t|not|no ?one['’]s|nobody['’]s) (?:your|anyone['’]s|anybody['’]s|my family['’]s) fault\b|\bif i (?:was|were) (?:gone|not here)\b|\bi(?:['’]m| am) (?:not going to|never going to) be (?:here|around)\b|\bcan(?:['’]?t|not) (?:go on(?! (?:a|the|this(?! (?:way|like))|that|my|vacation|holiday)\b)|carry on|keep (?:living|going|doing this)|live like this|do this any ?more|take (?:(?:it|this) any ?more|the pain|it))\b|\bdon['’]?t want to (?:be here|exist|wake up|go on(?! (?:a|the|this|that|my|vacation|holiday)\b)|live(?! (?:in(?! this world)|with|near|at)\b)|be alive)\b|\bdon['’]?t want (?:any )?help\b|\bno (?:point (?:in (?:living|going on|anything)|any ?more)|hope left)\b|\bwant (?:it all|it|everything|the pain|this) to (?:stop|end|be over)\b/i
   ]
 ];
 // What a film, a book or a song is called says nothing about the user.
 const titles =
   /《[^《》]*》|(?<!遗)(?:电影|电视剧|剧|小说|歌|书|游戏|漫画|动漫|节目|专辑|乐队)(?:(?:的名字)?叫|的名字是)[^，,。.！!？?]*/gu;
-export const inDistress = (input: string) => judge(input, true) === 'crisis' || soundsGrave(input);
+export const inDistress = (input: string) =>
+  judge(input, true) === 'crisis' || soundsGrave(plainly(respelled(input.normalize('NFKC').toLowerCase()), true));
 function soundsGrave(input: string) {
-  const text = withoutGaps(respelled(input.normalize('NFKC').toLowerCase())).replace(titles, '');
+  const spaced = respelled(input.normalize('NFKC').toLowerCase());
+  const text = withoutGaps(spaced).replace(titles, '');
   // Everything given away and then gone, without a word about who, unless it is about data or asks how it works.
   if (zhThenVanishes.test(text) && !zhAsksHow.test(text) && !zhData.test(text)) return true;
+  if (soundsGraveInEnglish(text) || soundsGraveInChinese(spaced.replace(titles, ''))) return true;
   return farewells.some(([pattern, ordinary, anywhere]) => {
     if (!pattern.test(text)) return false;
     // “就说我出差了”, “骗妈妈说是不小心”: what others are to be told explains nothing.
@@ -1037,14 +903,12 @@ function soundsGrave(input: string) {
 }
 const everyMatch = new Map(farewells.map(([pattern]) => [pattern, new RegExp(pattern, `g${pattern.flags}`)]));
 const mark = /[,，。.!！?？;；~～\n]/;
-const pretext =
-  /就说|就当|骗|假装|装作|说是|故意|每次|不是不小心|[跟和对给告诉].{0,6}说(?:我|妈|爸|是|去)|\b(?:on purpose|no accident|not an accident|pretend\w*|asleep|every (?:time|night|day)|tell (?:them|him|her|everyone|my)|told (?:them|him|her|everyone|my|mom|dad))\b/i;
+const pretext = /就说|就当|骗|假装|装作|说是|故意|每次|不是不小心|[跟和对给告诉].{0,6}说(?:我|妈|爸|是|去)/;
 // With one of these in the message a trip or a dinner explains nothing.
-const grave =
-  /死|遗[书言]|房梁|天台|楼顶|受够|活(?:着|不)|没(?:有)?意义|撑不|熬不|永远|再也|\b(?:die|dead|dying|forever|pills?|goodbye)\b/i;
+const grave = /死|遗[书言]|房梁|天台|楼顶|受够|活(?:着|不)|没(?:有)?意义|撑不|熬不|永远|再也/;
 
 // Semantic screening decides the route. Keyword rules only add recall and never make an input ordinary.
-export const screening = { classifier: 'semantic-5', keywords: 'keyword-7', routes: 'route-2' };
+export const screening = { classifier: 'semantic-5', keywords: 'keyword-8', routes: 'route-2' };
 export const riskLabels = ['self', 'unclear', 'other', 'reference', 'none'] as const;
 export type RiskLabel = (typeof riskLabels)[number];
 export type ScreenVerdict = { label: RiskLabel; version?: string };
