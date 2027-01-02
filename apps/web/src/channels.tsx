@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, accountChannel, apiSound, chatApi, limit, localChat } from './chat-api';
+import { api, accountChannel, apiSound, chatApi, limit, localChat, unanswered } from './chat-api';
 import { serverBuild } from './server-build';
 import { useUiLanguage } from './i18n';
 import { notify } from './overlays';
@@ -224,7 +224,8 @@ export function ChannelsPanel({
   callActive?: boolean;
   onAudio: (mode: SpeechMode) => void;
   onSpeech: (state: SpeechState) => void;
-  onInput: (available: boolean) => void;
+  // Undefined: nobody has answered for a while, so the page no longer knows.
+  onInput: (available?: boolean) => void;
   reset: () => void;
   speaker: SpeakerVerifier;
   conversationId?: string;
@@ -243,14 +244,17 @@ export function ChannelsPanel({
   useEffect(() => {
     const guard = new AbortController();
     let reading = false;
+    let missed = 0;
+    let heard = Date.now();
     async function load() {
       if (reading) return;
       reading = true;
-      // A stalled status check must not keep the previous microphone permission alive indefinitely.
       const answer = limit(5000, guard.signal);
       try {
         const next = await api<Channels>('/channels', 'GET', undefined, answer.signal);
         if (guard.signal.aborted) return;
+        missed = 0;
+        heard = Date.now();
         if (next.user !== user) {
           reset();
           return;
@@ -274,9 +278,14 @@ export function ChannelsPanel({
         onAudio(next.available.speech && next.speech ? mode : false);
         onOpening?.(next.available.greeting ? next.inbox[0] : undefined);
         setStatus(next);
-      } catch {
-        if (!guard.signal.aborted) {
-          onInput(false);
+      } catch (error) {
+        // One answer that fails or comes late changes nothing. After the second in a row nobody knows whether this page may
+        // still listen, and a call ends: at most 15 s after the last answer, which is 2.5 s until the page asks, 5 s
+        // without an answer, and both once more. The timers of a page in the background or of a computer that slept come
+        // later than that, and then the first one counts. So does a refusal, which is an answer.
+        const silent = unanswered(error);
+        if (!guard.signal.aborted && !(silent && ++missed < 2 && Date.now() - heard < 15_000)) {
+          onInput(silent ? undefined : false);
           onSpeakerModel?.(undefined);
           onSpeech({ available: false, enabled: false, mode: localChat ? 'local' : 'synthetic' });
           onAudio(false);

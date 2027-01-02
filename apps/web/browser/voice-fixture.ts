@@ -72,6 +72,52 @@ export async function start(page: Page, mode: '录音' | '连续对话' | '取�
     .toBe(true);
 }
 
+// `off`: every request fails at once. `silent`: nothing comes through, and nothing says so.
+export async function network(page: Page) {
+  const net = { state: 'on' as 'on' | 'off' | 'silent', missed: 0 };
+  await page.route('**/api/local/**', route => {
+    if (net.state === 'on') return route.fallback();
+    if (route.request().url().endsWith('/channels')) net.missed++;
+    return net.state === 'off' ? route.abort('internetdisconnected') : undefined;
+  });
+  return Object.assign(net, {
+    async lose() {
+      net.state = 'off';
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('offline'));
+        (window as any).events?.onerror(new Event('error'));
+      });
+    },
+    async find() {
+      net.state = 'on';
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    }
+  });
+}
+// The clock of the page stands still until a test moves it. The microphone goes on by itself, so the page has to hear from
+// it before the next step, or it takes the detector for dead.
+export async function pass(page: Page, seconds: number) {
+  for (let i = 0; i < seconds; i++) {
+    await page.clock.runFor(1000);
+    await page.evaluate(
+      () =>
+        new Promise<void>(resolve => {
+          const { worker, track } = window as any;
+          if (track?.readyState !== 'live') return resolve();
+          worker.addEventListener('message', function heard({ data }: MessageEvent) {
+            if (data.type !== 'frame') return;
+            worker.removeEventListener('message', heard);
+            resolve();
+          });
+        })
+    );
+  }
+}
+// For several steps with a pause of the page between them. What it asks for takes real time as well, which differs.
+export async function passUntil(page: Page, done: () => unknown, seconds = 30) {
+  for (let i = 0; i < seconds && !done(); i++) await pass(page, 1);
+}
+
 // A previous detector may have been stopped with its onmessage handler still installed.
 export async function enrollSegment(page: Page, name = 'enroll') {
   await page.evaluate(() => {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { active, button, draft, released, setup, signal, start } from './voice-fixture.ts';
 import { started, startedWithDraft } from './conversations.ts';
-import { answer } from './overlays.ts';
+import { answer, toast } from './overlays.ts';
 
 test.use({ locale: 'zh-CN', viewport: { width: 360, height: 730 } });
 
@@ -107,8 +107,11 @@ for (const mode of ['录音', '连续对话'] as const) {
     // On a phone the model is chosen in the menu.
     await button(page, '会话与设置').click();
     await page.getByRole('combobox', { name: '聊天模型' }).selectOption('openai');
-    await button(page, '会话与设置').click();
     await released(page);
+    // The page says why it stopped, over the button of the menu.
+    await expect(toast(page, '会话内容或设置有变化，已停止收音。没发出去的已丢弃。')).toBeVisible();
+    await button(page, '关闭通知').click();
+    await button(page, '会话与设置').click();
     await expect(button(page, '连续对话')).toBeEnabled();
     late.resolve();
     await start(page);

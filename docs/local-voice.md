@@ -62,7 +62,7 @@ MOMO_LOCAL_INPUT=mlx MOMO_LOCAL_SPEECH=1.7b pnpm dev
 
 开发栈的 [模拟聊天页](http://127.0.0.1:5173/chat) 也支持编辑智能体资料、使用本机录音和朗读。模拟服务仍返回固定回复。两个入口分别登录并授权朗读；显式开启 `MOMO_SPEECH=synthetic` 时，模拟聊天页使用原有的合成语音服务。
 
-- [单段录音](../requirements/stories/beta/MOMO-US-303-voice-input.md)使用录音图标。点击一次开始，再点录音图标结束并直接发送转写文字。等待授权、录音和转写时可点「取消录音」丢弃。切换会话会取消单段录音。消息中可回听当前页面里的录音，ASR 文字显示在录音下方。
+- [单段录音](../requirements/stories/beta/MOMO-US-303-voice-input.md)使用录音图标。点击一次开始，再点录音图标结束并直接发送转写文字。等待授权、录音和转写时可点「取消录音」丢弃。切换会话会取消单段录音。录音时断网照样录，结束后等网络回来再发，最多等两分钟。消息中可回听当前页面里的录音，ASR 文字显示在录音下方。
 - [连续聊天](../requirements/stories/beta/MOMO-US-304-continuous-voice.md)使用电话图标直接接通。每段停顿后的文字自动发送，点击挂断结束通话。浏览其他会话时通话仍在原会话进行。等待授权和转写时也能静音或挂断。静音会释放麦克风，恢复后只收新发言。空白转写不发送，通话仍会继续。注意附近其他人也可能被收录，断线时先核对历史，不自动补发。
 - [只听我的声音 306](../requirements/stories/beta/MOMO-US-306-speaker-verification.md)需主动勾选，并录入三段本人语音。每段通话单独登记，模型失败、模型改变或权限撤销均停止收音，不绕过校验发送。实验阈值已固定但尚未完成真实房间验收。
 - [新声纹与关系图谱 307](../requirements/stories/beta/MOMO-US-307-speaker-identity.md)在 306 之外另行授权。浏览器本机加密保留待确认和已确认的声纹特征，不存姓名或原始音频。候选的 24 小时窗口从首次听到它的通话结束后开始。关系图谱仍按当前数据库内容重新显示称呼。合成浏览器测试覆盖了保存授权、图谱变更、过期、删除和迟到写入保护，真人参与者及房间验收仍缺。
@@ -132,7 +132,7 @@ python3 -B -m unittest discover -s deploy/voice
 # 普通 CI 无需安装 MLX
 python3 -B -m unittest discover -s deploy/voice
 pnpm test:chat
-pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice.spec.ts browser/voice-speech.spec.ts browser/voice-session.spec.ts browser/voice-trial.spec.ts --workers=1
+pnpm --dir apps/web exec playwright test -c playwright.chat.config.ts browser/voice.spec.ts browser/voice-speech.spec.ts browser/voice-session.spec.ts browser/voice-network.spec.ts browser/voice-trial.spec.ts --workers=1
 
 # 在第二个终端激活同一虚拟环境，两种语音服务都运行时
 python -B deploy/voice/smoke.py

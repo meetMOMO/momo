@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { support } from '@meetmomo/momo-core';
 import { mockServer } from './mock';
 import { toast } from '../browser/overlays.ts';
-import { microphone, released, signal, start } from '../browser/voice-fixture.ts';
+import { active, microphone, network, pass, passUntil, released, signal, start } from '../browser/voice-fixture.ts';
 
 // Old, small, turned and enlarged screens, and a keyboard instead of a mouse, against the built server page.
 const conversation = { id: '00000000-0000-4000-8000-000000000001', created_at: '2026-12-22T02:00:00Z' };
@@ -84,6 +84,139 @@ test('303、001.15 · 旧一点的浏览器：读得到语音能不能用，录�
   await expect(page.getByText('语音识别超时')).toBeVisible();
   await released(page);
   expect(state.turns).toHaveLength(1);
+});
+
+// The server build without a voice control has no place for it, and a recording must not go with its controls.
+test.describe('303、304 · 录音时连不上服务器', () => {
+  // The made-up microphone was written for Chromium.
+  test.skip(({ browserName }) => browserName !== 'chromium');
+  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+  async function recording(page: Page) {
+    const state = await chatting(page);
+    state.available = { greeting: false, speech: false, input: true };
+    await microphone(page);
+    await page.route('**/api/local/transcribe', route => route.fulfill({ json: { text: '今天路过一片银杏林。' } }));
+    await page.goto('/');
+    return state;
+  }
+
+  // A phone starts a conversation, and the page hears of it.
+  async function elsewhere(page: Page, state: Awaited<ReturnType<typeof mockServer>>) {
+    state.conversations.unshift({ id: '00000000-0000-4000-8000-000000000002', created_at: '2026-12-23T02:00:00Z' });
+    await page.evaluate(() => {
+      const bus = new BroadcastChannel('momo-local-account');
+      bus.postMessage({ tab: 'another', type: 'agent' });
+      bus.close();
+    });
+    const list = page.getByRole('navigation', { name: '会话列表' }).getByRole('button');
+    await expect(list).toHaveCount(2);
+    return list;
+  }
+
+  test('304.12、001.15 · 等识别的时候正好有一次问不到语音能不能用，超时照样写明', async ({ page }) => {
+    await page.clock.install();
+    await recording(page);
+    await page.route('**/api/local/transcribe', () => undefined);
+    const sent = page.waitForRequest('**/api/local/transcribe');
+    await start(page, '录音');
+    await signal(page, 'segment');
+    await button(page, '结束录音').click();
+    await sent;
+    const asked = Promise.withResolvers<void>();
+    await page.route('**/api/local/channels', () => asked.resolve(), { times: 1 });
+    await asked.promise;
+    await page.clock.fastForward(30_000);
+    await expect(page.getByText('语音识别超时')).toBeVisible();
+    await released(page);
+  });
+
+  test('303.10 · 断网半分钟照样录，控件都在，结束后等网，网一回来只发一次', async ({ page }) => {
+    await page.clock.install();
+    const state = await recording(page);
+    const net = await network(page);
+    await expect(button(page, '录音')).toBeVisible();
+    await page.clock.pauseAt(Date.now() + 10_000);
+    await start(page, '录音');
+    await signal(page, 'segment');
+    await net.lose();
+    await pass(page, 30);
+    expect(await active(page)).toBe('live');
+    await button(page, '结束录音').click();
+    await expect(page.getByText('连接中断，恢复后发送')).toBeVisible();
+    await released(page);
+    await net.find();
+    await expect(page.locator('.mine')).toContainText('今天路过一片银杏林。');
+    expect(state.turns).toHaveLength(1);
+  });
+
+  test('303.11 · 录音时服务器关了语音输入：控件收起来，写明为什么', async ({ page }) => {
+    const state = await recording(page);
+    await start(page, '录音');
+    state.available = { greeting: false, speech: false, input: false };
+    await released(page);
+    await expect(toast(page, '语音输入现在用不了，已停止收音。没发出去的已丢弃。')).toBeVisible();
+    await expect(button(page, '录音')).toHaveCount(0);
+    await expect(button(page, '取消录音')).toHaveCount(0);
+  });
+
+  test('303.11 · 手机上新开了一个会话，网页不离开正在录音的这个', async ({ page }) => {
+    const state = await recording(page);
+    await start(page, '录音');
+    await signal(page, 'segment');
+    const list = await elsewhere(page, state);
+    expect(await active(page)).toBe('live');
+    const sent = page.waitForRequest('**/turns');
+    await button(page, '结束录音').click();
+    expect((await sent).url()).toContain(conversation.id);
+    // Nor afterwards, when the answer is there: whoever spoke wants to read it.
+    await expect(page.locator('.reply-row p')).toHaveAttribute('aria-label', '我在听。');
+    await expect(button(page, '录音')).toBeVisible();
+    await page.waitForResponse('**/api/local/channels');
+    await expect(list.nth(1)).toHaveAttribute('aria-current', 'true');
+    // Until they open another one.
+    await list.nth(0).click();
+    await expect(list.nth(0)).toHaveAttribute('aria-current', 'true');
+  });
+
+  test('303.11 · 打字发出去以后手机上新开了一个会话：网页也留在原来的，自己新开才离开', async ({ page }) => {
+    const state = await recording(page);
+    await box(page).fill('你好');
+    await button(page, '发送').click();
+    await expect(page.locator('.reply-row p')).toHaveAttribute('aria-label', '我在听。');
+    const list = await elsewhere(page, state);
+    await expect(list.nth(1)).toHaveAttribute('aria-current', 'true');
+    // It is there, but the page never hears of it.
+    await page.route('**/api/local/conversations', route => {
+      if (route.request().method() === 'GET') return route.fallback();
+      state.conversations.unshift({ id: '00000000-0000-4000-8000-000000000003', created_at: '2026-12-24T02:00:00Z' });
+      return route.abort('connectionreset');
+    });
+    await button(page, '新建会话').click();
+    await expect(list).toHaveCount(3);
+    await expect(list.nth(0)).toHaveAttribute('aria-current', 'true');
+  });
+
+  test('303.10 · 消息的答复丢了，服务器还在检查那一次：沿用原来的编号再等等，对话里只有一条', async ({ page }) => {
+    await page.clock.install();
+    const state = await recording(page);
+    const numbers: string[] = [];
+    await page.route('**/api/local/conversations/*/turns', route => {
+      numbers.push(route.request().postDataJSON().client_message_id);
+      if (numbers.length === 1) return route.abort('connectionreset');
+      return numbers.length === 2 ? route.fulfill({ status: 409, json: { error: 'unavailable' } }) : route.fallback();
+    });
+    await expect(button(page, '录音')).toBeVisible();
+    await page.clock.pauseAt(Date.now() + 10_000);
+    await start(page, '录音');
+    await signal(page, 'segment');
+    await button(page, '结束录音').click();
+    await passUntil(page, () => numbers.length === 3);
+    await expect(page.locator('.mine')).toContainText('今天路过一片银杏林。');
+    await expect(page.getByText('语音提交结果待确认')).toHaveCount(0);
+    expect(numbers).toHaveLength(3);
+    expect(new Set(numbers).size).toBe(1);
+    expect(state.turns).toHaveLength(1);
+  });
 });
 
 // Says something that gets the numbers for help, and sees the whole answer with nothing over the number.
