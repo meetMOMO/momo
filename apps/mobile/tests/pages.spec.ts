@@ -1785,6 +1785,25 @@ test('505 · 手机上投诉写到一半离开这一页：再回来字和选的�
   expect([written(), chosen()]).toEqual([[''], ['complaint', 'content']]);
 });
 
+test('505 · 手机上投诉正在提交时离不开这一页，免得回来以为没交，又交一次', async () => {
+  let answer: PromiseWithResolvers<object>;
+  phone.call = async method => (method === 'GET' ? [] : (answer = Promise.withResolvers<object>()).promise);
+  page = show(Help);
+  await settled();
+  page.all(Field)[0]!.props.onChangeText('我看到了别人的聊天');
+  expect(waysBack()).toEqual(open);
+  const submit = () => buttonOf(protection.panel.submit)!.onPress();
+  submit();
+  expect(waysBack()).toEqual(shut);
+  answer!.reject(new Failure('offline', true));
+  await settled();
+  expect([waysBack(), written()]).toEqual([open, ['我看到了别人的聊天']]);
+  submit();
+  answer!.resolve({ id: 'a-1', due_at: '2027-01-08T02:00:00Z', days: 7 });
+  await settled();
+  expect([waysBack(), written()]).toEqual([open, ['']]);
+});
+
 test('613.6 · 停用一次登录、解绑一台设备以前，写明几秒内就用不了，想再用要做什么', () => {
   const login = { id: 'a', client: 'ios' as const, name: '旧手机', current: false, last_used: '2027-01-01T00:00:00Z' };
   const device = { id: 'a', recall: false, remember: false, outdated: false };

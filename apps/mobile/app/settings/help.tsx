@@ -11,6 +11,7 @@ import {
 import { client, complaintDraft, signOut, useApp, type ComplaintDraft } from '../../src/app.ts';
 import { Choices } from '../../src/choices.tsx';
 import type { Failure } from '../../src/client.ts';
+import { useStay } from '../../src/recovery.tsx';
 import { day, fill, own, protection } from '../../src/text.ts';
 import { Button, Card, Field, Page, Problem, useLoaded, useWork, Words } from '../../src/ui.tsx';
 
@@ -51,6 +52,8 @@ export default function Help() {
   const [receipt, setReceipt] = useState<ComplaintReceipt>();
   const before = useLoaded<ComplaintRecord[]>('/complaints');
   const { busy, error, run } = useWork();
+  // Gone before the answer, they would find the same words again as if nothing was on its way, and send them twice.
+  const way = useStay(busy);
   const leaving = useWork();
   const submit = () =>
     void run(async () => {
@@ -66,7 +69,7 @@ export default function Help() {
     });
   return (
     <Page>
-      <Stack.Screen options={{ title: text.title }} />
+      <Stack.Screen options={{ title: text.title, ...way }} />
       <Words>{text.intro}</Words>
       <Words kind="note">{text.localNote}</Words>
       <Card>
