@@ -13,6 +13,7 @@ import {
   localDate,
   mayAmend,
   misstatement,
+  overlaps,
   proposals,
   relationEn,
   relationZh,
@@ -28,7 +29,7 @@ import {
 import type { CorrectionProposal, PersonRecord } from '@meetmomo/momo-contract';
 import type { Transaction } from './index.js';
 import { colorOf, knowsCity, memoryList, namingColor, savedFacts, type Source } from './memory.js';
-import { said } from './notes.js';
+import { changeNote, said, twins } from './notes.js';
 import { allDates } from './understanding.js';
 
 // MOMO-US-119: “说错了，是下周日” changes the thing that was saved wrongly. The change waits in a row of its own, kind
@@ -86,6 +87,8 @@ export type AmendPlan = {
   confirm?: string[];
   reject?: string[];
   hold?: { id: string; revision: number }[];
+  // A confirmed plan that is off, after the user said so twice.
+  drop?: { id: string; revision: number };
 };
 // The question is out of date. Nothing changes, and the answer is written, so no model can say otherwise.
 const gone = (waiting: string[] = []): AmendPlan => ({
@@ -252,12 +255,43 @@ export async function oneToForget(tx: Transaction, t: Source, a: Account, at: Da
     labelOf(thing!) || (thing!.kind === 'person' ? (language === 'en' ? relationEn : relationZh)[thing!.relation] : '');
   return { item: { kind: thing!.kind, name: label } as Forgettable, ...rests([thing!]) };
 }
+// MOMO-US-115: “我的名字你不用记了” may name what is in use already, and not what was just said.
+export async function namesSaved(tx: Transaction, t: Source, a: Account, at: Date) {
+  const facts = (await savedFacts(tx, t, at, 'all')).map(({ fact_key: key, value }) => ({
+    key,
+    value: value!,
+    shown: value!
+  }));
+  const found = thingsToForget(t.input, facts, await things(tx, a, at));
+  return found.facts.length + found.things.length > 0;
+}
+// “东门在施工 那个你别记了”: the words in front may name what they asked to have remembered.
+export const namesNote = async (tx: Transaction, a: Account, at: Date, old: string) =>
+  (await things(tx, a, at)).some(thing => thing.kind === 'note' && overlaps(thing.text, old));
 const languages = ['zh-CN', 'en'] as const;
+// “家长会是周六，不是周五” fits the plan and the note that says the same. The plan is asked about, and the note follows it.
+async function once(tx: Transaction, found: NonNullable<ReturnType<typeof amendment>>) {
+  if (found.kind !== 'which' && found.kind !== 'withheld') return found;
+  const list: readonly { target: Change['target'] }[] = found.kind === 'which' ? found.changes : found.things;
+  const plans = list.flatMap(({ target }) => (target.kind === 'event' ? [target.id] : []));
+  if (!plans.length || plans.length === list.length) return found;
+  const same = new Set((await twins(tx, plans)).filter(({ plan }) => plans.includes(plan)).map(({ note }) => note));
+  const own = <T extends { target: Change['target'] }>(from: readonly T[]) =>
+    from.filter(({ target }) => !same.has(target.id));
+  if (found.kind === 'withheld') {
+    const things = own(found.things);
+    const [one] = things;
+    return things.length === 1 ? { kind: 'sensitive' as const, ...one! } : { ...found, things };
+  }
+  const changes = own(found.changes);
+  return changes.length === 1 ? { kind: 'change' as const, change: changes[0]! } : { ...found, changes };
+}
 async function planned(tx: Transaction, a: Account, input: string, at: Date) {
   // Most messages correct nothing. Nothing is read for them.
   if (!mayAmend(input)) return;
   const saved = await things(tx, a, at);
-  const found = saved.length ? amendment(input, saved, at, a.timezone) : undefined;
+  const all = saved.length ? amendment(input, saved, at, a.timezone) : undefined;
+  const found = all && (await once(tx, all));
   if (!found) return;
   const thingOf = ({ id }: Change['target']) => saved.find(thing => thing.id === id)!;
   if (found.kind === 'sensitive')
@@ -298,6 +332,16 @@ export async function applyAmend(tx: Transaction, t: Source, plan: AmendPlan, at
   for (const id of plan.confirm ?? []) if (!(await confirmCorrection(tx, id, at))) return false;
   for (const id of plan.reject ?? [])
     await tx.execute(sql`delete from memory_items where id=${id} and kind='correction' and state='collecting'`);
+  if (plan.drop) {
+    const { id, revision } = plan.drop;
+    const gone = await tx.execute(
+      sql`update memory_items set state='withdrawn',decided_at=${at},valid_until=${at},revision=revision+1 where id=${id} and revision=${revision} and state='confirmed'`
+    );
+    if (!gone.rowCount) return false;
+    await tx.execute(
+      sql`update memory_items set state='rejected',proposal=null,decided_at=${at},revision=revision+1 where kind='event' and state='proposed' and proposal->>'replaces'=${id}`
+    );
+  }
   for (const { id, revision } of plan.hold ?? []) {
     const stopped = await tx.execute(
       sql`update memory_items set state='held',revision=revision+1 where id=${id} and revision=${revision} and state in ('confirmed','kept')`
@@ -323,10 +367,7 @@ export async function confirmCorrection(tx: Transaction, id: string, at: Date) {
     )
   ).rows;
   if (!thing) return;
-  if (field === 'text')
-    await tx.execute(
-      sql`update memory_items set value=${after},decided_at=${at},revision=revision+1 where id=${row.subject_id}`
-    );
+  if (field === 'text') await changeNote(tx, row.subject_id, after, at);
   else {
     const changed = { ...thing.proposal!, [field satisfies Exclude<AmendField, 'text'>]: after };
     if (field === 'name') changed.aliases = changed.aliases.filter(alias => alias !== after);
@@ -367,7 +408,7 @@ export async function withdrawnPlans(tx: Transaction, from: string) {
 // Messages that still say a corrected thing the wrong way: where it was said and where it was corrected. They stay in the
 // conversation for the user to read and out of what the model is given. So does a plan the user withdrew, which they were
 // told is not used any more (MOMO-US-016). For a plan on hold or withdrawn, that goes for its other dates too, the same
-// ones that go with it (`allDates`).
+// ones that go with it (`allDates`). One that still waits is known from these messages only, so they stay.
 export async function staleCorrections(tx: Transaction, conversation: string) {
   // Every reply asks this, so it starts from the few wrong items. Comparing each message with each item took longer than
   // a statement may in a long conversation, and it never got another reply. Row security keeps all of it to one account.
@@ -379,7 +420,7 @@ export async function staleCorrections(tx: Transaction, conversation: string) {
       union select m.id,m.turn_id,m.proposal->>'replaces' from memory_items m join held h on m.kind='event' and m.state<>'confirmed'
         and (m.id::text=h.replaces or m.proposal->>'replaces'=h.id::text)),
       wrong as (select turn_id from held union select unnest(array[c.turn_id,m.turn_id]) from memory_items c
-        join memory_items m on m.id=c.subject_id where c.kind='correction' and c.state='confirmed')
+        join memory_items m on m.id=c.subject_id where c.kind='correction' and c.state='confirmed' and m.state<>'proposed')
       select source_no from turns where conversation_id=${conversation} and id in (select turn_id from wrong)`)
   ).rows.map(row => row.source_no);
 }

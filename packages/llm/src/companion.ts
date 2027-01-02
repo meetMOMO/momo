@@ -2,7 +2,11 @@ import { z } from 'zod';
 import {
   activityQuestion,
   asksAboutBeingHuman,
+  asksFor,
   asksIfHuman,
+  asksOnlyIfRemembered,
+  asksOnlyWhatIsSaved,
+  besideQuestion,
   couldUseReminder,
   humanAnswers,
   inDistress,
@@ -19,6 +23,7 @@ import {
   mentionsKeeping,
   messages,
   namesAnEntry,
+  nothingChanged,
   questionText,
   withoutEnd,
   rememberedAnswer,
@@ -33,20 +38,29 @@ import {
   statedCompanionColor,
   supportiveReply,
   truthfulIdentity,
+  truthfully,
   unsavedSensitive,
   withoutForgetting,
   withoutGapMarks,
   withoutHumanClaim,
+  withoutErrand,
+  withoutInventedRecall,
+  withoutMadeUpPlan,
   withoutInventedLife,
+  withoutKeeping,
   withheldNote,
   withoutAllIsWell,
   withoutBeingRemembered,
   withoutChange,
   withoutClaim,
+  withoutClaims,
   withoutNote,
   withoutPromise,
   withoutReminder,
   withoutSecrecy,
+  withoutUntrue,
+  withoutNoteClaims,
+  waitsNote,
   worksOnWriting,
   type Prompt,
   type ReviewReason,
@@ -333,7 +347,8 @@ export function conversation(prompt: Prompt): Message[] {
   }
   // MOMO-US-114: what is and is not kept, stated for this turn only.
   const memoryNote = noteFor(prompt);
-  if (memoryNote) guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN', troubled(prompt)));
+  if (memoryNote)
+    guidance.push(memoryNoteRule(memoryNote, english ? 'en' : 'zh-CN', troubled(prompt), !!prompt.explained));
   if (prompt.mood && prompt.mood !== 'neutral') guidance.push(moodRule(prompt.mood, english ? 'en' : 'zh-CN'));
   if (prompt.productChoices) guidance.push(productRule(prompt.productChoices, english));
   // Last, so that everything before it stays the same from one message to the next and a service can go on using it.
@@ -386,13 +401,21 @@ export function prepareDraft(prompt: Prompt, original: string) {
   // deleted from the chat (MOMO-US-114). A written answer that explains how to delete things is left as it is.
   const asked = prompt.memoryNote === 'undeleted';
   const written = prompt.productChoices?.some(({ answer }) => draft.startsWith(answer));
+  // “这个你别记啊” asks for no deletion, and a good reply to it stands (MOMO-US-115). What it must not say is taken out above.
   const spoken =
     asked ||
-    mentionsForgetting(
-      input,
-      history?.map(turn => turn.input)
-    );
-  if (!written && spoken) draft = withoutForgetting(language, draft, asked, troubled(prompt) || spoken === 'own');
+    (prompt.memoryNote !== 'unwanted' &&
+      mentionsForgetting(
+        input,
+        history?.map(turn => turn.input)
+      ));
+  // Something that waited was taken away, and the reply may say so.
+  if (!written && spoken && (asked || !prompt.happened?.gone)) {
+    // Another rule may have taken that sentence out above. Whoever asked still hears that nothing was deleted.
+    const claimed = withoutForgetting(language, original, false, true) !== original;
+    const left = claimed && draft === nothingChanged[language] ? '' : draft;
+    draft = withoutForgetting(language, left, asked, troubled(prompt) || spoken === 'own', claimed);
+  }
   // “放心，只有你和我知道” is not true while staff can read along (MOMO-US-017 AC3). A text they asked for may say it.
   if (!written && !worksOnWriting(input))
     draft = withoutSecrecy(
@@ -405,10 +428,15 @@ export function prepareDraft(prompt: Prompt, original: string) {
     );
   // Nothing reminds or wakes anybody (MOMO-US-115), and somebody in danger hears that only in place of a promise.
   if (!written && !worksOnWriting(input)) {
-    const asks = reminding(input);
+    // With a written answer in front, that one says it already.
+    const asks = prompt.memoryNote === 'written' ? undefined : reminding(input);
     const perhaps = !troubled(prompt) && couldUseReminder(input) ? 'perhaps' : undefined;
     draft = withoutReminder(language, asks && troubled(prompt) ? 'care' : (asks ?? perhaps), draft);
+    // Nor does it write to or phone anybody.
+    if (ruleIntent(input) !== 'task') draft = withoutErrand(language, draft);
   }
+  // Nothing left means that the question about the plan is the whole answer.
+  if (prompt.memoryNote === 'asks') return besideQuestion(draft);
   return withheldNote(input) ? withoutNote(language, draft) : draft;
 }
 function shapeDraft(prompt: Prompt, original: string) {
@@ -437,34 +465,80 @@ function shapeDraft(prompt: Prompt, original: string) {
   if (roleColor) return roleColor;
   // MOMO-US-114: nothing stored answers this question, so a draft that says or implies it remembered is not true.
   const memoryNote = noteFor(prompt);
-  if (memoryNote === 'asked' && !prompt.context.length && !prompt.userName) {
+  const asking = questionText(prompt.input);
+  // “你记了没” is answered below, with what became of it.
+  const wonders = prompt.happened?.asked && !asksOnlyWhatIsSaved(asking) && !asksOnlyIfRemembered(asking);
+  // “你都知道我些啥”: the model is given all of it, and what is read back to the user is the record itself.
+  if (
+    memoryNote === 'asked' &&
+    !wonders &&
+    (asksOnlyWhatIsSaved(asking) || (!prompt.context.length && !prompt.userName))
+  ) {
     const truthful = rememberedAnswer(
       language,
-      questionText(prompt.input),
+      asking,
       draft,
       (prompt.history ?? []).map(turn => turn.input),
-      prompt.savedFacts
+      prompt.savedFacts,
+      prompt.explained,
+      prompt.happened?.waiting?.length ? waitsNote(language, prompt.happened.waiting) : ''
     );
     if (truthful) return truthful;
-  }
+  } else if (memoryNote === 'asked' && !wonders)
+    draft = withoutInventedRecall(
+      language,
+      asking,
+      draft,
+      [...prompt.context, prompt.userName ?? '', ...(prompt.history ?? []).flatMap(turn => [turn.input, turn.reply])],
+      prompt.explained
+    );
   if (memoryNote === 'sensitive') draft = withoutPromise(language, draft);
+  // “这些你还记得吗 帮我记一下 我花生过敏” asks, and something else on record may answer. That the allergy was kept stays untrue.
+  if (memoryNote === 'asked' && mentionsKeeping(prompt.input) && unsavedSensitive(prompt.input))
+    draft = withoutPromise(language, draft, unsavedSensitive);
+  if (memoryNote === 'unwanted') draft = withoutKeeping(language, draft);
+  // Nothing left means that the written answer in front of it is the whole one.
+  if (memoryNote === 'written') draft = withoutNoteClaims(draft);
+  // The same when a question about a plan stands behind it (MOMO-US-119).
+  if (memoryNote === 'asks' && prompt.happened)
+    draft = withoutUntrue(withoutClaims(draft), prompt.happened, worksOnWriting(prompt.input), prompt.input).text;
+  if (!draft) return draft;
   // “我妈不记得我的名字了” and “你会记得我吗” ask for no note, so how to ask for one is no answer to them.
-  if (memoryNote === 'unkept')
+  const outright = prompt.happened && asksFor(prompt.input) === 'keep';
+  // Asked outright, it is said below that it was not written down. Here only what says otherwise goes.
+  if (memoryNote === 'unkept' && outright)
+    draft = withoutClaims(withoutUntrue(draft, prompt.happened!, worksOnWriting(prompt.input), prompt.input).text);
+  else if (memoryNote === 'unkept')
     draft = (
       mentionsKeeping(simplified(withoutBeingRemembered(prompt.input)).replace(forgotten, ' ')) &&
         !reminding(prompt.input)
         ? withoutClaim
         : withoutPromise
     )(language, draft);
-  if (memoryNote === 'unchanged') draft = withoutChange(language, draft);
+  // Asked outright, “把瑜伽挪到周五”, it is said below what was not done.
+  if (memoryNote === 'unchanged' && !asksFor(prompt.input))
+    draft = withoutChange(language, draft, prompt.input, prompt.nothingKept);
   if (memoryNote === 'undeleted' && (unsavedSensitive(prompt.input) || mentionsKeeping(prompt.input)))
     draft = withoutPromise(language, draft);
+  // What is left may still say that something was put down, changed or crossed out. It has to be what happened.
+  if (prompt.happened && memoryNote !== 'written' && memoryNote !== 'asks')
+    draft = truthfully(language, draft, prompt.happened, {
+      input: prompt.input,
+      writing: worksOnWriting(prompt.input),
+      quiet: troubled(prompt),
+      never: unsavedSensitive(prompt.input),
+      ...(prompt.nothingKept ? { nothing: true } : {})
+    });
+  if (prompt.free) {
+    const told = [prompt.input, ...(prompt.history ?? []).map(turn => turn.input), ...prompt.free];
+    draft = withoutMadeUpPlan(language, draft, told);
+  }
   // Only for something the user shared. A story, a letter or a role play they asked for may have a narrator.
   if (sharing(prompt.input) && ruleIntent(prompt.input) !== 'task') {
     draft = withoutInventedLife(language, draft, !!prompt.history?.length || !!prompt.context.length);
     draft = withoutAllIsWell(language, prompt.mood, draft);
   }
-  if (prompt.mode === 'listen') {
+  if (prompt.mode === 'listen' && memoryNote !== 'asks') {
     const statement = /[?？]/.test(draft) ? draft.match(/^[^?？]+(?:[。！!]|\.(?=\s|$))/u)?.[0].trim() : draft;
     // Question-only drafts can otherwise repeat the same fallback on every follow-up.
     // Only compare already authorized replies. The selected text still goes through review.

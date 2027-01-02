@@ -214,10 +214,21 @@ export function hobbyWithdrawal(typed: string): string[] {
 const colorName =
   /(?:[深浅淡亮暗暖冷]?[红橙黄绿青蓝紫粉黑白灰棕褐金银米]|粉红|橘|橘黄|橘红|玫红|酒红|大红|枣红|天蓝|天空蓝|海蓝|湖蓝|藏蓝|藏青|宝蓝|湛蓝|靛蓝|蓝绿|青绿|墨绿|草绿|薄荷绿|翠绿|橄榄绿|牛油绿|森林绿|薰衣草紫|香芋紫|紫罗兰|樱花粉|奶白|米白|卡其|咖啡|驼|鹅黄|柠檬黄|珊瑚粉|奶油黄)/;
 const palette = new RegExp(`^${colorName.source}色$`);
+// A shade that is on no list, “湖水蓝” or “奶茶色”. Only for what waits to be confirmed: “口红” and “米粉” end like a color too,
+// so without 色 only the endings count that hardly any other word has.
+export function likelyColor(typed: string) {
+  const value = withoutEnd(simplified(typed), /的/);
+  const known = canonicalColor(value);
+  if (known) return value === '咖啡' ? undefined : known;
+  if (!/^\p{Script=Han}{2,5}$/u.test(value) || !/(?:[蓝绿紫灰棕]|色)$/.test(value)) return;
+  if (/[我你他她的了是成为用换买选穿涂种个这那什么]|[本角特景脸颜气夜货各彩同声起神润好女黄哪]色/.test(value)) return;
+  return value.endsWith('色') ? value : `${value}色`;
+}
 // A color has no space in it, so the value starts at the first other character and the spaces before it have one reading.
 const declaration =
   /^(?:(?:请|帮我)?记住\s*(?::\s*)?)?(?:现在)?我(?:现在|目前|其实|一直|平时|最近)?(?:最|更|很|特别|比较|非常|也|改为|改成)?(?:喜欢|偏爱|爱)(?:的颜色是)?\s*(?::\s*)?(\S.*?)了?$/;
-const withdrawal = /^我(?:现在|已经)?不(?:再)?喜欢(.+?)了?$/;
+const withdrawal =
+  /^我(?:现在|已经)?(?:不(?:再|咋个?|怎么|太|大|那么)?喜欢|看腻了?)(.+?)了?$|^我(?:现在|已经)?一?看到?(.+?)[都就](?:反胃|想吐|恶心|烦)了?$/;
 // “我最喜欢的颜色其实是蓝色”, “把我喜欢的颜色从紫色改成蓝色”: what stands between the topic and its value may say how sure or how
 // new it is. “我最喜欢的是蓝色” is no general preference: it may be one of three scarves.
 const named = new RegExp(
@@ -323,7 +334,7 @@ export function chineseColorStatement(input: string) {
   const text = all.replace(lead, '');
   const negative = text.match(withdrawal);
   const [, order, told] = (!negative && text.match(named)) || [];
-  const found = negative?.[1] ?? told ?? (text.match(namedLast) ?? text.match(declaration))?.[1];
+  const found = negative?.[1] ?? negative?.[2] ?? told ?? (text.match(namedLast) ?? text.match(declaration))?.[1];
   if (!found) return;
   // “是蓝色吧” is a guess, and “改成蓝色吧” is an order.
   const value = (order ? withoutEnd(found, /[了吧]/) : found).replace(/才对$/, '');

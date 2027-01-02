@@ -18,7 +18,10 @@ import {
   relationCues,
   relationEn,
   relationZh,
+  respelled,
+  sameTaste,
   simplified,
+  spokenExtraction,
   traitReady,
   traitUncertain,
   validateExtraction,
@@ -113,26 +116,105 @@ export async function extractionPlan(tx: Transaction, job: Job) {
 }
 
 type Source = { input: string; source_no: number; people: boolean; traits: boolean };
+// A later message of the same conversation that was answered before this one was read.
+export type Since = {
+  id: string;
+  source_no: number;
+  input: string;
+  message_at: string | null;
+  timezone: string | null;
+};
 // Runs in the job's final transaction. The switches, the known people and the source are read again by reflect, so a
 // result that arrives after a switch, consent or deletion change writes nothing it no longer may.
-export async function recordExtraction(tx: Transaction, job: Job, row: Source, raw: unknown, at: Date) {
+export async function recordExtraction(
+  tx: Transaction,
+  job: Job,
+  row: Source,
+  raw: unknown,
+  at: Date,
+  since: readonly Since[] = []
+) {
   if (forgetRequest(row.input)) return;
-  if (raw === undefined) {
-    // Named endings can be recognized only against confirmed people. A traits-only account
-    // must also reach validation even if there is no model or no person cue.
-    if (!directExtraction(row.input) && !(row.people && extractionSignal(row.input).people)) return;
-    raw = { people: [], traits: [] };
-  }
   const known = row.people ? await confirmedPeople(tx) : [];
-  const result = validateExtraction(row.input, raw, known);
+  const result = validateExtraction(row.input, raw ?? { people: [], traits: [] }, known);
+  // The model goes first. The rules add what they are sure of and the model did not say, or everything when there is none.
+  const spoken = spokenExtraction(row.input, known);
+  const labels = (p: PersonProposal) => (p.action === 'new' ? [p.name ?? p.alias] : [p.personId]);
+  const named = new Set(result.people.flatMap(labels));
+  result.people.push(...spoken.people.filter(p => !labels(p).some(label => named.has(label))));
+  result.traits.push(...spoken.traits.filter(t => !result.traits.some(one => sameTaste(t.value, one.value))));
+  // Most messages name nobody. Without a model there is nothing to count for them.
+  if (raw === undefined && !result.people.length && !result.traits.length && !result.rejected.length) return;
+  // “新同事叫小唐” and right behind it “同事名字写错了 是小堂”: nobody waited yet when that was answered.
+  const corrected = new Map<PersonProposal, Since[]>();
+  for (const later of result.people.length ? since : []) {
+    const named = result.people.flatMap((p, i) =>
+      p.action === 'new' && p.name ? [{ id: `${i}`, name: p.name, relation: p.relation, p }] : []
+    );
+    const right = respelled(later.input, named);
+    if (!right) continue;
+    const p = { ...right.p, name: right.now, alias: right.p.alias.replace(right.name, right.now) };
+    corrected.set(p, [...(corrected.get(right.p) ?? []), later]);
+    result.people[Number(right.id)] = p;
+  }
   let people = 0;
   let traits = 0;
-  if (row.people) for (const p of result.people) people += await proposePerson(tx, job, row, p, known, at);
+  if (row.people)
+    for (const p of result.people) {
+      const id = await proposePerson(tx, job, row, p, known, at);
+      if (!id) continue;
+      people++;
+      const by = corrected.get(p);
+      if (by) await restOn(tx, job, id, [{ id: job.reference, ...row }, ...by]);
+    }
   if (row.traits) for (const t of result.traits) traits += await collectTrait(tx, job, row, t, at);
   // Counts by reason only. Never the claims, the text or the model output.
   const rejected: Partial<Record<RejectReason, number>> = {};
   for (const r of result.rejected) rejected[r.reason] = (rejected[r.reason] ?? 0) + 1;
   logger.info('reflect_extraction', { job: job.id, people, traits, rejected });
+}
+
+function personKey(p: PersonProposal) {
+  if (p.action === 'alias') return `alias:${p.personId}:${digest(p.alias)}`;
+  if (p.action === 'profile') return `profile:${p.personId}:favoriteColor:${digest(p.favoriteColor)}`;
+  if (p.action === 'end') return `end:${p.personId}`;
+  // Switching between 爸爸 and 我爸 must not repeat a pending or rejected suggestion.
+  return `new:${p.relation}:${digest(p.name ?? (isParentTitle(p.alias, p.relation) ? relationZh[p.relation] : p.alias))}`;
+}
+const traitKey = (t: TraitProposal) => `${t.category}/${digest(t.value)}`;
+// Whom and what this message puts up for confirmation, by the rules alone. The reply asks, so that it says what is true. A model
+// may find more afterwards, and nobody knows that yet. `known`: one of them is confirmed already.
+export async function peopleHeard(tx: Transaction, input: string, a: { people: boolean; traits: boolean }) {
+  const none = { waiting: [] as string[], known: false };
+  if (forgetRequest(input)) return none;
+  const known = a.people ? await confirmedPeople(tx) : [];
+  const { people, traits } = spokenExtraction(input, known);
+  const called = (p: PersonProposal) =>
+    p.action === 'new'
+      ? (p.name ?? p.alias)
+      : p.action === 'alias'
+        ? p.alias
+        : p.action === 'profile'
+          ? p.favoriteColor
+          : (known.find(({ id }) => id === p.personId)?.name ?? relationZh[p.relation]);
+  const found = [
+    ...(a.people ? people.map(p => ({ key: personKey(p), title: called(p) })) : []),
+    ...(a.traits
+      ? traits.filter(({ stability }) => stability === 'stated_stable').map(t => ({ key: traitKey(t), title: t.value }))
+      : [])
+  ];
+  if (!found.length) return none;
+  // What the user turned down once is not asked again.
+  const { rows } = await tx.execute<{ key: string; state: string }>(
+    sql`select key,state from memory_items where kind in ('person','trait') and state in ('rejected','withdrawn','confirmed') and key in (${sql.join(
+      found.map(({ key }) => sql`${key}`),
+      sql`,`
+    )})`
+  );
+  return {
+    waiting: found.filter(({ key }) => !rows.some(row => row.key === key)).map(({ title }) => title),
+    known: rows.some(({ state }) => state === 'confirmed')
+  };
 }
 
 async function proposePerson(
@@ -143,13 +225,10 @@ async function proposePerson(
   known: readonly ConfirmedPerson[],
   at: Date
 ) {
-  let key: string;
+  const key = personKey(p);
   let subject: string | null = null;
   let proposal: PersonRecord | PersonChange;
-  if (p.action === 'new') {
-    // Switching between 爸爸 and 我爸 must not repeat a pending or rejected suggestion.
-    const label = p.name ?? (isParentTitle(p.alias, p.relation) ? relationZh[p.relation] : p.alias);
-    key = `new:${p.relation}:${digest(label)}`;
+  if (p.action === 'new')
     proposal = {
       name: p.name,
       relation: p.relation,
@@ -158,49 +237,49 @@ async function proposePerson(
         ? { profile: { favoriteColor: p.favoriteColor }, profileSources: { favoriteColor: source.source_no } }
         : {})
     };
-  } else {
+  else {
     const person = known.find(k => k.id === p.personId)!;
+    const { name, relation } = person;
     subject = person.id;
-    if (p.action === 'alias') {
-      key = `alias:${person.id}:${digest(p.alias)}`;
-      proposal = { action: 'alias', alias: p.alias, name: person.name, relation: person.relation };
-    } else if (p.action === 'profile') {
+    if (p.action === 'alias') proposal = { action: 'alias', alias: p.alias, name, relation };
+    else if (p.action === 'profile') {
       // A replay of the original introduction must not revert a newer profile.
-      if (person.sources.includes(source.source_no)) return 0;
-      key = `profile:${person.id}:favoriteColor:${digest(p.favoriteColor)}`;
-      proposal = {
-        action: 'profile',
-        favoriteColor: p.favoriteColor,
-        name: person.name,
-        relation: person.relation
-      };
-    } else {
-      key = `end:${person.id}`;
-      proposal = { action: 'end', name: person.name, relation: person.relation };
-    }
+      if (person.sources.includes(source.source_no)) return;
+      proposal = { action: 'profile', favoriteColor: p.favoriteColor, name, relation };
+    } else proposal = { action: 'end', name, relation };
   }
   // A previous color can become current again. The validator already compared it with today's
   // profile. Still honor pending, rejected and withdrawn decisions and deduplicate job replays.
-  const inserted =
-    await tx.execute(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,rules,consent_version,data_version,created_at,subject_id)
+  const { rows } = await tx.execute<{
+    id: string;
+  }>(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,proposal,state,rules,consent_version,data_version,created_at,subject_id)
     select ${job.user_id},${job.reference},${source.source_no},'person',${key},${JSON.stringify(proposal)}::jsonb,'proposed',${extractionRules},${job.consent_version},${job.data_version},${at},${subject}
     where not exists(select 1 from memory_items where kind='person' and key=${key}
       and (state in ('proposed','rejected','withdrawn') or (state='confirmed' and ${p.action !== 'profile'}) or turn_id=${job.reference}))
-    on conflict do nothing`);
-  return inserted.rowCount ?? 0;
+    on conflict do nothing returning id`);
+  return rows[0]?.id;
 }
 
 // One explicit long-term statement proposes at once. Anything else collects evidence (source numbers only) until
 // two conversations at least 24 hours apart agree. New evidence for a confirmed trait keeps it current.
 async function collectTrait(tx: Transaction, job: Job, source: Source, t: TraitProposal, at: Date) {
-  const key = `${t.category}/${digest(t.value)}`;
-  const [item] = (
+  const key = traitKey(t);
+  const record: TraitRecord = { category: t.category, value: t.value, stability: t.stability };
+  let [item] = (
     await tx.execute<{ id: string; state: string }>(
       sql`select id,state from memory_items where kind='trait' and key=${key} and state<>'blocked' order by state in ('collecting','proposed','confirmed') desc,created_at desc limit 1`
     )
   ).rows;
-  const record: TraitRecord = { category: t.category, value: t.value, stability: t.stability };
+  // What they liked once, and did not for a while, they can like again.
+  if (item?.state === 'ended') item = undefined;
   if (item && !['collecting', 'proposed', 'confirmed'].includes(item.state)) return 0;
+  // “最讨厌吃苦瓜” after “不吃苦瓜” is the same taste in other words, and one entry is enough.
+  if (!item && t.category === 'diet') {
+    const { rows } = await tx.execute<{ id: string; state: string; value: string }>(
+      sql`select id,state,proposal->>'value' as value from memory_items where kind='trait' and key like 'diet/%' and state in ('proposed','confirmed') and proposal is not null`
+    );
+    item = rows.find(({ value }) => sameTaste(t.value, value));
+  }
   if (!item) {
     const ready = t.stability === 'stated_stable';
     const [created] = (
@@ -232,9 +311,47 @@ async function collectTrait(tx: Transaction, job: Job, source: Source, t: TraitP
     consent_version=${job.consent_version},data_version=${job.data_version},rules=${extractionRules} where id=${item.id} and state='collecting'`);
   return 1;
 }
-function addSource(tx: Transaction, job: Job, item: string, sourceNo: number) {
-  return tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no) values (${job.user_id},${item},${job.reference},${sourceNo})
-    on conflict do nothing`);
+// The entry goes with each of these messages.
+export async function restOn(
+  tx: Transaction,
+  job: Pick<Job, 'user_id'>,
+  item: string,
+  messages: readonly { id: string; source_no: number }[]
+) {
+  for (const { id, source_no } of messages)
+    await tx.execute(sql`insert into memory_sources(user_id,item_id,turn_id,source_no) values (${job.user_id},${item},${id},${source_no})
+      on conflict do nothing`);
+}
+const addSource = (tx: Transaction, job: Job, item: string, source_no: number) =>
+  restOn(tx, job, item, [{ id: job.reference, source_no }]);
+
+// ── A name put right before it was confirmed ─────────────────────────────────────────────────────────────────
+// “前天提到的同事名字写错了，是乔然”. The entry that waits changes at once, so that the user confirms the right name. Nobody who
+// is confirmed already is touched here (MOMO-US-119).
+type Waiting = { id: string; name: string; relation: RelationType; revision: number; proposal: PersonRecord };
+export type Respelled = Waiting & { now: string };
+export async function waitingName(tx: Transaction, t: { user_id: string; input: string }) {
+  const { rows } =
+    await tx.execute<Waiting>(sql`select m.id,m.proposal->>'name' as name,m.proposal->>'relation' as relation,m.revision,m.proposal
+    from memory_items m join accounts a on a.user_id=m.user_id
+    where m.user_id=${t.user_id} and m.kind='person' and m.state='proposed' and m.subject_id is null and m.proposal->>'name' is not null
+      and a.memory and a.people and m.data_version=a.data_version and m.consent_version=a.memory_version`);
+  return rows.length ? respelled(t.input, rows) : undefined;
+}
+export async function respell(
+  tx: Transaction,
+  t: { user_id: string; id: string; source_no: number },
+  found: Respelled
+) {
+  const { id, name, now, relation, revision, proposal } = found;
+  const next = { ...proposal, name: now, aliases: proposal.aliases.map(alias => alias.replace(name, now)) };
+  const { rows } = await tx.execute<{ turn_id: string; source_no: number }>(
+    sql`update memory_items set proposal=${JSON.stringify(next)}::jsonb,key=${`new:${relation}:${digest(now)}`},revision=revision+1
+      where id=${id} and state='proposed' and revision=${revision} returning turn_id,source_no`
+  );
+  // It came from both messages: who it is from the first one, and the name from this one.
+  const [first] = rows;
+  if (first) await restOn(tx, t, id, [{ id: first.turn_id, source_no: first.source_no }, t]);
 }
 
 // ── User decisions (memory page) ─────────────────────────────────────────────────────────────────────────────
@@ -438,14 +555,15 @@ export async function correctedCities(tx: Transaction, user: string, sources: re
   ).rows.map(r => r.source_no);
 }
 
-// Plans, people and notes that go when these messages do: the ones said there, the ones corrected there (MOMO-US-119),
-// and a plan with a new date whose title comes from one of those.
+// Plans, people and notes that go when these messages do: the ones said there, the ones corrected there (MOMO-US-119), a
+// note with a name from there (MOMO-US-115), and a plan with a new date whose title comes from one of those.
 export async function dependents(tx: Transaction, user: string, sources: readonly number[]) {
   if (!sources.length) return [];
   return (
     await tx.execute<{ id: string; kind: string }>(sql`with recursive gone as (
       select m.id,m.kind from memory_items m where m.user_id=${user} and m.kind in ('event','person','note') and (m.source_no=any(${numbers(sources)})
-        or exists(select 1 from memory_items c where c.subject_id=m.id and c.kind='correction' and c.state='confirmed' and c.source_no=any(${numbers(sources)})))
+        or exists(select 1 from memory_items c where c.subject_id=m.id and c.kind='correction' and c.state='confirmed' and c.source_no=any(${numbers(sources)}))
+        or (m.kind in ('note','event') and exists(select 1 from memory_sources s where s.item_id=m.id and s.source_no=any(${numbers(sources)}))))
       union select m.id,m.kind from memory_items m join gone g on m.user_id=${user} and m.kind='event' and m.proposal->>'replaces'=g.id::text)
       select id,kind from gone order by id`)
   ).rows;

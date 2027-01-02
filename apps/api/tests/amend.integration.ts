@@ -166,6 +166,26 @@ test('119.2 · 身边的人和自己要求记的事，各改各的，别的不�
   );
 });
 
+test('119.2 · 只说是哪个字的那个字，记着的名字也改对；还在等确认的直接改', async t => {
+  const { say, send, script, confirmAll, people, candidates } = await setup(t);
+  script.set('韩彬是我同事', claims([person('韩彬', '韩彬', 'colleague', '韩彬是我同事')]));
+  await say('韩彬是我同事');
+  await confirmAll();
+  const asked = await send('不是彬，是文武斌的斌');
+  assert.match(asked.reply.reply, /韩斌/);
+  assert.equal((await people())[0].proposal.name, '韩彬');
+  await send('对');
+  assert.equal((await people())[0].proposal.name, '韩斌');
+  script.set('周琦是我同学', claims([person('周琦', '周琦', 'classmate', '周琦是我同学')]));
+  await say('周琦是我同学');
+  await send('不是琦，是王字旁的琪');
+  const waiting = (await candidates()).filter(({ state }) => state === 'proposed');
+  assert.deepEqual(
+    waiting.map(({ proposal }) => proposal.name),
+    ['周琪']
+  );
+});
+
 test('119.2 · 记的时候数字旁边有空格，改完是完整的新日期', async t => {
   const { send, memory } = await setup(t);
   await send('帮我记住我妈的生日是 11 月 20 号');
@@ -300,6 +320,16 @@ test('119.3 · 以前喜欢的和现在喜欢的一句话说完，现在的不�
   assert.deepEqual(prompt.context, ['你提过自己喜欢蓝色。']);
 });
 
+test('114.9 · 不喜欢原来的颜色了，新的只在等确认，回复就不说改好了', async t => {
+  const { say, answer } = await setup(t, '嗯。');
+  await say('我最喜欢的颜色是紫色');
+  answer('改好了，天蓝衬你。');
+  assert.equal(
+    (await say('我不怎么喜欢紫色了 显老 还是天蓝好看')).reply.reply,
+    '天蓝衬你。「喜欢的颜色是天蓝色」放进待确认了，在「记忆与数据」里点一下确认才算数。'
+  );
+});
+
 test('119.3,6 · 关掉长期记忆，同一次会话里更正颜色也算，要翻译的和说东西的不算', async t => {
   const { a, send, answer } = await setup(t, '嗯。');
   assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
@@ -342,7 +372,7 @@ test('119.4 · 两件都可能时先问，没有记录的账号照常接话', as
   // Nothing was there to change, so nobody says that it was.
   assert.equal(other.prompt.memoryNote, 'unchanged');
   assert.doesNotMatch(other.reply.reply, /改好了/);
-  assert.match(other.reply.reply, /没有改动/);
+  assert.match(other.reply.reply, /这件事我这里没有记过，不用改。$/);
 });
 
 test('119.5 · 日期更正不碰居住地，城市更正仍按原来的规则', async t => {
@@ -447,10 +477,15 @@ test('119.7 · 移除说过更正的会话，更正过的事一起删；还没�
 });
 
 test('119.7 · 改期：删掉最早说起的消息，改期后的那条也删；提出两遍都确认仍是一条', async t => {
-  const { plan, say, find, confirmAll, erase, sunday } = await setup(t);
+  const { a, plan, say, find, confirmAll, erase, sunday } = await setup(t);
   const first = await plan('下周六要参加面试');
   await say('面试改到下周日了');
-  await say('面试改到下周日了');
+  const again = await say('面试改到下周日了');
+  assert.equal((await find('event', 'proposed')).length, 1);
+  // Each message added one of its own before 2027, and those are still there.
+  await a.query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,state,proposal,consent_version,data_version,created_at)
+    select user_id,${again.turn.id},${again.row.source_no},kind,key,state,proposal,consent_version,data_version,created_at from memory_items
+    where kind='event' and state='proposed'`);
   await confirmAll();
   assert.deepEqual(
     (await find('event')).map(c => c.proposal.date),
@@ -786,9 +821,10 @@ test('119.4 · 前面只是让它帮个别的忙，也不会得到「改好了�
     const thread = await a.create();
     await send(before, thread);
     const sent = await send('面试是下周日，不是下周六', thread);
-    assert.equal(sent.prompt.memoryNote, 'unchanged', before);
+    // Nothing was there to change. The day that is right waits for the user, and the reply says that.
+    assert.equal(sent.prompt.memoryNote, 'waits', before);
     assert.doesNotMatch(sent.reply.reply, /改好了/, before);
-    assert.match(sent.reply.reply, /没有改动/, before);
+    assert.match(sent.reply.reply, /待确认/, before);
   }
   assert.deepEqual(await rows(), []);
 });
@@ -798,11 +834,27 @@ test('119.4 · 照着答复里教的那句话说，就会问要不要改', async
   const next = new Date(Date.UTC(clock.getUTCFullYear(), clock.getUTCMonth() + 1, 8));
   const [year, month] = next.toISOString().split('-');
   await plan(`${year}年${Number(month)}月8号要去看牙`);
-  const refused = await send('说错了，不是糖醋鱼，是红烧肉');
+  const refused = await send('看牙的日子说错了');
   const taught = refused.reply.reply.match(/比如「(.+)」/)![1]!;
   assert.match((await send(taught)).reply.reply, new RegExp(`日期从 ${year}-${month}-08.*改成 ${year}-${month}-09`));
   await send('对');
   assert.equal((await find('event'))[0].proposal.date, `${year}-${month}-09`);
+});
+
+test('119.10 · 更正的是从没记过的事：改对的名字留着，直说没有记过，不教怎么说；记着的才说怎么改', async t => {
+  const { a, say, plan, rows, answer } = await setup(t, '改好了，骆晴，骆驼的骆。这回记住了？');
+  const conversation = await a.create();
+  const sent = await say('同事的名字我写错了 是骆晴 不是洛晴', conversation);
+  assert.match(sent.reply.reply, /骆晴，骆驼的骆/);
+  assert.match(sent.reply.reply, /这件事我这里没有记过，不用改。$/);
+  assert.doesNotMatch(sent.reply.reply, /改好了|看牙/);
+  assert.deepEqual(await rows(), []);
+  // Something that is kept could be meant, and the old and the new were both said. Nobody is told to say it that way.
+  await plan('我下周六要和骆晴爬山');
+  answer(claim);
+  const other = await say('是骆驼的骆 不是洛阳的洛', conversation);
+  assert.match(other.reply.reply, /没有改动我记着的内容，要改请到「记忆与数据」。$/);
+  assert.doesNotMatch(other.reply.reply, /看牙|改好了/);
 });
 
 test('119.4 · 写到一半改细节，改好的文字原样给用户', async t => {
@@ -929,6 +981,225 @@ for (const where of ['本机模型', '外部模型'])
     assert.equal((await find('event'))[0].proposal.date, sunday);
   });
 
+test('119.9 · 确认过的安排说不去了，先回应，后面跟一句问，答应了才取消，说不用就留着', async t => {
+  const { a, say, find, plan, candidates, answer, saturday } = await setup(t);
+  answer('膝盖要紧，先歇着。爬山那条我划掉了。');
+  await plan('下周六跟老同学去爬山');
+  const text = async (input: string) => (await say(input)).reply.reply;
+  const question = `要取消 ${saturday}（周六）的「跟老同学去爬山」吗？回「对」我就取消。`;
+  assert.equal(await text('爬山不去了 膝盖不行'), `膝盖要紧，先歇着。${question}`);
+  assert.equal((await find('event')).length, 1);
+  assert.match(await text('不用'), /没有改动|还是原来/);
+  assert.equal((await find('event')).length, 1);
+  // Talking about something else answers nothing. Of this draft nothing is left that is true, so the written question stands alone.
+  answer('好，已经帮你取消了。');
+  const alone = `${question.slice(0, -1)}，没回之前还在。也可以在「记忆与数据」里决定。`;
+  assert.equal(await text('爬山取消了'), alone);
+  await say('今天好冷');
+  await say('对');
+  assert.equal((await find('event')).length, 1);
+  assert.equal(await text('爬山取消了'), alone);
+  assert.equal(await text('取消吧'), `取消了，${saturday}（周六）的「跟老同学去爬山」不再算你的安排。`);
+  assert.equal((await find('event')).length, 0);
+  // Nothing brings it back, and a day asked about later is free.
+  assert.equal((await candidates()).filter(({ state }) => ['proposed', 'confirmed'].includes(state)).length, 0);
+  const [{ n }] = await a.query(
+    sql`select count(*)::int as n from memory_items where kind='event' and state in ('confirmed','proposed')`
+  );
+  assert.equal(n, 0);
+});
+
+for (const where of ['本机模型', '外部模型'])
+  test(`106.9 · 写回复的时候在记忆页上确认了，就不说已经拿掉（${where}）`, async t => {
+    const s = await setup(t);
+    const { say, candidates, outside, engine, saturday } = s;
+    await say('下周六跟老同学去爬山');
+    if (where === '外部模型') outside();
+    let calls = 0;
+    engine.provider.generate = async prompt => {
+      calls++;
+      for (const plan of (await candidates()).filter(({ state }) => state === 'proposed'))
+        assert.equal((await s.act(plan, 'confirm')).status, 200);
+      return prepareDraft(prompt, '好，爬山那条划掉了。今天早点睡。');
+    };
+    const { reply } = (await say('爬山不去了')).reply;
+    const [plan] = await candidates();
+    assert.deepEqual([plan.state, plan.proposal.date], ['confirmed', saturday]);
+    assert.equal(calls, where === '外部模型' ? 1 : 2);
+    // Looked at again, the user is asked. A reply that was paid for is not made twice, and loses only what is not true.
+    if (where === '外部模型') assert.equal(reply, '今天早点睡。');
+    else assert.match(reply, /^今天早点睡。要取消 .*「跟老同学去爬山」吗？回「对」我就取消。$/);
+  });
+
+test('119.9 · 问过以后在记忆页上改了，答应也不取消；心情不好时不问，照常陪着', async t => {
+  const { a, say, find, plan, answer, prompts } = await setup(t);
+  answer('我在。');
+  await plan('下周六跟老同学去爬山');
+  assert.match((await say('爬山不去了')).reply.reply, /^我在。要取消 .*「跟老同学去爬山」/);
+  const [item] = await find('event');
+  assert.equal((await a.request(`/candidates/${item.id}/withdraw`, 'POST', { revision: item.revision })).status, 200);
+  assert.match((await say('对')).reply.reply, /没有改动/);
+  await plan('下周日跟老同学去看展');
+  const sad = await say('好难过 看展也不去了');
+  assert.equal(sad.reply.reply, '我在。');
+  assert.match(prompts.at(-1).context.join(), /确认过的「跟老同学去看展」（[\d-]+（周日））还记着，没有取消/);
+  assert.equal((await find('event')).length, 1);
+});
+
+test('119.9 · 一件说成了另一天，问的是改日期；改期照旧等确认', async t => {
+  const { say, find, plan, answer, saturday, sunday } = await setup(t);
+  answer('知道了。');
+  await plan('下周六跟老同学去爬山');
+  assert.ok(
+    (await say('不对 我又看了一眼短信 是下周日')).reply.reply.startsWith(
+      `要把「跟老同学去爬山」的日期从 ${saturday}（周六）改成 ${sunday}（周日）吗`
+    )
+  );
+  await say('不用');
+  assert.equal((await say('爬山改到下周日了')).reply.reply, '知道了。');
+  const [moved, ...more] = await find('event', 'proposed');
+  assert.deepEqual(more, []);
+  assert.equal(moved.proposal.date, sunday);
+  const [kept] = await find('event');
+  assert.equal(moved.proposal.replaces, kept.id);
+  assert.equal(kept.proposal.date, saturday);
+});
+
+test('119.9 · 说那天的讲座不行了，先问要不要取消；接着说改到哪天，就按改期等确认', async t => {
+  const { say, find, plan, answer, saturday, sunday } = await setup(t);
+  answer('家里的事要紧。');
+  await plan('下周六跟老同学去听讲座');
+  await plan('下周三要参加面试');
+  await say('今天好冷');
+  assert.match(
+    (await say('老同学说下周六晚上不行了 家里有事')).reply.reply,
+    /^家里的事要紧。要取消 .*「跟老同学去听讲座」吗？/
+  );
+  assert.equal((await say('那就改到下周日')).reply.reply, '家里的事要紧。');
+  const [moved, ...more] = await find('event', 'proposed');
+  assert.deepEqual(more, []);
+  assert.deepEqual([moved.proposal.title, moved.proposal.date], ['跟老同学去听讲座', sunday]);
+  assert.ok((await find('event')).some(({ proposal }) => proposal.date === saturday));
+  // Tired is a reason not to go and no low mood, so it is asked about.
+  answer('那就歇一天。要不要我帮你取消？');
+  // Two questions that want a yes would leave nobody sure what “对” answers.
+  assert.match((await say('好累 面试不去了')).reply.reply, /^那就歇一天。要取消 [^？]*「参加面试」吗？[^？]*$/);
+});
+
+// The plan of that day is another one, or nobody said which one.
+test('119.11 · 别人来不了、自己的习惯今天偷懒，都不问要不要取消那天另一件安排', async t => {
+  const { say, find, plan, answer } = await setup(t);
+  await plan('下周六晚上去听音乐会');
+  for (const [input, draft] of [
+    ['小赵下周六加班 来不了我家', '那你们另约一天吧。'],
+    ['我一般周六去打球 下周六懒得动', '歇一天也好。'],
+    ['下周六我妹不去爬山了', '她也想歇歇吧。'],
+    ['算了 不去了', '不去也行。']
+  ] as const) {
+    answer(draft);
+    assert.equal((await say(input)).reply.reply, draft, input);
+  }
+  assert.equal((await find('event')).length, 1);
+  // Named by what it is, it is asked about.
+  answer('音乐会可惜了。');
+  assert.match((await say('音乐会不去了 崴了脚')).reply.reply, /^音乐会可惜了。要取消 .*「听音乐会」吗？/);
+});
+
+// The same thing is there as a plan and in what they asked to have remembered. They hear about both, and neither comes back.
+test('106.11, 114.12, 119.9 · 取消的安排也在让我记住的话里时，问的是安排，答应后两处都说清楚', async t => {
+  const { a, say, answer, plan, prompts, saturday, find } = await setup(t);
+  const notes = async () => (await (await a.request('/memory')).json()).notes as any[];
+  const text = async (input: string, draft: string) => {
+    answer(draft);
+    return (await say(input)).reply.reply;
+  };
+  answer('记下了，下周六晚上公司年会。');
+  await plan('下周六晚上公司年会 记一下');
+  const named = `${saturday}（周六）的「公司年会」`;
+  assert.equal(
+    await text('年会不去了 有点远', '远就算了。年会那条我划掉了。'),
+    `远就算了。要取消 ${named}吗？回「对」我就取消。`
+  );
+  assert.equal((await notes())[0].now, undefined);
+  assert.match(await text('你取消了没', '取消了，放心。'), /^记着呢：/);
+  assert.match(await text('年会不去了', '好。'), /^要取消/);
+  assert.equal(
+    await text('对', '好。'),
+    `取消了，${named}不再算你的安排。你让我记住的「下周六晚上公司年会」也不再当成要做的事，想删掉就到「记忆与数据」。`
+  );
+  assert.deepEqual((await notes())[0].now, ['off']);
+  // Asked about it, the reply tells it the way it is now, and names it once.
+  assert.equal(await text('你取消了没', '取消了，放心。'), '取消了，放心。');
+  assert.equal(await text('你记了没', '记着呢。'), `${named}取消了，不再算你的安排。`);
+  await say('年会穿什么好', await a.create());
+  assert.match(prompts.at(-1).context.join(), /里面的安排后来没有留下，不要当成还要去/);
+  assert.equal((await find('event')).length, 0);
+});
+
+test('106.11 · 一句话里记了两件安排，取消一件只说那一件，另一件照旧', async t => {
+  const { a, say, answer, plan, prompts, saturday, sunday } = await setup(t);
+  const notes = async () => (await (await a.request('/memory')).json()).notes as any[];
+  answer('记下了。');
+  await plan('下周六公司年会 下周日家庭聚餐 都帮我记一下');
+  answer('好。');
+  assert.match((await say('年会不去了')).reply.reply, /^要取消/);
+  // The words hold another plan, so nobody is told that they are over.
+  assert.equal((await say('对')).reply.reply, `取消了，${saturday}（周六）的「公司年会」不再算你的安排。`);
+  assert.deepEqual((await notes())[0].now, [{ title: '公司年会', off: true }]);
+  await say('聚餐带点什么好', await a.create());
+  const told = prompts.at(-1).context.join();
+  assert.match(told, /里面的「公司年会」后来没有留下，不要当成还要去/);
+  assert.match(told, new RegExp(`${sunday}（.*）家庭聚餐`));
+  // Asked by name much later, each of them gets its own answer.
+  const other = await a.create();
+  answer('记着呢。');
+  assert.equal(
+    (await say('年会那条你记了没', other)).reply.reply,
+    `${saturday}（周六）的「公司年会」取消了，不再算你的安排。`
+  );
+  answer('取消了。');
+  assert.equal((await say('聚餐那条你取消了没', other)).reply.reply, `记着呢：${sunday}（周日）的「家庭聚餐」。`);
+});
+
+test('115.8, 119.9 · 说安排取消了又请它记一下，问的是那件安排，不另记一句', async t => {
+  const { a, say, answer, plan, saturday, find } = await setup(t);
+  const notes = async () => (await (await a.request('/memory')).json()).notes as any[];
+  await plan('下周六晚上公司年会');
+  answer('好，记下了，年会取消了。');
+  assert.match((await say('年会取消了 记一下')).reply.reply, /^要取消 .*「公司年会」吗？/);
+  assert.deepEqual(await notes(), []);
+  assert.equal((await say('对')).reply.reply, `取消了，${saturday}（周六）的「公司年会」不再算你的安排。`);
+  assert.equal((await find('event')).length, 0);
+});
+
+test('114.12 · 问「你记了没」：改过的说现在的日子，同一件事只说一遍，删过别的也还认得', async t => {
+  const { a, say, answer, plan, confirmAll, erase, saturday, sunday } = await setup(t);
+  const text = async (input: string, draft: string, where?: string) => {
+    answer(draft);
+    return (await say(input, where)).reply.reply;
+  };
+  answer('记下了，下周六晚上公司年会。');
+  await plan('下周六晚上公司年会 记一下');
+  const there = `记着呢：${saturday}（周六）的「下周六晚上公司年会」。`;
+  assert.equal(await text('年会那条你记了没', '还没呢。'), there);
+  // Moved: it waits, and once confirmed the new day is the answer.
+  await text('年会改到下周日了', '好。');
+  assert.equal(
+    await text('你记了没', '记了。'),
+    `${sunday}（周日）的「公司年会」放进待确认了，在「记忆与数据」里点一下确认才算数。`
+  );
+  await confirmAll();
+  const now = `记着呢：${sunday}（周日）的「公司年会」。`;
+  assert.equal(await text('年会那条你加上了没', '还没呢。', await a.create()), now);
+  // Something else was deleted since.
+  await erase([]);
+  assert.equal(await text('年会那条你加上了没', '还没呢。', await a.create()), now);
+  // What is put down by itself counts as well.
+  const other = await a.create();
+  await text('叫我阿屿吧', '好。', other);
+  assert.equal(await text('你记了没', '还没呢。', other), '记着呢：「你叫阿屿」。');
+});
+
 test('119 · 说「推迟到周日」，提出的是原来那一周的周日', async t => {
   const { say, plan, find, sunday } = await setup(t);
   await plan('下周六要看演唱会');
@@ -961,4 +1232,84 @@ test('119.1 · 更正的话里顺带说「把原来那条删掉」，照样先�
   // Nothing to correct: then it is about deleting.
   assert.match((await send('把游泳那条删掉')).reply.reply, /^还没有删掉任何东西。.*「我周三下午去游泳」/);
   assert.equal((await rows()).filter(({ kind, state }) => kind === 'note' && state === 'kept').length, 1);
+});
+
+test('119.12 · 问了要不要取消、没有回答，以后说到那天就写明用户说过不去了；再说一遍，再问一次', async t => {
+  const { a, say, find, plan, answer, prompts, saturday } = await setup(t);
+  await plan('下周六表弟来找我玩');
+  const [{ proposal }] = await find('event');
+  const question = `要取消 ${saturday}（周六）的「${proposal.title}」吗？回「对」我就取消。`;
+  answer('那就下回再聚。');
+  assert.equal((await say('表弟下周六来不了了 车票没抢到')).reply.reply, `那就下回再聚。${question}`);
+  await say('今天好冷');
+  // The next day, in another conversation. It is not cancelled, and nobody may speak of it as if it stood.
+  const next = await a.create();
+  await say('我下周六有什么安排', next);
+  const told = () => prompts.at(-1).context.join('\n');
+  assert.match(told(), /用户跟你说过这件不去了。问过要不要取消，还没有回答/);
+  assert.equal((await find('event')).length, 1);
+  // The written list says so as well, in words meant for the user.
+  answer('我不清楚。');
+  const list = (await say('你都知道我些啥', next)).reply.reply;
+  assert.match(list, /表弟[^，。]*（你说过不去了，还没有取消）/);
+  assert.doesNotMatch(list, /不要当成/);
+  answer('是我没记牢。');
+  assert.equal((await say('早就说了他不来了', next)).reply.reply, `是我没记牢。${question}`);
+  assert.match((await say('不用', next)).reply.reply, /还是原来/);
+  // It stays, so it stands again.
+  await say('我下周六有什么安排', await a.create());
+  assert.match(told(), /表弟/);
+  assert.doesNotMatch(told(), /说过这件不去了/);
+  // With nothing asked about, the same words are about something else.
+  answer('下回吧。');
+  assert.equal((await say('早就说了他不来了', await a.create())).reply.reply, '下回吧。');
+  await say('表弟下周六来不了了', next);
+  await say('早就说了他不来了', next);
+  assert.match((await say('对', next)).reply.reply, /^取消了/);
+  assert.equal((await find('event')).length, 0);
+});
+
+test('119.12 · 答应取消的那句里又说了别的，回应留着，后面写明取消了', async t => {
+  const { say, find, plan, answer, saturday } = await setup(t);
+  await plan('下周六表弟来找我玩');
+  const [{ proposal }] = await find('event');
+  answer('真可惜。');
+  await say('表弟下周六来不了了 车票没抢到');
+  answer('他也不好受，别怪他。我给你取消了。');
+  assert.equal(
+    (await say('唉 取消 人家都忙成那样了')).reply.reply,
+    `他也不好受，别怪他。取消了，${saturday}（周六）的「${proposal.title}」不再算你的安排。`
+  );
+  assert.equal((await find('event')).length, 0);
+});
+
+test('119.13 · 更正安排里的名字时还说了别的，回应留着，后面短短问一句，答应了才改', async t => {
+  const { say, find, plan, answer } = await setup(t);
+  await plan('下周六跟晓芸去挑窗帘');
+  const title = async () => (await find('event'))[0].proposal.title;
+  const before = await title();
+  answer('打字快了谁都这样。我给你改好了。');
+  const question = `要把「${before}」改成「${before.replace('晓芸', '晓云')}」吗？回「对」我就改。`;
+  assert.equal((await say('说错了 是晓云不是晓芸 我打字从来不看屏幕')).reply.reply, `打字快了谁都这样。${question}`);
+  assert.equal(await title(), before);
+  await say('不用');
+  assert.equal(await title(), before);
+  // Nothing else is said, so the written question is the whole answer.
+  assert.match((await say('说错了，是晓云不是晓芸')).reply.reply, /^要把.*没回之前还是原来的/);
+  await say('不用');
+  await say('说错了 是晓云不是晓芸 我打字从来不看屏幕');
+  assert.match((await say('对')).reply.reply, /^改好了/);
+  assert.equal(await title(), before.replace('晓芸', '晓云'));
+});
+
+test('114.14 · 问的那天没有记着安排，草稿编了一件，就照实说没有记到', async t => {
+  const { a, say, plan, answer } = await setup(t);
+  await plan('下周六跟老同学去爬山');
+  answer('下周日你约了小茹看展，早点出门。');
+  const text = async (input: string) => (await say(input, await a.create())).reply.reply;
+  assert.equal(await text('我下周日有没有安排'), '我这里没有记到安排，也可能有你还没确认的。');
+  answer('下周六你约了老同学爬山。');
+  assert.equal(await text('我下周六有没有安排'), '下周六你约了老同学爬山。');
+  answer('下周日空着，睡个懒觉。');
+  assert.equal(await text('我下周日有没有安排'), '下周日空着，睡个懒觉。');
 });

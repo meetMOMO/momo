@@ -98,7 +98,13 @@ test.each([
   ['what do i have on tmrw', '2026-12-18', '2026-12-18'],
   ['so whats my week looking like', '2026-12-17', '2026-12-20'],
   ['do i have anything the 22nd or 23rd', '2026-12-22', '2026-12-23'],
-  ['did i promise someone something for christmas eve', '2026-12-24', '2026-12-24']
+  ['did i promise someone something for christmas eve', '2026-12-24', '2026-12-24'],
+  // Without the word for a plan.
+  ['我下周还有些什么 帮我捋捋', '2026-12-21', '2026-12-27'],
+  ['我明天是不是就这两件事', '2026-12-18', '2026-12-18'],
+  ['我后天总共几件事', '2026-12-19', '2026-12-19'],
+  ['下周三我是不是还有点什么', '2026-12-23', '2026-12-23'],
+  ['我冬至那天排了什么', '2026-12-22', '2026-12-22']
 ])('106.7 · 像是在问自己的安排，读出问的是哪几天：%s', (input, from, to) => {
   expect(perhaps(input)).toEqual([from, to]);
 });
@@ -117,6 +123,9 @@ test.each([
   '明天我要去开会，几点睡比较好',
   '明天那家店几点关门，满不满',
   '周末你闲不闲',
+  '这周都有什么新电影',
+  '我今天做了三件事',
+  '明天这家店几点开门',
   'can you make me a schedule for next week',
   'should i stay home this weekend',
   'is your weekend free',

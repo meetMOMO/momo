@@ -557,7 +557,7 @@ test('110.9 · 宠物单独识别，不当作人', async t => {
   ]);
 });
 
-test('110 · 模型故障时重试，几次后只保留规则候选；关闭人物开关后不再调用模型', async t => {
+test('110 · 模型故障时重试，几次后由规则提出安排和人；关闭人物开关后不再调用模型', async t => {
   const { a, script, send, work, candidates, asked } = await understandingSetup(t);
   await a.request('/memory/features', 'PUT', { events: true });
   const input = '下周六要和我姐林悦去看展';
@@ -566,13 +566,10 @@ test('110 · 模型故障时重试，几次后只保留规则候选；关闭人�
   assert.equal(await work(sent.job), false);
   const [job] = await a.query(sql`select state,attempts from outbox where id=${sent.job}`);
   assert.deepEqual(job, { state: 'queued', attempts: 1 });
-  // After a few failed attempts the rule-based event is still proposed, without a person.
+  // After a few failed attempts the rules propose what they are sure of: the plan, and the sister who is named.
   await a.query(sql`update outbox set attempts=3,due_at=now() where id=${sent.job}`);
   assert.equal(await work(sent.job), true);
-  assert.deepEqual(
-    (await candidates()).map(c => c.kind),
-    ['event']
-  );
+  assert.deepEqual((await candidates()).map(c => c.kind).sort(), ['event', 'person']);
   assert.equal(asked.length, 2);
   await a.request('/memory/features', 'PUT', { people: false, traits: false });
   const quiet = await send('我姐林悦今天来了', await a.create());
@@ -635,4 +632,84 @@ test('110 · 用繁体字介绍的人，名字照原来的字留下，换一种�
   const change = (await candidates()).find(c => c.state === 'proposed');
   assert.equal(change.proposal.action, 'end');
   assert.equal((await candidates()).find(c => c.id === change.subject_id).proposal.name, '陳傑');
+});
+
+test('110 · 没有模型时，顺口提到的人也等确认，电影里和替别人写的不算，确认前不使用', async t => {
+  const { a, send, work, candidates, confirmAll } = await understandingSetup(t);
+  const say = async (input: string) => {
+    const { job } = await send(input);
+    await a.query(sql`update outbox set attempts=3 where id=${job}`);
+    await work(job);
+  };
+  const named = async () =>
+    (await candidates())
+      .filter(c => c.kind === 'person' && c.state === 'proposed')
+      .map(c => [c.proposal.relation, c.proposal.name, c.proposal.profile?.favoriteColor ?? null])
+      .sort();
+  for (const input of [
+    '在看电影 男主说 我姐叫林晚 在洛阳',
+    '帮我写条短信给我同事小林 祝他升职',
+    '我同事小林是不是很忙',
+    '同事辞职了 今天特别忙'
+  ])
+    await say(input);
+  assert.deepEqual(await named(), []);
+  for (const input of [
+    '对了 新来的室友叫宋萌 人挺安静',
+    '海苔是我家狗 今天拆了沙发',
+    '我妈喜欢酒红色 想给她挑件外套',
+    '给我媳妇挑礼物 她喜欢杏色',
+    '新来的室友叫宋萌'
+  ])
+    await say(input);
+  assert.deepEqual(await named(), [
+    ['mother', null, '酒红色'],
+    ['partner', null, '杏色'],
+    ['pet', '海苔', null],
+    ['roommate', '宋萌', null]
+  ]);
+  assert.deepEqual((await send('宋萌周末要来找我', await a.create())).prompt.context, []);
+  await confirmAll();
+  assert.match((await send('宋萌周末要来找我', await a.create())).prompt.context.join(''), /室友/);
+});
+
+test('110 · 名字还没整理出来就说写错了，整理完是改对的那个', async t => {
+  const { a, send, work, candidates } = await understandingSetup(t);
+  const conversation = await a.create();
+  const told = await send('新来的同事叫乔冉 坐我旁边', conversation);
+  const fixed = await send('刚才同事的名字打错了 是乔然', conversation);
+  for (const { job } of [fixed, told]) {
+    assert.ok(job);
+    assert.ok(await work(job));
+  }
+  assert.deepEqual(
+    (await candidates()).filter(c => c.kind === 'person').map(c => [c.state, c.proposal.name]),
+    [['proposed', '乔然']]
+  );
+});
+
+test('110 · 还在等确认的名字打错了，说一声就改好，还是同一条，已经确认的不动', async t => {
+  const { a, say, send, candidates, confirmAll } = await understandingSetup(t);
+  const waiting = async () => (await candidates()).filter(c => c.kind === 'person' && c.state === 'proposed');
+  const first = await say('新来的同事叫乔冉 坐我旁边');
+  const [one] = await waiting();
+  assert.equal(one.proposal.name, '乔冉');
+  // The reply may say that it is changed, and only hears the name that is in this message.
+  const fixed = await say('前天提到的同事名字写错了 是乔然', await a.create());
+  assert.match(fixed.prompt.context.join(''), /改成「乔然」/);
+  assert.doesNotMatch(fixed.prompt.context.join(''), /乔冉/);
+  assert.equal(fixed.prompt.memoryNote, undefined);
+  const [two, ...more] = await waiting();
+  assert.deepEqual(more, []);
+  assert.equal(two.id, one.id);
+  assert.deepEqual([two.proposal.name, two.proposal.aliases], ['乔然', ['同事乔然']]);
+  assert.deepEqual(two.sources, [first.row.source_no, fixed.row.source_no]);
+  await confirmAll();
+  assert.match((await send('乔然今天请我喝茶', await a.create())).prompt.context.join(''), /同事/);
+  // Somebody who is confirmed is only asked about (MOMO-US-119).
+  await say('同事名字打错了 是乔燃', await a.create());
+  assert.deepEqual(
+    (await candidates()).filter(c => c.kind === 'person').map(c => [c.state, c.proposal.name]),
+    [['confirmed', '乔然']]
+  );
 });

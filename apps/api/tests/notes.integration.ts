@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
-import { memoryScope, noteLimit, noteReply } from '@meetmomo/momo-core';
+import { memoryScope, notDeleted, noteLimit, noteReply, noteWhere } from '@meetmomo/momo-core';
 import { prepareDraft } from '@meetmomo/momo-llm';
 import { understandingSetup } from './understanding-fixture.ts';
 
@@ -51,7 +51,8 @@ test('115.1 · 说「记住……」当轮记下原话和来源，回复写明�
   const { a, send, notes, rows, prompts } = await setup(t);
   const { reply, row } = await send(`记住${run}`);
   assert.equal(reply.reply, kept([run], true));
-  assert.equal(prompts.length, 0, 'no model writes this');
+  // The draft promises a lot and does not say what was kept, so none of it is used.
+  assert.equal(prompts.at(-1).memoryNote, 'noted');
   const [note, ...rest] = await notes();
   assert.deepEqual(rest, []);
   assert.equal(note.text, run);
@@ -76,6 +77,8 @@ test('115.2 · 隔天新会话问起时，只把那句原话交给模型；聊�
   // Half past one at night where the user is, and still the day before by the clock of the server.
   await a.query(sql`update accounts set timezone='Asia/Shanghai'`);
   await a.query(sql`update memory_items set created_at='2026-12-23T17:30:00Z' where id=${note.id}`);
+  // The day it was said is the one of the message, also when it was asked to be kept later.
+  await a.query(sql`update turns set message_at='2026-12-23T17:30:00Z' where source_no=${note.source_no}`);
   clock.setTime(+clock + 24 * 3_600_000);
   const next = await a.create();
   answer('你说过周末常去河边跑步。');
@@ -170,7 +173,7 @@ test('115.5 · 平常事里带着「死」「走」这些字，照常记下', as
   const { send, rows, prompts } = await setup(t);
   for (const said of ['我爱死草莓蛋糕了', '周三我不在了，去上海出差'])
     assert.equal((await send(`帮我记住${said}`)).reply.noted?.length, 1, said);
-  assert.equal(prompts.length, 0);
+  assert.ok(prompts.every(prompt => prompt.memoryNote === 'noted'));
   assert.equal((await rows()).length, 2);
 });
 
@@ -363,6 +366,47 @@ test('115.8 · 「帮我记住这个」记下上一句，说不清时先问，�
   assert.equal((await send(`帮我记住我${'很'.repeat(120)}喜欢爬山`)).reply.reply, noteReply('zh-CN', { kind: 'long' }));
 });
 
+test('115.8 · 「你替我记住这一条」记的是前面说的事，不带抱怨；只有抱怨时问清记什么', async t => {
+  const { a, send, notes } = await setup(t);
+  await send('交表是下周三下午 烦死了');
+  assert.equal((await send('你替我记住这一条')).reply.reply, kept(['交表是下周三下午'], true));
+  const same = await a.create();
+  const one = await send('备用钥匙在鞋柜第二层 帮我先记着这个吧 一天到晚丢三落四', same);
+  assert.equal(one.reply.reply, kept(['备用钥匙在鞋柜第二层']));
+  const only = await a.create();
+  await send('真是烦死了', only);
+  assert.equal((await send('帮我记住这个', only)).reply.noted, undefined);
+  assert.equal((await send('帮我记着周五带伞，别忘了。好了晚安', await a.create())).reply.reply, kept(['周五带伞']));
+  assert.deepEqual((await notes()).map(({ text }) => text).sort(), [
+    '交表是下周三下午',
+    '周五带伞',
+    '备用钥匙在鞋柜第二层'
+  ]);
+});
+
+test('115.8 · 答应它提的「要我记下来吗」，记下说过的事，连日子和是谁', async t => {
+  const { a, send, notes, answer } = await setup(t);
+  await send('我小姑子周六过来');
+  answer('好呀。要我帮你记下来吗？');
+  const offer = await send('我得去车站接她');
+  assert.match(offer.reply.reply, /要我帮你记下来吗/);
+  answer('好的。');
+  await send('好啊');
+  const [note, ...more] = await notes();
+  assert.deepEqual(more, []);
+  assert.match(note.text, /我小姑子周六过来/);
+  assert.match(note.text, /去车站接/);
+  // A yes to anything else keeps nothing, and neither does a no.
+  const other = await a.create();
+  answer('周末一起去吗？');
+  await send('我想去爬山', other);
+  await send('好啊', other);
+  answer('要我帮你记下来吗？');
+  await send('我想去海边', other);
+  await send('不用', other);
+  assert.equal((await notes()).length, 1);
+});
+
 test('115.5 · 告别或有危险的话不记，也不听怎么说才记；接着说「帮我记住这个」一样', async t => {
   const { a, send, notes, prompts } = await setup(t, '我在听。你现在安全吗？');
   for (const input of [
@@ -421,4 +465,160 @@ test('115.9 · 三处说明一致，姓名这类有专门位置的不另存一�
     (await notes()).map(note => note.text),
     ['我的全名是林晚']
   );
+});
+
+// MOMO-US-115 AC11: said not to keep it, which asks for no deletion.
+const plan = '我下周六要去面试';
+test('115.11 · 说完一件事再说「这个你别记哈」：好的回复原样发出，什么都不存，也不等着确认', async t => {
+  const { a, say, rows, answer, prompts } = await setup(t, '面试加油。');
+  const conversation = await a.create();
+  const sent = await say(`${plan} 这个你别记哈`, conversation);
+  assert.equal(sent.reply.reply, '面试加油。');
+  assert.equal(prompts.at(-1).memoryNote, 'unwanted');
+  assert.equal(sent.job, undefined);
+  assert.deepEqual(await rows(), []);
+  // A name is a fact, and it is not kept either.
+  await say('我叫春林 你听听就行 别往里记', conversation);
+  assert.deepEqual(await rows(), []);
+  // What the model says about keeping or deleting is not true here.
+  for (const draft of ['好的，已经删掉了。', promise]) {
+    answer(draft);
+    const { reply } = (await say('我跟表哥吵了一架 不用记', conversation)).reply;
+    assert.doesNotMatch(reply, /删|记住了/, draft);
+    assert.ok(!reply.includes(notDeleted['zh-CN']), draft);
+  }
+  // The same words without it are offered as before.
+  await say(plan, await a.create());
+  assert.deepEqual(
+    (await rows()).map(({ kind, state }) => [kind, state]),
+    [['event', 'proposed']]
+  );
+});
+
+test('115.11 · 下一句才说「刚才那个你别记啊」：等着确认的拿走，还没读的也不再读', async t => {
+  const { a, send, say, work, rows, memory } = await setup(t, '好，听你的。');
+  const conversation = await a.create();
+  await say(plan, conversation);
+  assert.equal((await rows()).length, 1);
+  const sent = await say('刚才那个你别记啊', conversation);
+  assert.equal(sent.reply.reply, '好，听你的。');
+  assert.deepEqual(await rows(), []);
+  assert.deepEqual((await memory()).candidates, []);
+  // The message before it was not read yet.
+  const waiting = await send(plan, conversation);
+  assert.ok(waiting.job);
+  await send('刚刚说的那个别记', conversation);
+  assert.ok(!(await work(waiting.job)));
+  assert.deepEqual(await rows(), []);
+  // Only the last message is meant.
+  await say(plan, conversation);
+  await say('中午吃了碗面', conversation);
+  await say('上面那句不用记', conversation);
+  assert.equal((await rows()).length, 1);
+});
+
+test('115.11 · 点名说的是早就记着的事：说清还没删、去哪里删，上一句等着确认的不动', async t => {
+  const { a, say, rows } = await setup(t, '好，那我不记了。');
+  const conversation = await a.create();
+  await say('我叫春林', conversation);
+  await say(plan, conversation);
+  const { reply } = (await say('我的名字你不用记了', conversation)).reply;
+  assert.match(reply, /^还没有删掉任何东西。.*「春林」.*「记忆与数据」/);
+  assert.deepEqual((await rows()).map(({ kind }) => kind).sort(), ['event', 'fact']);
+  // Nothing like it is kept, so there is nothing to delete.
+  assert.equal((await say('我的生日你不用记了', conversation)).reply.reply, '好，那我不记了。');
+});
+
+test('115.11 · 记着的事换了，说「那个你别记了」：前一句点了名，就说清它还在、去哪里删', async t => {
+  const { a, say, rows } = await setup(t, '好，锁西门了。');
+  const conversation = await a.create();
+  await say('帮我记住自行车锁在东门三号桩', conversation);
+  for (const text of ['换地方了 东门在施工 那条你不用记了', '换地方了 东门在施工 那条莫记了'])
+    assert.equal((await say(text, conversation)).reply.reply, `好，锁西门了。${notDeleted['zh-CN']}`, text);
+  assert.equal((await rows()).length, 1);
+  // Nothing that is kept is named.
+  assert.equal((await say('昨天的汤太咸 那个你别记了', conversation)).reply.reply, '好，锁西门了。');
+});
+
+test('115.11 · 说不想让它记了，又问在哪关，就说在哪关', async t => {
+  const { a, say } = await setup(t, '好的，我先不记。');
+  const conversation = await a.create();
+  assert.match((await say('我不想让你记了，在哪关', conversation)).reply.reply, /允许长期记忆/);
+  assert.equal((await say('刚才那个你别记啊', conversation)).reply.reply, '好的，我先不记。');
+});
+
+test('115.11 · 已经在用的不从聊天里删，说清还在、去哪里删；真的请它删掉时照旧', async t => {
+  const { a, say, rows } = await setup(t, '好，听你的。');
+  const conversation = await a.create();
+  await say('我叫春林', conversation);
+  const { reply } = (await say('刚才那个你别记啊', conversation)).reply;
+  assert.equal(reply, `好，听你的。${notDeleted['zh-CN']}`);
+  assert.deepEqual(
+    (await rows()).map(({ value }) => value),
+    ['春林']
+  );
+  assert.match((await say('忘掉我的名字', conversation)).reply.reply, /还没有删掉/);
+  assert.equal((await rows()).length, 1);
+});
+
+test('115.12 · 请它记一件事又问了别的：先写明记下了哪一句，再回答问的。模型答不上来时，写好的那句照发', async t => {
+  const { a, say, engine, notes, prompts } = await setup(t, '白的显大，好看。');
+  const conversation = await a.create();
+  const first = await say('鞋柜宽八十公分 记一下 你觉得买白的好看吗', conversation);
+  assert.equal(first.reply.reply, `${kept(['鞋柜宽八十公分'], true)}白的显大，好看。`);
+  assert.equal(first.prompt.memoryNote, 'noted');
+  assert.equal(first.reply.noted.length, 1);
+  // With nothing else asked, a draft that does not say what was kept goes, and the written answer stands alone.
+  const { reply } = (await say('书架高两米 记一下', conversation)).reply;
+  assert.equal(reply, kept(['书架高两米']));
+  assert.equal(prompts.at(-1).memoryNote, 'noted');
+  engine.provider.generate = async () => {
+    throw new Error('model down');
+  };
+  const failed = await say('窗帘宽三米 记一下 你说选蓝的行不行', conversation);
+  assert.equal(failed.reply.reply, kept(['窗帘宽三米']));
+  assert.equal((await notes()).length, 3);
+});
+
+test('115.13 · 模型自己那句说对了记下的是什么，就用它的；日子、钟点说错了就用写好的。第一次附上在哪里看', async t => {
+  const { a, say, notes, answer } = await setup(t, '记下了，鞋柜宽八十公分。量得真细。');
+  const conversation = await a.create();
+  const first = (await say('鞋柜宽八十公分 记一下', conversation)).reply;
+  assert.equal(first.reply, `记下了，鞋柜宽八十公分。量得真细。${noteWhere('zh-CN', true)}`);
+  assert.equal(first.noted.length, 1);
+  const text = async (input: string, draft: string) => {
+    answer(draft);
+    return (await say(input, conversation)).reply.reply;
+  };
+  assert.equal(
+    await text('帮我记住下周五去拿窗帘', '下周五去拿窗帘，顺路散散步。'),
+    '记下了。下周五去拿窗帘，顺路散散步。'
+  );
+  // The day in it is a plan as well, and that one waits for a tap.
+  const written = await text('帮我记住下周六去拿地毯', '记下了，下周日去拿地毯。');
+  assert.ok(written.startsWith(kept(['下周六去拿地毯'])), written);
+  assert.match(written, /「.*拿地毯」也放进了待确认，点一下确认才算你的安排。$/);
+  assert.equal(await text('书架高两米 记一下', '记下了，书架高三米。'), kept(['书架高两米']));
+  assert.equal((await notes()).length, 4);
+});
+
+test('115.12 · 记下的那句写明「她」是谁；说了钱数的期限留下期限，写明钱数没有记', async t => {
+  const { a, say, notes } = await setup(t);
+  const conversation = await a.create();
+  const named = await say('我小姑子明天过来', conversation);
+  const asked = await say('她不吃香菜 帮我记一下', conversation);
+  const [note, ...others] = await notes();
+  assert.deepEqual(others, []);
+  assert.equal(note.text, '她（我小姑子）不吃香菜');
+  // It rests on both messages, so it goes with the one that only said who she is.
+  assert.deepEqual(note.sources, [asked.row.source_no, named.row.source_no]);
+  const body = { key: 'color', extras: [named.row.source_no] };
+  const { revision } = await (await a.request('/deletions/preview', 'POST', body)).json();
+  assert.equal((await a.request('/deletions', 'POST', { ...body, revision })).status, 201);
+  assert.deepEqual(await notes(), []);
+  const { reply } = (await say('帮我记一下 房租三千二 每月五号交', conversation)).reply;
+  const [last] = (await notes()).filter(({ text }) => text.includes('五号'));
+  assert.ok(last, reply);
+  assert.doesNotMatch(last.text, /三千二/);
+  assert.match(reply, /金额没有记/);
 });

@@ -29,6 +29,11 @@ function signal(input: string): ReplyLanguage | undefined {
   // Chinese reply, such as a translation or an explanation.
   const chineseDominant = han >= 3 && han >= words.length * 3 && words.length <= 2;
   if (chineseDominant && !/^(?:hello|hi|hey|thanks?|bye|goodbye)\b/i.test(text)) return 'zh-CN';
+  // “今天 meeting 开得我 so tired 明天还要早起” is Chinese with English words in it, however many. A Chinese word has about two
+  // characters. A message that opens with an English sentence stays English: “I live in 杭州市西湖区”.
+  const opensInEnglish =
+    /^(?:i|i['’]?(?:m|ve|d|ll)|my|we|please|can|could|would|how|why|when|where|what(?! the\b))\s+[a-z'’]+\s+[a-z]/i;
+  if (han >= 6 && han > words.length * 2 && !opensInEnglish.test(text)) return 'zh-CN';
   if (englishCue && words.length) return 'en';
   if (han && (han >= words.length || words.length < 3)) return 'zh-CN';
   if (
@@ -86,6 +91,8 @@ const same = '乾(?=[隆坤])|(?<=[名原巨專专顯显])著|著(?=名[的演�
 const traditional = new RegExp(`(${same})|(${another})|[${[...simple.keys()].join('')}]`, 'gu');
 export const simplified = (text: string) =>
   text.replace(traditional, (char: string, as?: string, word?: string) => as ?? (word ? inWords : simple).get(char)!);
+// 您 is 你, and 恁 and 俺 are how many people write 你 and 我. One character stays one character, and “恁大的雨” means so big.
+export const asYouAndMe = (text: string) => text.replace(/您|恁(?![地般么大多高长冷热])/g, '你').replace(/俺/g, '我');
 // Something on record may be written the other way in a message: 苏州 and 蘇州. As it was typed it counts in any case.
 export const mentions = (text: string, words: string) =>
   text.includes(words) || simplified(text).includes(simplified(words));

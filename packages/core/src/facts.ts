@@ -10,7 +10,9 @@ import { feastDays, localDate, spokenNumber, valid } from './events.js';
 import { cityAt, cityNamed, englishCityNamed, isAway, namesUnlisted } from './cities.js';
 import { asWritten, simplified, withoutGaps } from './language.js';
 import { declaredName, forMomo, inPapers, tellers, unwished, wished } from './names.js';
+import { spokenPieces } from './pieces.js';
 import { replaceQuotes, type Marks } from './quotes.js';
+import { ownWords } from './voices.js';
 
 import { factKeys, type FactKey } from '@meetmomo/momo-contract';
 // The keys are part of the HTTP contract: the memory page and deletion requests name them.
@@ -371,7 +373,9 @@ const newName =
   /^我(?:已经|刚刚?|最近|去年|上个?月)?[改换]了?(?:一?个)?新?名字?了?$|^我的(?:名字|昵称|称呼)(?:已经)?[改换](?:了|一下)$|^我姓\p{Script=Han}{1,2}$/u;
 const oldName = /^(?:以前|之前|原来|本来)(?:的名字)?[叫是]/;
 
-// Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value.
+// What the user says of themselves. A first person in a film, in a dream or in somebody else's mouth gives no name, no city
+// and no color.
+const ofThePerson: ReadonlySet<FactKey> = new Set(['name', 'city', 'color']);
 export function proposals(
   input: string,
   at: Date,
@@ -381,6 +385,41 @@ export function proposals(
   searching?: ReadonlySet<string>,
   currentName?: string | null
 ) {
+  const read = (text: string) =>
+    statedFacts(text, at, currentColor, currentHobbies, currentCity, searching, currentName);
+  const own = ownWords(input, true);
+  const found = read(input);
+  if (own === input) return found;
+  return [...found.filter(({ key }) => !ofThePerson.has(key)), ...read(own).filter(({ key }) => ofThePerson.has(key))];
+}
+
+// A second name or city takes the place of the one on record at once only when the message says that it is another one
+// now, or how they want to be called. Otherwise it waits for the user: somebody else may use the account, and a name can
+// come from anywhere.
+const renames =
+  /[叫喊]我|称呼我|不叫|改(?:了|个|过)?名|改(?:成|为|[叫喊])|改一下|换(?:个|了|成).{0,2}(?:名|称呼|昵称)|(?:说|打|写|记|搞|弄)错|(?:现在|以后|今后|从今|开始|还是|重新)[你您我就都请也可以改起天]{0,4}(?:[叫喊]|称呼)|\b(?:call me|changed my name|now|from now on|not|actually|wrong|typo|mistake)\b/i;
+const moves =
+  /搬|迁|移居|定居|落户|安家|现居|不住|离开|换(?:到|了|个)|(?:说|打|写|记|搞)错|不是|(?:现在|目前|如今|以后|开始)[我人就都是]{0,2}[住在]|[回来].{2,8}(?:住|工作|上班|生活)?了|新家|\b(?:moved?|moving|relocated|now|currently|no longer|not|actually|wrong|new)\b/i;
+export function inDoubt(
+  { key, value }: Proposal,
+  typed: string,
+  { name, city }: { name?: string | null | undefined; city?: string | null | undefined }
+) {
+  const message = simplified(typed);
+  const [before, changed] = key === 'name' ? [name, renames] : key === 'city' ? [city, moves] : [];
+  return !!value && !!before && !!changed && simplified(before) !== simplified(value) && !changed.test(message);
+}
+
+// Only explicit, allow-listed first-person clauses. A withdrawal can end a matching value. Whose words they are is not asked here.
+export function statedFacts(
+  input: string,
+  at: Date,
+  currentColor?: string | null,
+  currentHobbies?: ReadonlySet<string>,
+  currentCity?: string | null,
+  searching?: ReadonlySet<string>,
+  currentName?: string | null
+): Proposal[] {
   const result = new Map<string, Proposal>();
   const hobby = (value: string, withdrawn = false) => {
     // Like a color, a withdrawal only ends a value that is current. It never records an unknown dislike.
@@ -482,10 +521,22 @@ export function proposals(
     }
   }
   // Many people type a space where others type a comma: “我叫小雨 刚毕业”. “我叫 小雨” is read as it stands, above.
-  const spaced = input.replace(/(?<=\p{Script=Han})(?<![叫是为在到])\s+(?=\p{Script=Han})/gu, '，');
+  let spaced = '';
+  let end = 0;
+  for (const { text, start } of spokenPieces(input)) {
+    // “先说明一下：叫我小雨” has a colon where others have a comma.
+    const gap = input.slice(end, start).replace(/^\s*[:：]\s*$/, ' ');
+    spaced += (end && !gap.trim() && !/(?:[叫是为在到]|名字?|昵称|称呼)$/.test(simplified(spaced)) ? '，' : gap) + text;
+    end = start + text.length;
+  }
+  spaced += input.slice(end);
   if (spaced !== input)
-    for (const fact of proposals(spaced, at, null, undefined, currentCity, undefined, currentName))
-      if ((fact.key === 'name' || fact.key === 'city') && !result.get(fact.key)?.value) result.set(fact.key, fact);
+    for (const fact of statedFacts(spaced, at, currentColor, undefined, currentCity, undefined, currentName)) {
+      // “我现在不喜欢大红了 还是靛蓝好” ends the one on record. A new one said this way waits, see passing.ts.
+      const ends = fact.key === 'color' && !fact.value && !result.has('color');
+      if (ends || ((fact.key === 'name' || fact.key === 'city') && !result.get(fact.key)?.value))
+        result.set(fact.key, fact);
+    }
   return [...result.values()];
 }
 

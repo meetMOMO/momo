@@ -1,5 +1,6 @@
 import { fewerQuestionsNow, habitRequest, invitesQuestion } from './events.js';
 import { factClauses } from './facts.js';
+import { wantsQuiet } from './feelings.js';
 import { asWritten, replaceRead, sameName, simplified } from './language.js';
 import { chineseColorStatement } from './preferences.js';
 import { recallRules } from './recall.js';
@@ -7,8 +8,8 @@ import { relationTypes, traitCategories, type RelationType, type TraitCategory }
 
 // Shared by the API, the Worker and the evaluation (MOMO-EPIC-005). A model only suggests a label or a
 // claim. Every rule here runs in code, so a model output can never bypass it.
-export const understandingRules = 'understand-8';
-export const extractionRules = 'reflect-4';
+export const understandingRules = 'understand-9';
+export const extractionRules = 'reflect-5';
 
 export const intentLabels = ['share', 'vent', 'advice', 'recall', 'plan', 'correct', 'task', 'other'] as const;
 export type IntentLabel = (typeof intentLabels)[number];
@@ -30,6 +31,8 @@ export const claimThreshold = 0.5;
 // Moved from the API policy so that the response mode, the intent rules and the evaluation share one source.
 export const listenRequest =
   /(?:先|只|就|想让你)听我说|听我说(?:说|完)?就好|(?:只想|就想)说说(?:而已|罢了)?|(?:别|不要|不用|不想听|不需要)(?:急着|再)?(?:给我?|提|讲)?(?:任何|什么)?(?:建议|办法|道理)|\b(?:just listen|please listen to me|hear me out|i (?:just )?(?:want|need) to vent|no advice|(?:don['’]t|do not|please don['’]t) (?:give (?:me )?|offer |want |need )(?:any )?advice)\b/i;
+// Also in the words of the moment: “你别问 让我说两句”.
+export const asksToListen = (input: string) => listenRequest.test(simplified(input)) || wantsQuiet(input) === 'heard';
 export const adviceRequest =
   /(?:给|提)(?:我)?(?:一[个条点]|些|点)?(?:小)?建议|我该怎么办|能怎么做|给我出个主意|有什么(?:小)?建议|\b(?:what (?:should|can) i do|(?:give|offer) me (?:(?:some|one|a) )?(?:(?:small|little|practical) )?(?:advice|suggestion|tip)|i (?:need|want) (?:some )?advice|any (?:advice|suggestions))\b/i;
 const arithmetic =
@@ -40,7 +43,7 @@ export function ruleIntent(input: string): IntentLabel | undefined {
   const text = simplified(input.normalize('NFKC').trim());
   if (!text) return undefined;
   if (habitRequest(text) || fewerQuestionsNow(text) || invitesQuestion(text)) return 'correct';
-  if (listenRequest.test(text)) return 'vent';
+  if (asksToListen(text)) return 'vent';
   if (adviceRequest.test(text)) return 'advice';
   // A topic change followed by a calculation is still a standalone task.
   const task = text.replace(
@@ -268,18 +271,19 @@ export const relationCues: Record<RelationType, RegExp> = {
   father: /爸|父亲|\b(?:dad|father|papa)\b/i,
   mother: /妈|母亲|\b(?:mom|mum|mother|mama)\b/i,
   partner:
-    /男朋友|女朋友|男友|女友|老公|老婆|对象|爱人|伴侣|丈夫|妻子|未婚[夫妻]|\b(?:boyfriend|girlfriend|husband|wife|partner|fianc[eé]e?)\b/i,
-  child: /儿子|女儿|孩子|宝宝|\b(?:son|daughter|kid|child|baby)\b/i,
+    /男朋友|女朋友|男友|女友|老公|老婆|媳妇|老伴|太太|对象|爱人|伴侣|丈夫|妻子|未婚[夫妻]|\b(?:boyfriend|girlfriend|husband|wife|partner|fianc[eé]e?)\b/i,
+  child: /儿子|女儿|闺女|孩子|娃|宝宝|[我俺]儿(?=叫|是|的名字|$)|\b(?:son|daughter|kid|child|baby)\b/i,
   sibling: /哥|姐|弟|妹|\b(?:sister|brother|sibling)\b/i,
   grandparent: /爷爷|奶奶|外公|外婆|姥姥|姥爷|\bgrand(?:ma|pa|mother|father|parent)\b/i,
-  relative: /叔|伯|姑|舅|姨|表[哥姐弟妹]|堂[哥姐弟妹]|侄|外甥|亲戚|\b(?:aunt|uncle|cousin|niece|nephew|relative)\b/i,
-  friend: /朋友|闺蜜|好友|发小|哥们|\b(?:friend|buddy|bestie)\b/i,
+  relative:
+    /叔|伯|姑|舅|姨|表[哥姐弟妹]|堂[哥姐弟妹]|侄|外甥|嫂子|姐夫|妹夫|弟媳|亲戚|\b(?:aunt|uncle|cousin|niece|nephew|relative)\b/i,
+  friend: /朋友|闺蜜|好友|发小|哥们|死党|兄弟|\b(?:friend|buddy|bestie)\b/i,
   ex: /前任|前男友|前女友|前夫|前妻|\bex\b/i,
   colleague: /同事|\b(?:co-?worker|colleague)\b/i,
-  manager: /老板|领导|上司|经理|主管|\b(?:boss|manager|supervisor)\b/i,
-  report: /下属|手下|组员|实习生|\b(?:report|intern|team member)\b/i,
-  classmate: /同学|同桌|\b(?:classmate|schoolmate)\b/i,
-  teacher: /老师|教授|导师|教练|\b(?:teacher|professor|tutor|coach|mentor)\b/i,
+  manager: /老板|领导|上司|经理|主管|组长|护士长|店长|站长|主任|总监|\b(?:boss|manager|supervisor)\b/i,
+  report: /下属|手下|组员|实习生|徒弟|\b(?:report|intern|team member)\b/i,
+  classmate: /同学|同桌|研友|师[兄弟姐妹]|学[长姐弟妹]|\b(?:classmate|schoolmate)\b/i,
+  teacher: /老师|教授|导师|教练|班主任|\b(?:teacher|professor|tutor|coach|mentor)\b/i,
   roommate: /室友|舍友|合租|\b(?:roommate|flatmate|housemate)\b/i,
   neighbor: /邻居|\bneighbou?r\b/i,
   pet: /猫|狗|宠物|兔|鸟|鱼|仓鼠|龟|\b(?:cat|dog|pet|kitten|puppy|rabbit|bird|fish|hamster|turtle)\b/i
@@ -537,6 +541,27 @@ function sentenceOf(text: string, evidence: string) {
   while (to < text.length && !stop.test(text[to]!)) to++;
   return text.slice(from, to);
 }
+// “小唐是我同事” and “我同事小唐” say it of this name. “我儿子跟小唐打球” and “小唐的孩子” say it of somebody else.
+function saidOf(claim: PersonClaim, evidence: string) {
+  const cue = relationCues[claim.relation];
+  const name = claim.name ? simplified(claim.name) : undefined;
+  if (!cue.test(evidence)) return false;
+  if (!name || cue.test(simplified(claim.mention).replace(name, ' '))) return true;
+  const cues = [...evidence.matchAll(new RegExp(cue.source, 'gi'))];
+  for (let at = evidence.indexOf(name); at >= 0; at = evidence.indexOf(name, at + 1))
+    for (const { index, 0: word } of cues) {
+      const between = index > at ? evidence.slice(at + name.length, index) : evidence.slice(index + word.length, at);
+      if (between.length > 30 || /[，。,.;；!！?？].*[，。,.;；!！?？]/.test(between)) continue;
+      const other =
+        index > at
+          ? claim.relation === 'child' && !/[我俺咱]|\b(?:my|our)\b/i.test(between)
+            ? /(?:)/
+            : /^(?:的|家|她|他|说|讲|和|跟|与|带|陪|给|['’]s\b)|[他她]的?$|\b(?:his|her|their|and|with)\b/i
+          : /^(?:的(?!名字|小名|大名)|[家们]的?(?!叫)|说|讲)|[和跟与给对问找约陪带比帮替像]|喜欢|讨厌|[爱怕想看见]|\b(?:and|with|of|met|likes?|for|to)\b/i;
+      if (!other.test(between)) return true;
+    }
+  return false;
+}
 function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPerson[]) {
   if (!text.includes(claim.evidence)) return 'evidence' as const;
   if (claim.confidence < claimThreshold) return 'confidence' as const;
@@ -580,7 +605,7 @@ function checkPerson(text: string, claim: PersonClaim, known: readonly KnownPers
     if ([same.name, ...same.aliases].some(label => sameWords(label, claim.mention))) return 'duplicate' as const;
     return { action: 'alias', personId: same.id, alias: claim.mention, evidence: claim.evidence } as const;
   }
-  if (!relationCues[claim.relation].test(evidence)) return 'unsupported' as const;
+  if (!saidOf(claim, evidence)) return 'unsupported' as const;
   // The same name with another relation is another person. Merging is the user's decision.
   return {
     action: 'new',
@@ -796,7 +821,7 @@ export const usesProfile = (label: IntentLabel, input: string) =>
   // A refusal like 别给我建议 contains a literal advice cue, even with a second request (别追问).
   (label !== 'task' &&
     label !== 'vent' &&
-    !listenRequest.test(simplified(input)) &&
+    !asksToListen(simplified(input)) &&
     planRequest.test(simplified(input.normalize('NFKC'))));
 
 // The confirmed people a message refers to (MOMO-US-110). A label matches when the message contains a name or an

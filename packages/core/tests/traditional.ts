@@ -82,6 +82,10 @@ const draft =
   <T>(rule: (language: 'zh-CN', draft: string) => T): Ask =>
   text =>
     rule('zh-CN', text);
+// What became of the message a draft answers.
+const none = { kept: false, waits: false, changed: false, gone: false };
+const plans = (write: Write) =>
+  saved(write).flatMap(item => (item.kind === 'event' ? [{ id: item.id, title: item.title, date: item.date }] : []));
 export const ask: Record<string, Ask> = {
   amendment: (text, write) => core.amendment(text, saved(write), now, zone),
   changeProblem: (text, write) =>
@@ -106,6 +110,28 @@ export const ask: Record<string, Ask> = {
   ],
   mentions: (text, write) => ['他', '妈妈', '杭州', '蓝色'].map(words => core.mentions(text, write(words))),
   overlaps: (text, write) => core.overlaps(text, write('和同事爬山')),
+  planChange: (text, write) => [
+    ...[undefined, 'e2'].map(recent => core.planChange(text, plans(write), now, zone, recent)),
+    core.planChange(text, plans(asIs), now, zone)
+  ],
+  speaksOf: (text, write) => [
+    core.speaksOf(text, write('和同事爬山')),
+    core.speaksOf(write('周六和同事爬山'), text),
+    core.speaksOf(text, write('爬山'), true)
+  ],
+  visitForHealth: (text, write) => [
+    core.visitForHealth(write('去看牙医'), text),
+    core.visitForHealth(text, write('牙疼得不行 去看牙医'))
+  ],
+  planOfNote: text => core.planOfNote(text, now, now, zone),
+  movedNote: text => core.movedNote(text, now, '2026-12-31', zone),
+  takesOffer: (text, write) => [
+    core.takesOffer(write('要我帮你记下来吗？'), text),
+    core.takesOffer(text, write('好啊，记吧'))
+  ],
+  offered: (text, write) => [core.offered(text), core.offered(write('我得去接她'), text)],
+  samePlan: (text, write) => core.samePlan({ title: text, date: day }, { title: write('和同事爬山'), date: day }),
+  noteIsOver: text => core.noteIsOver(text, now, new Date('2026-12-30T04:00:00Z'), zone),
   spokenDay: (_, write) =>
     ['后天', '两天后', '下周三', '下个月3号', '圣诞节', '礼拜六', '后儿个'].map(said =>
       core.spokenDay(write(said), now, zone, true)
@@ -115,6 +141,22 @@ export const ask: Record<string, Ask> = {
   whose: text => (['name', 'city'] as const).map(key => core.whose(key, text)),
   proposals: (text, write) =>
     core.proposals(text, now, '紫色', new Set(['摄影', '跑步']), '杭州', new Set(['housing', 'job']), write('陈雨')),
+  inDoubt: (text, write) => [
+    core.inDoubt({ key: 'name', value: write('陈雨'), ends: null }, text, { name: '小月' }),
+    core.inDoubt({ key: 'city', value: '杭州', ends: null }, text, { city: '成都' })
+  ],
+  likelyFacts: (text, write) => [
+    core.likelyFacts(text, now),
+    core.likelyFacts(text, now, { name: write('陈雨'), city: '杭州', color: '紫色' })
+  ],
+  spokenExtraction: (text, write) => [core.spokenExtraction(text), core.spokenExtraction(text, people(write))],
+  respelled: (text, write) =>
+    core.respelled(text, [
+      { id: '1', name: write('陈雨'), relation: 'colleague' },
+      { id: '2', name: '小月', relation: 'child' }
+    ]),
+  sameTaste: text => core.sameTaste(text, '不爱吃甜的'),
+  turnsRound: text => core.turnsRound(text, '爱吃甜的'),
   cityDate: text => core.cityDate(text, day),
   pastDay: text => core.pastDay(text, day),
   askedDay: text => core.askedDay(text, day),
@@ -223,10 +265,40 @@ export const ask: Record<string, Ask> = {
       )
     )
   ],
+  withoutClaims: text => core.withoutClaims(text),
   withoutPromise: draft(core.withoutPromise),
+  withoutKeeping: draft(core.withoutKeeping),
+  withName: (text, write) => [
+    core.withName(text, [write('我小姑子来了')]),
+    core.withName(write('她不吃香菜'), [text], people(write))
+  ],
+  withoutInventedRecall: (text, write) =>
+    [write, asIs].flatMap(stored => [
+      core.withoutInventedRecall('zh-CN', write('我跟你说过我最怕什么吗'), text, [stored('用户怕打雷')]),
+      core.withoutInventedRecall('zh-CN', text, write('说过的，你最怕打雷。'), [stored('用户喜欢绿色')])
+    ]),
   withoutClaim: draft(core.withoutClaim),
   withoutNote: draft(core.withoutNote),
-  withoutChange: draft(core.withoutChange),
+  withoutChange: (text, write) => [
+    core.withoutChange('zh-CN', text),
+    core.withoutChange('zh-CN', write('改好了，是周四。'), text)
+  ],
+  unchangedNote: draft(core.unchangedNote),
+  withoutMadeUpPlan: (text, write) => core.withoutMadeUpPlan('zh-CN', text, [write('我今天有什么安排')]),
+  withoutErrand: draft(core.withoutErrand),
+  saysNote: (text, write) => [
+    core.saysNote('zh-CN', text, [text], now, zone),
+    core.saysNote('zh-CN', write('记下了，周五跟阿宁吃火锅。'), [text], now, zone)
+  ],
+  withoutUntrue: (text, write) => [
+    core.withoutUntrue(text, { ...none, plans: [{ title: write('爬山'), date: '2026-12-20' }] }),
+    core.withoutUntrue(text, { ...none, waits: true })
+  ],
+  truthfully: (text, write) => [
+    core.truthfully('zh-CN', text, none),
+    core.truthfully('zh-CN', text, { ...none, waits: true }),
+    core.truthfully('zh-CN', write('好，我记下了。'), none, { input: text })
+  ],
   withoutReminder: text =>
     (['only', 'perhaps', undefined] as const).map(asked => core.withoutReminder('zh-CN', asked, text)),
   beforeQuestion: text => core.beforeQuestion('zh-CN', text, '好。')
@@ -235,12 +307,15 @@ export const ask: Record<string, Ask> = {
 // These write a sentence of their own, count, compare two names, wait for a model, pick a row of a table, or read something
 // that no person wrote.
 export const unread = new Set(
-  `localPersona changeValue changeText amendReply localDate valid shiftDate dateOfPlan spokenNumber zonedMidnight
-  simplified sameName replaceRead asWritten withoutEnd cityInEnglish leaveReply minorNotice exportUnused nowLine relativeDay gapMarks musicReply speaksForItself noteReply noteLine
-  knownZone openingDay agreedInTime openingText openingLine support faultNotice otherSupport helpLine helplineAnswer
-  haltNotice screenVerdict route describe reviewVerdict advance englishPreference recallMessage parseRecall
-  intentMessage parseIntent ruleOverride traitReady traitUncertain modelApproved memoryScope noRecord notSavedHere
-  neverKept savedAnswer memoryNoteRule screen amendAsked firstAnswer`.split(/\s+/)
+  `localPersona changeValue changeText amendReply localDate untilTomorrow valid shiftDate dateOfPlan spokenNumber zonedMidnight
+  simplified sameName replaceRead asWritten withoutEnd cityInEnglish leaveReply minorNotice exportUnused nowLine
+  relativeDay gapMarks musicReply speaksForItself noteReply noteLine noteInList knownZone openingDay agreedInTime openingText
+  openingLine support faultNotice otherSupport helpLine helplineAnswer haltNotice screenVerdict route describe
+  reviewVerdict advance englishPreference recallMessage parseRecall intentMessage parseIntent ruleOverride traitReady
+  traitUncertain modelApproved memoryScope noRecord notSavedHere neverKept savedAnswer memoryNoteRule screen
+  amendAsked firstAnswer movedDate respelledLine nothingSaved savedLine waitsNote alsoWaits noteWhere offQuestion changeQuestion factTitle`.split(
+    /\s+/
+  )
 );
 
 // The answer as text, so that two of them can be compared.

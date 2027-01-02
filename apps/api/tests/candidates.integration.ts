@@ -353,6 +353,308 @@ test('106.7 · 问哪天的安排就带哪天确认过的，没有就写明没�
   assert.deepEqual(await ask('我明天有什么安排'), { context: [], used: 0 });
 });
 
+test('106.8 · 顺口说的安排放进待确认，再说一遍还是一条，确认前别的会话不用', async t => {
+  const { a, send, work, memory } = await setup(t);
+  await work((await send('明天晚上跟老同学吃饭 他从外地过来')).job);
+  await work((await send('堂哥20号办酒 喊我早点过去帮忙')).job);
+  const proposals = async () => (await memory()).map(({ state, proposal }) => [state, proposal.date, proposal.title]);
+  const waiting = [
+    ['proposed', '2026-12-18', '跟老同学吃饭'],
+    ['proposed', '2026-12-20', '堂哥办酒']
+  ];
+  assert.deepEqual((await proposals()).sort(), waiting);
+  // Said again, somebody else's, in danger, and a dream.
+  for (const input of ['明晚跟老同学吃火锅 好期待', '他下周四要去趟银行', '昨晚做梦 我们周六去草原了'])
+    await work((await send(input)).job);
+  assert.deepEqual((await proposals()).sort(), waiting);
+  const { prompt } = await send('我明天有什么安排', await a.create());
+  assert.match(prompt.context[0], /没有确认过的安排/);
+  assert.doesNotMatch(prompt.context.join(), /老同学/);
+});
+
+test('106.9 · 还没确认的安排，改期和取消直接改它，改的那句删掉时它也删掉', async t => {
+  const { a, b, send, work, memory, act, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const told = await a.create();
+  await work((await send('下周六跟老同学去爬山', told)).job);
+  await work((await send('下周六跟家里人去爬山', undefined, b)).job);
+  const [first] = await memory();
+  assert.equal(first.proposal.date, '2026-12-26');
+  // Somewhere else, so that it can be deleted alone. Nothing of a plan that was never confirmed is told there.
+  const elsewhere = await a.create();
+  const moved = await send('爬山改到下周日了 那天下雨', elsewhere);
+  const [changed, ...more] = await memory();
+  assert.deepEqual(more, []);
+  assert.equal(changed.state, 'proposed');
+  assert.deepEqual(changed.proposal, { title: '跟老同学去爬山', date: '2026-12-27' });
+  assert.match(moved.prompt.context.join(), /这件安排在记忆页上等确认，已经照这句话改好/);
+  assert.doesNotMatch(moved.prompt.context.join(), /老同学/);
+  assert.equal(moved.prompt.memoryNote, undefined);
+  // The background work adds no second one, and the page has to be looked at again before it is confirmed.
+  await work(moved.job);
+  assert.equal((await memory()).length, 1);
+  assert.equal((await act(first, 'confirm')).status, 409);
+  assert.equal((await memory(b))[0].proposal.date, '2026-12-26');
+  assert.equal((await a.request(`/conversations/${elsewhere}`, 'DELETE')).status, 204);
+  assert.deepEqual(await memory(), []);
+  const [{ n }] = await a.query(sql`select count(*)::int as n from memory_items where proposal is not null`);
+  assert.equal(n, 0);
+
+  // Called off where it was told: gone at once, and the reply may say so.
+  await work((await send('周日跟同事去打球', told)).job);
+  const off = await send('打球取消了 场地没订到', told);
+  assert.match(
+    off.prompt.context.join(),
+    /「跟同事去打球」（2026-12-20（周日））原来在等用户确认，现在不去了，已经拿掉/
+  );
+  assert.equal(off.reply.kind, 'normal');
+  assert.deepEqual(await memory(), []);
+});
+
+test('106.9 · 安排还没整理出来就说改了、不去了，整理完也是改过的，改的那句删掉时它也删掉', async t => {
+  const { a, send, work, memory } = await setup(t);
+  const waiting = async () => (await memory()).map(({ state, proposal }) => [state, proposal.date, proposal.title]);
+  const conversation = await a.create();
+  const told = await send('下周六我要去爬山', conversation);
+  const moved = await send('爬山改到下周日了', conversation);
+  const film = await send('下周五晚上跟同事看电影', conversation);
+  const off = await send('电影不去了', conversation);
+  // Every reply is made before the worker has read anything, and the order of its work does not matter.
+  assert.deepEqual(await waiting(), []);
+  for (const { job } of [moved, told, film, off]) {
+    assert.ok(job);
+    assert.ok(await work(job));
+  }
+  assert.deepEqual(await waiting(), [['proposed', '2026-12-27', '爬山']]);
+  const [{ source_no }] = await a.query(sql`select source_no from turns where id=${moved.turn.id}`);
+  const asked = { key: 'job', extras: [source_no] };
+  const { revision } = await (await a.request('/deletions/preview', 'POST', asked)).json();
+  assert.equal((await a.request('/deletions', 'POST', { ...asked, revision })).status, 201);
+  assert.deepEqual(await waiting(), []);
+});
+
+for (const where of ['本机模型', '外部模型'])
+  test(`106.9 · 写回复的时候安排才整理出来，改期照样算数（${where}）`, async t => {
+    const { provider, prompts, send, work, memory } = await setup(t);
+    const told = await send('下周六我要去爬山');
+    // A reply that was paid for is not made twice.
+    if (where === '外部模型') provider.external = { model: 'gpt-test', target: 'test-only' };
+    else provider.localModel = 'qwen3:8b';
+    let calls = 0;
+    provider.generate = async prompt => {
+      if (!calls++) assert.ok(await work(told.job));
+      prompts.push(prompt);
+      return '好。';
+    };
+    await send('爬山改到下周日了');
+    assert.deepEqual(
+      (await memory()).map(({ state, proposal }) => [state, proposal.date]),
+      [['proposed', '2026-12-27']]
+    );
+    assert.equal(calls, where === '外部模型' ? 1 : 2);
+    if (where === '本机模型')
+      assert.match(prompts.at(-1).context.join(), /「爬山」这件安排还在等用户确认，日子已经改成/);
+  });
+
+test('106 · 在记忆页上改的名称照用户写的留着，带时间也一样', async t => {
+  const { send, work, memory, act } = await setup(t);
+  await work((await send('下周六我要去爬山')).job);
+  const [plan] = await memory();
+  assert.equal((await act(plan, 'edit', { title: '爬山 8:30' })).status, 200);
+  assert.equal((await memory())[0].proposal.title, '爬山 8:30');
+});
+
+test('106.9 · 两件都对得上，或者一件也对不上，什么都不改，也这样告诉模型', async t => {
+  const { a, send, work, memory, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  await work((await send('周六跟同事吃饭')).job);
+  await work((await send('下周日跟家人吃饭')).job);
+  const before = await memory();
+  assert.equal(before.length, 2);
+  for (const input of ['那顿饭取消了', '改到下周一了']) {
+    const { prompt, job } = await send(input, await a.create());
+    assert.equal(prompt.memoryNote, 'unchanged', input);
+    await work(job);
+    assert.deepEqual(await memory(), before, input);
+  }
+});
+
+test('106.10 · 让我记住的话提到哪天，问那天时一起带上；日子过了不再自己提起', async t => {
+  const { a, send, memory, clock, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  await send('记一下 周六下午三点去驿站拿快递');
+  assert.equal((await memory()).filter(({ state }) => state === 'confirmed').length, 0);
+  const asked = await send('我周六都有啥事', await a.create());
+  assert.match(asked.prompt.context.join(), /没有确认过的安排，但用户让你记住的原话里提到了/);
+  assert.match(asked.prompt.context.join(), /让你记住的原话：「周六下午三点去驿站拿快递」/);
+  const other = await send('我明天有什么安排', await a.create());
+  assert.doesNotMatch(other.prompt.context.join(), /驿站/);
+  const near = await send('快递还没去拿', await a.create());
+  assert.match(near.prompt.context.join(), /驿站/);
+  clock.setTime(Date.parse('2026-12-21T02:00:00Z'));
+  const later = await send('又有快递到了', await a.create());
+  assert.doesNotMatch(later.prompt.context.join(), /驿站/);
+  const past = await send('上次让你记的快递是哪天', await a.create());
+  assert.match(past.prompt.context.join(), /驿站/);
+});
+
+test('106.11 · 让我记住的话里有安排，安排后来改了日子或者取消了，回复按新的来', async t => {
+  const { a, send, work, memory, act, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const said = '下周五晚上跟老同学吃火锅';
+  await work((await send(`帮我记住${said}`)).job);
+  const ask = async (input: string) => (await send(input, await a.create())).prompt.context.join();
+  const plan = async () => (await memory()).find(({ kind, state }) => kind === 'event' && state !== 'withdrawn');
+  assert.equal((await plan()).proposal.date, '2026-12-25');
+  const quoted = new RegExp(`让你记住的原话：「${said}」`);
+  const [asWritten] = (await ask('火锅吃啥锅底好')).match(/用户在[^，]*」[^用]*/)!;
+  assert.match(asWritten, quoted);
+  assert.doesNotMatch(asWritten, /后来/);
+  // Its new day waits, and is told nowhere else until it is confirmed.
+  await work((await send('火锅改到下周六了')).job);
+  const waiting = await ask('火锅吃啥锅底好');
+  assert.match(waiting, quoted);
+  assert.match(waiting, /里面的安排后来改过，还在等用户确认，不要照原话说日子/);
+  assert.doesNotMatch(waiting, /2026-12-26/);
+  assert.equal((await act(await plan(), 'confirm')).status, 200);
+  assert.match(
+    await ask('火锅吃啥锅底好'),
+    /里面的安排后来改过，现在是 2026-12-26「跟老同学吃火锅」，和原话不一样时以这个为准/
+  );
+  // Asked about the day it was on first, the words do not stand for a plan of that day.
+  const day = await ask('我下周五有啥事');
+  assert.match(day, /2026-12-25（还有 8 天）没有确认过的安排。照实说没有记到/);
+  assert.match(day, /现在是 2026-12-26「跟老同学吃火锅」/);
+  const all = (await send('你都知道我些啥', await a.create())).reply.reply;
+  assert.match(all, /2026-12-26（还有 9 天）跟老同学吃火锅/);
+  assert.match(all, new RegExp(`「${said}（后来有变）」`));
+  // Moved once more on the page that lists them, and then called off.
+  await work((await send('火锅改到下周日了')).job);
+  const moved = (await memory()).find(({ state }) => state === 'proposed');
+  assert.equal((await act(moved, 'confirm')).status, 200);
+  assert.match(await ask('火锅吃啥锅底好'), /现在是 2026-12-27「跟老同学吃火锅」/);
+  assert.match((await send('火锅不去了')).reply.reply, /要取消 .*「跟老同学吃火锅」吗？回「对」我就取消。$/);
+  assert.match((await send('对')).reply.reply, /^取消了/);
+  const off = await ask('火锅吃啥锅底好');
+  assert.match(off, quoted);
+  assert.match(off, /里面的安排后来没有留下，不要当成还要去/);
+  // Asked to remember it again, it is on again.
+  assert.match((await send(`帮我记住${said}`)).reply.reply, /^记下了/);
+});
+
+// The same thing told twice, once as a plan and once to be written down. Each follows the other, whichever was told first.
+test('106.11 · 安排和记着的原话不在同一句里说的，改日子、取消、忘掉、改写，两边都跟上', async t => {
+  const { a, b, send, work, memory, act, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const notes = async () => (await (await a.request('/memory')).json()).notes as any[];
+  const plans = async () =>
+    (await memory())
+      .filter(({ kind, state }) => kind === 'event' && ['confirmed', 'proposed', 'held'].includes(state))
+      .map(({ proposal, state }) => `${state} ${proposal.date} ${proposal.title}`);
+  const ask = async (input: string) => (await send(input, await a.create())).prompt.context.join();
+  await work((await send('下周五晚上我要去开家长会', await a.create())).job);
+  assert.equal((await act((await memory())[0], 'confirm')).status, 200);
+  await work((await send('帮我记住下周五家长会带上成绩册', await a.create())).job);
+  const [note] = await notes();
+  assert.equal(note.now, undefined);
+  // Moved: the page says so too, and the old day is told to nobody as the day.
+  await work((await send('家长会改到下周六了', await a.create())).job);
+  assert.deepEqual((await notes())[0].now, ['waits']);
+  assert.match(await ask('家长会要带啥'), /里面的安排后来改过，还在等用户确认，不要照原话说日子/);
+  const waiting = (await memory()).find(({ state }) => state === 'proposed');
+  assert.equal((await act(waiting, 'confirm')).status, 200);
+  assert.deepEqual(
+    (await notes())[0].now.map(({ date }) => date),
+    ['2026-12-26']
+  );
+  assert.match(await ask('家长会要带啥'), /现在是 2026-12-26/);
+  // Reworded on the page, the plan goes along.
+  const reworded = await a.request(`/notes/${note.id}`, 'POST', {
+    revision: (await notes())[0].revision,
+    text: '下周日家长会带上成绩册'
+  });
+  assert.equal(reworded.status, 200);
+  // Forgotten, neither of them is left, also not the message that told the plan.
+  const body = { key: 'notes', item: note.id, extras: [] };
+  const preview = await (await a.request('/deletions/preview', 'POST', body)).json();
+  assert.equal((await a.request('/deletions', 'POST', { ...body, revision: preview.revision })).status, 201);
+  assert.deepEqual(await notes(), []);
+  assert.deepEqual(await plans(), []);
+  assert.doesNotMatch(await ask('家长会要带啥'), /2026-12-2[5-7]|成绩册/);
+  // Called off on the page of plans: the words stay, and are no plan any more.
+  await work((await send('记一下 下周五晚上公司年会')).job);
+  const party = (await memory()).find(({ state }) => state === 'proposed');
+  assert.equal((await act(party, 'confirm')).status, 200);
+  const sure = (await memory()).find(({ id }) => id === party.id);
+  assert.equal((await act(sure, 'withdraw')).status, 200);
+  assert.deepEqual((await notes())[0].now, ['off']);
+  assert.match(await ask('年会穿什么好'), /里面的安排后来没有留下，不要当成还要去/);
+  assert.deepEqual((await (await b.request('/memory')).json()).notes, []);
+});
+
+test('106.9 · 没有安排、只有记着的原话时，改期和取消改的是它，都先问', async t => {
+  const { a, send, memory, clock, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const notes = async () => (await (await a.request('/memory')).json()).notes as any[];
+  await send('帮我记住周六下午三点去驿站拿快递', await a.create());
+  // Told as a plan nowhere, because the background work never ran.
+  assert.deepEqual(await memory(), []);
+  const moved = await send('拿快递改到周日了');
+  assert.match(moved.reply.reply, /周六下午三点去驿站拿快递/);
+  assert.match(moved.reply.reply, /12月20日下午三点去驿站拿快递/);
+  assert.equal((await notes())[0].text, '周六下午三点去驿站拿快递');
+  await send('对');
+  assert.equal((await notes())[0].text, '12月20日下午三点去驿站拿快递');
+  const asked = await send('拿快递要带啥', await a.create());
+  assert.match(asked.prompt.context.join(), /12月20日下午三点去驿站拿快递/);
+  assert.doesNotMatch(asked.prompt.context.join(), /周六/);
+  // Called off: asked first, and then it is put away for the user to delete.
+  assert.match(
+    (await send('拿快递不去了')).reply.reply,
+    /要取消 2026-12-20（周日）的「[^」]*拿快递」吗？回「对」我就取消。$/
+  );
+  assert.equal((await notes())[0].held, undefined);
+  const done = (await send('对')).reply.reply;
+  assert.match(done, /^取消了，2026-12-20（周日）的「[^」]*拿快递」不再算你的安排。/);
+  assert.match(done, /你让我记住的「12月20日下午三点去驿站拿快递」也不再当成要做的事，想删掉就到「记忆与数据」。$/);
+  assert.equal((await notes())[0].held, true);
+  const after = await send('拿快递要带啥', await a.create());
+  assert.doesNotMatch(after.prompt.context.join(), /驿站/);
+  // “明天” is read as the day it was said, whenever it is read.
+  await send('帮我记住明天下午交表', await a.create());
+  clock.setTime(Date.parse('2026-12-18T02:00:00Z'));
+  const next = await send('交表的事你帮我想想', await a.create());
+  assert.match(next.prompt.context.join(), /话里的「明天」是 2026-12-18。/);
+});
+
+test('106.4,8 · 上一句当病痛说过的，换个日子再说也不提；「她」是谁看前一句', async t => {
+  const { a, send, work, memory, provider } = await setup(t);
+  provider.localModel = 'qwen3:8b';
+  const titles = async () => (await memory()).map(({ proposal }) => `${proposal.date} ${proposal.title}`);
+  const ill = await a.create();
+  await work((await send('牙疼得不行 下周五去看牙医', ill)).job);
+  await work((await send('不对 是下周六去看牙医', ill)).job);
+  assert.deepEqual(await titles(), []);
+  const visit = await a.create();
+  await work((await send('我小姑子放假了', visit)).job);
+  await work((await send('她下周六来找我', visit)).job);
+  assert.deepEqual(await titles(), ['2026-12-26 我小姑子来找我']);
+});
+
+test('102.1 · 记着喜欢的颜色时说以后换一种，新的等确认，确认后就用新的', async t => {
+  const { a, send, memory, act } = await setup(t);
+  await send('我最喜欢的颜色是紫色');
+  await send('以后换成青色吧');
+  const [color, ...more] = (await memory()).filter(({ state }) => state === 'proposed');
+  assert.deepEqual(more, []);
+  assert.deepEqual(color.proposal.facts, [{ key: 'color', value: '青色' }]);
+  // Until then the old one is not told as if nothing had been said.
+  assert.doesNotMatch((await send('我最喜欢什么颜色', await a.create())).reply.reply, /紫色/);
+  assert.equal((await act(color, 'confirm')).status, 200);
+  const asked = await send('我最喜欢什么颜色');
+  assert.match(JSON.stringify([asked.reply.reply, asked.prompt?.context]), /青色/);
+});
+
 test('说法指南 · 多项安排确认后仍能改期和追问，其他例句不带出无关安排', async t => {
   const { a, send, work, memory, act, provider } = await setup(t);
   provider.localModel = 'qwen3:8b';

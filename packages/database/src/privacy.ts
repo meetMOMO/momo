@@ -15,7 +15,7 @@ import { exportApple } from './apple.js';
 import { exportRegistration } from './registration.js';
 import { memoryList } from './memory.js';
 import { candidateList } from './candidates.js';
-import { noteList } from './notes.js';
+import { noteList, twins } from './notes.js';
 import { iso } from './time.js';
 import { exportOpenings, withdrawOpenings } from './openings.js';
 import { correctedCities, dependents, dropDependents, dropSources, dropUndecided } from './understanding.js';
@@ -127,9 +127,11 @@ async function scoped(tx: Transaction, key: Scope, item?: string) {
         union select source_no from memory_items where kind='correction' and state='confirmed' and subject_id=any(${sql`${`{${ids.join(',')}}`}::uuid[]`})`
     )
   ).rows.map(r => r.source_no);
+  // What a note says is often there as a plan as well, from a message of its own. The user wants both gone.
+  const same = item && kind === 'note' ? await twins(tx, [item]) : [];
   return {
     ids,
-    sources: [...new Set([...rows.map(r => r.source_no), ...sources])],
+    sources: [...new Set([...rows.map(r => r.source_no), ...sources, ...same.flatMap(twin => twin.sources)])],
     keys: allRows.filter(r => !r.subject_id).map(r => `${kind}:${r.id}`),
     // A person's own name in a later message is a trace of them. A shared alias such as 我姐 is not. The words of a note
     // are a trace of it.

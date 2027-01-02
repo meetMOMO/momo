@@ -822,6 +822,60 @@ test('102.7 · 去一趟、以前住过、别人怎么叫和证件上的名字�
   assert.doesNotMatch(prompts.at(-1).context.join(''), /王雷/);
 });
 
+test('102.7 · 电影、梦和别人嘴里的「我」不改掉记着的称呼和城市，顺口说的先等确认', async t => {
+  const { a, send, take, finish, facts, prompts, provider } = await setup(t);
+  provider.localModel = 'test';
+  const record = async (input: string) => assert.ok(await finish(await take((await send(input)).job)), input);
+  const current = async () => Object.fromEntries((await facts()).filter(f => f.active).map(f => [f.fact_key, f.value]));
+  const waiting = async () =>
+    (await (await a.request('/memory')).json()).candidates
+      .filter(c => c.kind === 'told')
+      .map(c => ({ ...c, facts: c.proposal.facts.map(({ key, value }) => `${key}=${value}`).join() }));
+  const quiet = [
+    '在看个老片 男主一上来就说 我叫陈默 我住在洛阳',
+    '昨晚梦见自己改名了 我叫林夏',
+    '剧本杀里我叫沈确 是个侦探',
+    '同事打电话来说 我在洛阳 我叫阿远',
+    '今天好难过 我在洛阳 不想活了'
+  ];
+  for (const input of quiet) await send(input);
+  assert.deepEqual(await current(), {});
+  assert.deepEqual(await waiting(), []);
+  await record('叫我阿宁就行 安宁的宁');
+  for (const input of quiet) await send(input);
+  // Said in passing. It waits, once, and says where it is from.
+  for (const input of ['人在厦门 今天风好大', '人在厦门']) assert.equal((await send(input)).job, undefined, input);
+  await send('灰粉色的 我最喜欢的颜色');
+  // Another name without a word of change may be anybody's.
+  assert.equal((await send('我叫林夏')).job, undefined);
+  assert.deepEqual(await current(), { name: '阿宁' });
+  assert.deepEqual(
+    (await waiting()).map(c => [c.facts, c.device]),
+    [
+      ['name=林夏', null],
+      ['color=灰粉色', null],
+      ['city=厦门', null]
+    ]
+  );
+  await send('我现在住哪儿？', await a.create());
+  assert.doesNotMatch(prompts.at(-1).context.join(''), /厦门/);
+  const decide = async (word: string, action: string) => {
+    const item = (await waiting()).find(c => c.facts.includes(word));
+    assert.equal(
+      (await a.request(`/candidates/${item.id}/${action}`, 'POST', { revision: item.revision })).status,
+      200
+    );
+  };
+  await decide('厦门', 'confirm');
+  await decide('林夏', 'reject');
+  assert.deepEqual(await current(), { name: '阿宁', city: '厦门' });
+  await send('我现在住哪儿？', await a.create());
+  assert.match(prompts.at(-1).context.join(''), /厦门/);
+  // Said as a change, it is one at once.
+  await record('别叫我阿宁了 叫我小满');
+  assert.equal((await current()).name, '小满');
+});
+
 test('104.3 · 同一会话的旧住址、结束的找房近况和超时更正均不回流到模型输入', async t => {
   const { provider, prompts, send, take, finish, clock } = await setup(t);
   provider.localModel = 'qwen3:8b';

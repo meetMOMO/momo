@@ -8,7 +8,7 @@ export const pendingCopy = {
       habit: '交流习惯',
       person: '身边的人',
       trait: '生活习惯',
-      told: '设备上听到的',
+      told: '提到的事',
       correction: '更正'
     },
     count: (kind: string, n: number) => `${kind} ${n} 项`
@@ -22,7 +22,7 @@ export const pendingCopy = {
       habit: 'Conversation habits',
       person: 'People',
       trait: 'Habits',
-      told: 'Heard by a device',
+      told: 'Things mentioned',
       correction: 'Corrections'
     },
     count: (kind: string, n: number) => `${kind} ${n}`

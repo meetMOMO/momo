@@ -470,7 +470,8 @@ function NoteCard({
         <Field label={text.notes.text} value={words} onChangeText={setWords} multiline />
       )}
       {refused && <Words kind="danger">{text.notes.refused[refused]}</Words>}
-      {note.held && <Words>{text.notes.held}</Words>}
+      {note.held && <Words>{text.notes.stopped}</Words>}
+      {!note.held && note.now?.map((plan, i) => <Words key={i}>{text.notes.now(plan)}</Words>)}
       <Words kind="note">
         {(note.sources ?? [note.source_no]).map(text.sourceMessage).join(' · ')}
         {note.edited_at ? ` · ${text.notes.reworded}` : ''}

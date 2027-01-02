@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import {
   corrections,
   cues,
-  eventProposals,
   extractionSignal,
   factRequest,
   fewerQuestionsNow,
@@ -14,6 +13,8 @@ import {
   mentionedPeople,
   noteRequest,
   overlaps,
+  planChange,
+  plansSaid,
   preferenceQuestions,
   proposals,
   questionText,
@@ -78,8 +79,8 @@ const checks: Record<RuleId, (text: string) => boolean> = {
   task: text => ruleIntent(text) === 'task',
   language: text =>
     questionText(text) !== text.trim() && replyLanguage(text) === (text.includes('英文') ? 'en' : 'zh-CN'),
-  event: text => eventProposals(text, at, zone).some(e => !e.proposal.replaces),
-  reschedule: text => eventProposals(text, at, zone, upcoming).some(e => !!e.proposal.replaces),
+  event: text => plansSaid(text, at, zone).length > 0,
+  reschedule: text => typeof planChange(text, upcoming, at, zone) === 'object',
   eventMention: text => mayRecallEvent(text) && upcoming.some(e => overlaps(e.title, text)),
   habit: text => habitRequest(text),
   person: text => extraction(text, known).people.some(p => p.action === 'new'),

@@ -402,8 +402,19 @@ export const memoryNote = z.object({
   edited_at: time.nullable(),
   // Every message it rests on, once it was corrected in a chat (MOMO-US-119).
   sources: z.array(count).optional(),
-  // Out of use: what it was to become is never kept. The user goes on using it or deletes it.
-  held: z.boolean().optional()
+  // Out of use: what it was to become is never kept, or the plan in it was called off. The user goes on using it or deletes it.
+  held: z.boolean().optional(),
+  // What became of the plans it is about, when that is not what it says any more (MOMO-US-119).
+  // `off` with a title is one of several plans in it.
+  now: z
+    .array(
+      z.union([
+        z.object({ title: z.string(), date: z.string() }),
+        z.enum(['waits', 'off']),
+        z.object({ title: z.string(), off: z.literal(true) })
+      ])
+    )
+    .optional()
 });
 export const noteSaved = z.object({
   id,

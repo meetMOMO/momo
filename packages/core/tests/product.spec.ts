@@ -173,6 +173,18 @@ test('017.6 · 没有写好答案的产品问题认得出来', () => {
     expect(productQuestion(text), text).toMatchObject({ topic: 'unknown', asked: false });
 });
 
+test('017.1 · 问是不是每句话都记着，答的是能记什么；问刚才那句记住没有不算', () => {
+  for (const text of ['你平时会记我说的话？', '我平常讲的话你是不是全都记着啊', '我说的每句话你都存着吗'])
+    expect(productQuestion(text), text).toMatchObject({ topic: 'kept', asked: false });
+  for (const text of [
+    '我说的话你都记住了吗',
+    '我说的话你都记着呢',
+    '他会记我说的话吗',
+    '今天好累 你平时会记我说的话吗'
+  ])
+    expect(productQuestion(text), text).toBeUndefined();
+});
+
 test('017.1 · 草稿里编出来的入口认得出，说别的软件时不算', () => {
   expect(namesAnEntry('你这里的聊天记录能清空不', '可以打开设置页面，点清空按钮')).toBe(true);
   expect(namesAnEntry('Can you hide my chats?', 'Go to the privacy tab in settings.')).toBe(true);

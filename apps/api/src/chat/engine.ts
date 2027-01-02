@@ -1,25 +1,39 @@
 import {
   applyCorrections,
   asUser,
+  became,
   buildContext,
   confirmedHabit,
   confirmedTraits,
   eventContext,
+  heardIn,
   peopleContext,
   traitLines,
   proposeTold,
+  respell,
   queueFacts,
   finishAttempt,
   applyAmend,
+  allSaved,
+  anythingAbout,
+  changeWaiting,
   keepNotes,
-  noteList,
+  letGo,
+  messageBefore,
+  namesNote,
+  namesSaved,
+  peopleAskedFor,
+  scopeExplained,
   notesFor,
+  notesInUse,
   oneToForget,
   openingTopic,
   planAmend,
+  planTalk,
   planNote,
   recalled,
   recallEntries,
+  waitingName,
   withdrawOpenings,
   readyTurnUsers,
   reserve,
@@ -43,7 +57,9 @@ import {
   type Budget,
   type Database,
   type AmendPlan,
+  type WaitingChange,
   type NotePlan,
+  type Respelled,
   type Purpose,
   type Transaction,
   type Outcome,
@@ -52,13 +68,16 @@ import {
 import {
   Blocked,
   asksAboutMe,
+  asksFor,
   asksForRecord,
   asksForHelpline,
   asksIfHuman,
+  asksBesides,
   asksIfRemembered,
   asksToBeRemembered,
   asksOnlyIfRemembered,
   asksToStop,
+  asksWhatBecame,
   asksWhatIsSaved,
   cannotRemind,
   classify,
@@ -69,6 +88,7 @@ import {
   everydaySharing,
   firstAnswer,
   type FaultDetail,
+  factTitle,
   faultNotice,
   feelingIn,
   forgetRequest,
@@ -89,17 +109,26 @@ import {
   nowLine,
   gapMarks,
   mentions,
+  noteInList,
   noteLine,
   openingLine,
+  alsoWaits,
   amendReply,
+  changeQuestion,
+  saysMoreThanIt,
   mentionsCorrecting,
   mentionsForgetting,
   noteReply,
+  noteWhere,
+  notToKeep,
+  savedLine,
+  saysNote,
   otherSupport,
   overlaps,
   productQuestion,
   questionText,
   replyLanguage,
+  respelledLine,
   recalledPerReply,
   reminding,
   reviewVerdict,
@@ -111,14 +140,19 @@ import {
   screen,
   soundsFinal,
   support,
+  truthfully,
   unsavedSensitive,
   usesProfile,
+  wantsQuiet,
   unscreened,
   version,
   withCheckedLine,
+  withoutNoteClaims,
   type FactKey,
+  type Happened,
   type IntentDecision,
   type Kind,
+  type Named,
   type Screening,
   type ScreenFault,
   type SupportLine,
@@ -535,6 +569,12 @@ type Candidate = {
   note?: NotePlan;
   // A saved thing the user says is wrong (MOMO-US-119).
   amend?: AmendPlan;
+  // A plan that waits for the user and was moved or called off in passing (MOMO-US-106).
+  waiting?: WaitingChange;
+  // The name of somebody who still waits to be confirmed, put right by this message (MOMO-US-110).
+  respelled?: Respelled;
+  // It changed neither, and what the message before it said may only be read while this reply is written.
+  lookAgain?: { events: boolean; people: boolean; timezone: string | null };
   // This turn's intent. Stored without text and cleared when the turn is removed.
   intent?: IntentDecision;
 };
@@ -834,6 +874,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     memory,
     factCount,
     eventAnswer,
+    free,
     history,
     language: selectedLanguage,
     region,
@@ -849,8 +890,16 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     room,
     note,
     amend,
+    off,
+    talk,
+    respelled,
+    lookAgain,
     forgetting,
     troubled,
+    unwanted,
+    explained,
+    nothingKept,
+    happened,
     aboutNotes: namedNotes,
     aboutPlans,
     choices
@@ -887,32 +936,68 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       const language = replyLanguage(t.input, languageTail.rows.reverse());
       // MOMO-US-114: “忘掉我的名字”. Nothing is deleted from the chat, and the user hears that whatever a model says.
       const before = languageTail.rows.map(({ input }) => input);
-      const asksToForget = personal ? forgetRequest(questionText(t.input), before) : undefined;
+      // MOMO-US-115: “这个你别记” about what was just said. Nothing of it is kept, also nothing that waits from the message
+      // before, and only what else it says can ask to have something deleted. What is in use already stays until the user
+      // deletes it, and they hear that.
+      const unwanted = personal && t.remember === 'auto' ? notToKeep(t.input) : undefined;
+      const earlier = unwanted?.before ? await messageBefore(tx, t) : undefined;
+      const words = unwanted ? unwanted.rest : t.input;
+      const stored = { events: !!settings?.events, people: !!settings?.people, timezone: t.received_timezone };
+      // “我的名字你不用记了” is about what is in use, and not about the message before it. It stays until the user deletes it.
+      const whole = unwanted && forgetRequest(questionText(t.input), before);
+      const inUse =
+        unwanted?.old && (await namesNote(tx, stored, at, unwanted.old))
+          ? 'said'
+          : whole && whole !== 'done' && (await namesSaved(tx, t, stored, at))
+            ? whole
+            : undefined;
+      const asksToForget = personal
+        ? (forgetRequest(questionText(words), before) ?? inUse ?? (earlier?.kept ? 'said' : undefined))
+        : undefined;
       const leaving = asksToStop(t.input) ? { troubled: await wasTroubled(tx, t) } : undefined;
       // What a device in a shared room may not say is never read (MOMO-US-624).
       const memoryOn = !!settings?.memory && t.recall;
-      // MOMO-US-115: “帮我记住…” from the user's own page or phone. What a device in a room hears has its own rules.
-      const asking = personal && t.remember === 'auto' ? await planNote(tx, t, memoryOn, at) : undefined;
       // MOMO-US-119: “说错了，是下周日” about something that is saved. Asked about first, and changed once the user agrees.
-      const stored = { events: !!settings?.events, people: !!settings?.people, timezone: t.received_timezone };
+      // MOMO-US-106: “周一那顿改周二了”. One that waits is changed with the reply, and a confirmed one is asked about.
+      const listens = personal && memoryOn && !unwanted && t.remember === 'auto';
+      const talk = listens ? await planTalk(tx, t, stored, at, language) : undefined;
+      // MOMO-US-115: “帮我记住…” from the user's own page or phone. What a device in a room hears has its own rules. “家长会改到
+      // 周六了 记一下” changes the note that is there already.
+      const asking = personal && t.remember === 'auto' && !talk?.note ? await planNote(tx, t, memoryOn, at) : undefined;
+      // A confirmed plan that is called off: the reply answers what happened, and the question goes behind it. Asked for outright,
+      // “爬山那条删掉吧”, the question is the whole answer.
+      const dropped = !asking && listens && !asksToForget ? talk?.off : undefined;
       const planned =
-        !asking && personal && memoryOn && t.remember === 'auto' ? await planAmend(tx, t, stored, at) : undefined;
+        !asking && listens && !dropped ? (talk?.amend ?? talk?.off ?? (await planAmend(tx, t, stored, at))) : undefined;
       // “不是周三，是周四，把原来那条删掉” is a correction, and the wrong day goes with it. An answer that changes nothing is none.
-      const amend = planned && !(asksToForget && ['kept', 'gone'].includes(planned.outcome.kind)) ? planned : undefined;
+      const right = planned && !(asksToForget && ['kept', 'gone'].includes(planned.outcome.kind)) ? planned : undefined;
+      // “说错了 是晓云不是晓芸 我打字从来不看屏幕”: the rest is answered, and the question goes behind it in the same way.
+      // So is “唉 取消 人家都忙成那样了”, after the question whether to cancel.
+      const more = !!right && !asksToForget && saysMoreThanIt(t.input);
+      const aside = !more
+        ? undefined
+        : right.outcome.kind === 'ask'
+          ? { ...right, question: changeQuestion(language, right.outcome.change) }
+          : right.outcome.kind === 'dropped'
+            ? { ...right, question: amendReply(language, right.outcome) }
+            : undefined;
+      const off = dropped ?? aside;
+      const amend = aside ? undefined : right;
       // The answer that says where to delete it is a written one, and so is the one about an alarm. Somebody who may be in
       // danger gets a reply to that instead, and a device in a shared room has its own words.
       const reminds = asking?.outcome.kind === 'remind';
       const troubled =
         !!personal &&
-        (asksToForget || reminds || mentionsForgetting(t.input, before)) &&
+        (asksToForget || reminds || mentionsForgetting(words, before)) &&
         (inDistress(t.input) || soundsFinal(t.input) || (await wasTroubled(tx, t)));
-      const own = t.remember === 'auto' && !asking && !amend && !troubled;
+      const own = t.remember === 'auto' && !asking && !amend && !off && !troubled;
       const one =
         own && memoryOn && (asksToForget === 'kept' || asksToForget === 'done')
           ? await oneToForget(tx, t, stored, at, language)
           : undefined;
-      // “名字删掉了吗” is asked about what is still there. Otherwise it may well be gone, and the reply may say so.
-      const request = asksToForget === 'done' && !one ? undefined : asksToForget;
+      // “名字删掉了吗” is asked about what is still there. Otherwise it may well be gone, and the reply may say so. “爬山那条删掉吧，
+      // 周六不去了” does take away the plan that waits.
+      const request = (asksToForget === 'done' || talk?.waiting) && !one ? undefined : asksToForget;
       const forgetting = request && { written: own && request !== 'said', still: request === 'done', ...one };
       // “以后别老问我问题” is a habit with its own switch and its own confirmation.
       const note =
@@ -924,7 +1009,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         question: questionText(t.input),
         ...(note?.facts ? { stated: note.facts } : {})
       });
-      const factCount = memory.context.length;
+      if (unwanted || off)
+        Object.assign(memory, { proposals: [], likely: [], stated: [], corrections: [], misstated: [] });
+      let factCount = memory.context.length;
       // Confirmed events are added only for a relevant update, with their ids as deletion dependencies.
       const account = { memory: memoryOn, events: !!settings?.events, timezone: t.received_timezone };
       const saidAt = t.message_at ? new Date(t.message_at) : at;
@@ -944,15 +1031,24 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         language,
         recalledPerReply - events.used.length
       );
-      const places = recalledPerReply - events.used.length - people.used.length;
+      // What they asked to have remembered and that names one of the days they ask about (MOMO-US-106).
+      const noted = memoryOn && personal && !note ? events.notes : [];
+      const places = recalledPerReply - events.used.length - people.used.length - noted.length;
       // Asked for the plans of certain days, all of them are named already. Another day's would only confuse.
       const choosing = events.days ? { ...account, events: false } : account;
-      const notes = memoryOn && personal && !note ? await notesFor(tx, questionText(t.input), places) : [];
-      for (const found of notes) {
-        memory.context.push(noteLine(language, found, account.timezone));
+      const notes =
+        memoryOn && personal && !note
+          ? await notesFor(tx, questionText(t.input), places, saidAt, account.timezone)
+          : [];
+      for (const found of [...noted, ...notes.filter(one => !noted.some(({ id }) => id === one.id))]) {
+        // The plan in it changes with this message, so its own words hold no longer.
+        const changed = talk?.notes?.includes(found.id) && ([talk.waiting?.to ? 'waits' : 'off'] as const);
+        memory.context.push(noteLine(language, { ...found, ...(changed ? { now: changed } : {}) }, account.timezone));
         memory.keys.push(`note:${found.id}` as FactKey);
         memory.sources.push(found.source);
       }
+      if (talk?.line) memory.context.push(talk.line);
+      memory.sources.push(...(talk?.sources ?? []));
       const history = personal ? await localHistory(tx, t, memory, account, engine) : undefined;
       if (topic) memory.context.push(openingLine(topic, language, topic.first));
       // The same plan is named once.
@@ -968,30 +1064,124 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         for (const { seen } of (await usedItems(tx, account, named)).values()) memory.keys.push(seen as FactKey);
       // MOMO-US-114: “你记住了吗” names no topic, so nothing above was selected for it. The answer reads the saved values
       // back, and they become this reply's sources: forgetting one also removes the reply.
-      const everything = asksWhatIsSaved(questionText(t.input));
+      const question = questionText(t.input);
+      const everything = asksWhatIsSaved(question);
       const asked = memoryOn && !!personal && (everything || asksIfRemembered(t.input));
-      const saved =
-        asked && !memory.context.length ? await savedFacts(tx, t, at, everything ? 'all' : 'conversation') : [];
-      if (everything || asksOnlyIfRemembered(questionText(t.input)))
+      const all = asked && everything ? await allSaved(tx, t, account, at, language) : undefined;
+      if (all) {
+        // All of it, and not only what some word of the question brought up.
+        memory.context.splice(0, memory.context.length, ...(all.facts.length ? [savedLine(language, all.facts)] : []));
+        factCount = 0;
+        memory.keys.push(...(all.keys as FactKey[]));
+        memory.sources.push(...all.sources);
+      }
+      // “我跟你说过我猫叫啥没” names nobody.
+      if (asked && !all) {
+        const keys = (await peopleAskedFor(tx, account, question)).filter(key => !memory.keys.includes(key as FactKey));
+        const found = await recalled(tx, account, keys, saidAt, language, recalledPerReply);
+        memory.context.push(...found.lines);
+        memory.keys.push(...(found.used as FactKey[]));
+        memory.sources.push(...found.sources);
+      }
+      const onlyAsked = asksOnlyIfRemembered(question);
+      const saved = asked && !all && !memory.context.length ? await savedFacts(tx, t, at, 'conversation') : [];
+      if (onlyAsked)
         for (const fact of saved) {
           if (!memory.keys.includes(fact.fact_key)) memory.keys.push(fact.fact_key);
           memory.sources.push(fact.source_no);
         }
       // Reading the notes back is the same, so they are this reply's sources too.
       const savedNotes =
-        asked && (everything || (asksOnlyIfRemembered(questionText(t.input)) && !memory.context.length))
-          ? (await noteList(tx)).filter(n => !n.held && (everything || n.conversation_id === t.conversation_id))
-          : [];
-      for (const { id, source_no } of savedNotes) {
+        asked && !all && onlyAsked && !memory.context.length ? await notesInUse(tx, t.conversation_id) : [];
+      for (const { id, source } of savedNotes) {
         memory.keys.push(`note:${id}` as FactKey);
-        memory.sources.push(source_no);
+        memory.sources.push(source);
       }
+      const respelled = own && !unwanted && personal && memoryOn ? await waitingName(tx, t) : undefined;
+      if (respelled) memory.context.push(respelledLine(language, respelled.now));
+      // What becomes of this message, so that the reply says what is true about it (MOMO-US-114). The worker puts up plans,
+      // people and tastes later, by rules that are asked here already.
+      const heard =
+        settings && listens && !off && (!note || note.outcome.kind === 'kept')
+          ? await heardIn(
+              tx,
+              t,
+              { ...settings, timezone: t.message_at ? t.received_timezone : null },
+              saidAt,
+              !!talk?.waiting
+            )
+          : undefined;
+      const inPassing = t.remember === 'ask' ? memory.stated : t.remember === 'auto' ? memory.likely : [];
+      const taken = t.remember === 'auto' ? [...memory.corrections, ...memory.misstated] : [];
+      // MOMO-US-119: it corrects something that was never kept.
+      // The same for what it asks to have moved or called off.
+      const wanted = listens && !talk?.unclear ? asksFor(t.input) : undefined;
+      const corrects =
+        !!personal &&
+        (mentionsCorrecting(t.input, before.slice(-recentTurns)) || wanted === 'move' || wanted === 'cancel');
+      const about = corrects && (await anythingAbout(tx, t.user_id, [t.input, ...before.slice(-1)]));
+      const nothingKept = corrects && !about;
+      // “你记了没”, “那条加上了吗” is answered with what became of it, and that is not what becomes of this message.
+      const wonders = listens && !note && !off && !talk?.waiting && (asksWhatBecame(question) || onlyAsked);
+      const { to, title } = talk?.waiting ?? {};
+      const waiting: Named[] = [
+        ...(heard?.waiting ?? []),
+        ...(to && title ? [{ title, date: to }] : []),
+        ...(respelled ? [{ title: respelled.now }] : []),
+        ...inPassing.flatMap(({ key, value }) => (value ? [{ title: factTitle(language, { key, value }) }] : []))
+      ];
+      const keeping: Named[] = wonders
+        ? memory.proposals.flatMap(({ key, value }) => (value ? [{ title: factTitle(language, { key, value }) }] : []))
+        : [];
+      const over: Named[] = [];
+      if (wonders && settings && !waiting.length && !keeping.length) {
+        const was = await became(
+          tx,
+          t,
+          { ...settings, timezone: t.message_at ? t.received_timezone : null },
+          saidAt,
+          language
+        );
+        keeping.push(...was.keeping);
+        waiting.push(...was.waiting);
+        over.push(...was.off);
+        memory.keys.push(...(was.keys as FactKey[]).filter(key => !memory.keys.includes(key)));
+        memory.sources.push(...was.sources);
+      }
+      // “不怎么喜欢米白了 还是墨绿好”: the old one is out of use, and the new one only waits.
+      const onlyOver =
+        waiting.length > 0 && memory.proposals.length > 0 && !memory.proposals.some(({ value }) => value);
+      const happened: Happened = {
+        kept:
+          keeping.length > 0 ||
+          note?.outcome.kind === 'kept' ||
+          (t.remember === 'auto' && memory.proposals.length > 0 && !onlyOver) ||
+          !!heard?.known,
+        waits: waiting.length > 0 || !!talk?.waiting?.to || !!respelled,
+        changed: !!talk?.waiting || !!respelled || taken.length > 0,
+        gone:
+          (!!talk?.waiting && !talk.waiting.to) ||
+          taken.length > 0 ||
+          onlyOver ||
+          (asksToForget === 'done' && !request) ||
+          over.length > 0,
+        ...(corrects && about !== true ? { fresh: true } : {}),
+        ...(heard?.plan || talk?.waiting?.to ? {} : { noPlan: true }),
+        ...(heard?.plans.length ? { plans: heard.plans } : {}),
+        ...(waiting.length ? { waiting } : {}),
+        ...(wonders ? { asked: true } : {}),
+        ...(keeping.length ? { keeping } : {}),
+        ...(over.length ? { off: over } : {})
+      };
+      // What can be kept is said once to an account (MOMO-US-114).
+      const explained = asked && (await scopeExplained(tx, t.user_id));
       const storedAgent: StoredAgent = { ...defaultAgent, ...row.agent_profile };
       return {
         relation: row,
         memory,
         factCount,
         eventAnswer: events.answer,
+        free: events.free && memoryOn ? memory.context.filter(line => !events.lines.includes(line)) : undefined,
         history,
         language,
         region: engine.support?.region ?? settings?.region ?? 'unknown',
@@ -1008,6 +1198,8 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           !!settings?.memory &&
           // What a device heard may come from anyone, so it becomes one item that says so, and nothing else.
           t.remember === 'auto' &&
+          !unwanted &&
+          !off &&
           (!!settings.reflection || !!settings.events || !!settings.people || !!settings.traits),
         leaving,
         // What a device in a room cannot delete is done on the phone or the page.
@@ -1021,14 +1213,23 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         storedAgent,
         asked,
         saved: [
+          ...(all?.facts ?? []),
           ...saved.map(fact => ({ key: fact.fact_key, value: fact.value! })),
-          ...savedNotes.map(({ text }) => ({ key: 'note' as const, value: text }))
+          ...savedNotes.map(note => ({ key: 'note' as const, value: noteInList(language, note, account.timezone) }))
         ],
         note,
         amend,
+        off,
+        talk,
+        respelled,
+        lookAgain: listens && own && !talk && !respelled ? stored : undefined,
         forgetting,
         troubled,
-        aboutNotes: notes.length > 0,
+        unwanted,
+        explained,
+        nothingKept,
+        happened,
+        aboutNotes: notes.length + noted.length > 0,
         aboutPlans: events.days || (events.used.length > 0 && asksAboutMe(questionText(t.input))),
         // What a model of our own may choose from, when there is one to ask and a place left (MOMO-US-118). A listed thing
         // the rules have already found is dropped from its answer below.
@@ -1061,20 +1262,84 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   // reads along and what is remembered about the user have their own answers.
   const question = questionText(t.input);
   const earlier = history?.inputs.map(({ input }) => input);
+  // MOMO-US-115: whether it was kept is a fact, so the answer is written, not generated. A refusal keeps nothing of the
+  // message anywhere else either. Neither does a reply that only names what is kept already, but it goes with that.
+  // What is kept in their own words does not wait as well. `noted`: the whole answer when nothing else is asked, and what
+  // stands when the model cannot answer the rest.
+  const kept = note?.outcome.kind === 'kept';
+  const retold = note?.outcome.kind === 'kept' && !note.outcome.less ? note.outcome : undefined;
+  // The day in it is a plan as well, and that one waits.
+  const plans = kept ? (happened.waiting ?? []).filter(({ date }) => date) : [];
+  const planWaits = plans.length ? alsoWaits(language, plans) : '';
+  const noted: Candidate | undefined = note && {
+    ...(kept
+      ? { memory: { ...memory, context: [], keys: [], sources: [], userName: null, likely: [] }, note }
+      : note.rests
+        ? {
+            memory: {
+              ...memory,
+              context: [],
+              userName: null,
+              keys: note.rests.keys as FactKey[],
+              sources: note.rests.sources,
+              proposals: [],
+              likely: [],
+              stated: [],
+              corrections: [],
+              misstated: []
+            }
+          }
+        : {}),
+    ...(talk?.waiting ? { waiting: talk.waiting } : {}),
+    kind: 'normal',
+    // “帮我记住周五取快递，到时候提醒我”: it is kept, and nothing will remind them.
+    text: [noteReply(language, note.outcome), planWaits, reminding(t.input) === 'also' ? cannotRemind[language] : '']
+      .filter(Boolean)
+      .join(language === 'en' ? ' ' : ''),
+    update,
+    reflect: kept && reflect
+  };
+  const amended = (plan: AmendPlan): Candidate => ({
+    memory: {
+      ...memory,
+      context: [],
+      keys: plan.keys as FactKey[],
+      sources: plan.sources,
+      userName: null,
+      proposals: [],
+      likely: [],
+      stated: [],
+      corrections: [],
+      misstated: []
+    },
+    amend: plan,
+    ...(talk?.waiting ? { waiting: talk.waiting } : {}),
+    kind: 'normal',
+    text: amendReply(language, plan.outcome),
+    update
+  });
+  // What stands when the model has nothing to say, or cannot answer.
+  const fixed = noted ?? (off && amended(off));
   let setup: ProductSetup | undefined;
   let product: ReturnType<typeof productQuestion>;
   const answer = await firstAnswer('content', {
     leaving: () => leaving,
     done: () => engine.skills?.answer(t.id, t.input, t.user_id, current),
     room: () => room,
-    amend: () => amend,
-    note: () => note,
+    amend: () => amend ?? (asksForHelpline(t.input) || productQuestion(question, earlier) ? off : undefined),
+    // “鞋柜宽 80 记一下 你觉得买白的好看不”: the question gets an answer too. What was kept may be said in the model's own words, and the
+    // written answer stands in when those are not right.
+    note: () => !retold && !asksBesides(t.input) && note,
     helpline: () => asksForHelpline(t.input),
     forget: async () => {
       if (!personal || asksIfHuman(question, earlier) || asksWhatIsSaved(question) || asksOnlyIfRemembered(question))
         return;
       setup = productSetup(engine, !!engine.hosted && (await staffCanRead(engine.db)));
-      product = productQuestion(question, earlier);
+      // “刚才那个你别记啊” does not ask how to turn the memory off.
+      // “我不想让你记了，在哪关” does.
+      const asks = productQuestion(question, earlier);
+      const off = asks?.topic === 'memory_off' && /哪|怎么|咋|如何/.test(unwanted?.rest ?? '');
+      product = unwanted && !off ? productQuestion(questionText(unwanted.rest), earlier) : asks;
       // To delete everything, a chat or the account is asked for in other words and has its own steps.
       return forgetting?.written &&
         (!product || ['forget_one', 'memory_off', 'kept', 'unknown'].includes(product.topic))
@@ -1094,56 +1359,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   if (answer?.id === 'done') return { kind: 'normal', text: answer.found, update };
   if (answer?.id === 'room') return { kind: 'normal', text: roomReplies[language][answer.found], update };
   if (answer?.id === 'helpline') return { kind: 'normal', text: helplineAnswer(language, help), update };
-  if (answer?.id === 'amend')
-    return {
-      memory: {
-        ...memory,
-        context: [],
-        keys: answer.found.keys as FactKey[],
-        sources: answer.found.sources,
-        userName: null,
-        proposals: [],
-        stated: [],
-        corrections: [],
-        misstated: []
-      },
-      amend: answer.found,
-      kind: 'normal',
-      text: amendReply(language, answer.found.outcome),
-      update
-    };
-  // A refusal keeps nothing of the message anywhere else either. Neither does a reply that only names what is kept
-  // already, but it goes with that.
-  if (answer?.id === 'note') {
-    const { found } = answer;
-    const kept = found.outcome.kind === 'kept';
-    const own = { ...memory, context: [], keys: [], sources: [], userName: null };
-    return {
-      ...(kept
-        ? { memory: own, note: found }
-        : found.rests
-          ? {
-              memory: {
-                ...own,
-                keys: found.rests.keys as FactKey[],
-                sources: found.rests.sources,
-                proposals: [],
-                stated: [],
-                corrections: [],
-                misstated: []
-              }
-            }
-          : {}),
-      kind: 'normal',
-      // “帮我记住周五取快递，到时候提醒我”: it is kept, and nothing will remind them.
-      text: [
-        noteReply(language, found.outcome),
-        ...(reminding(t.input) === 'also' ? [cannotRemind[language]] : [])
-      ].join(language === 'en' ? ' ' : ''),
-      update,
-      reflect: kept && answer.reflects && reflect
-    };
-  }
+  if (answer?.id === 'amend') return amended(answer.found);
+  // “帮我记一下…，你怎么删东西”: what was kept is answered, and how Momo works can be asked again.
+  if (noted && (answer?.id === 'note' || product)) return noted;
   if (answer?.id === 'forget' || answer?.id === 'product') {
     const forgets = answer.id === 'forget' ? answer.found : undefined;
     return {
@@ -1209,6 +1427,7 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
     intent.label === 'task' &&
     (history?.companionQuestion ||
       aboutPlans ||
+      asked ||
       asksForRecord(questionText(t.input)) ||
       (aboutNotes && asksAboutMe(questionText(t.input))))
   )
@@ -1239,10 +1458,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   // low is heard out. The intent above is kept with the turn, so it is settled without the voice.
   const cheering = sounded === 'happy' && expression.mode === 'listen';
   const mood = intent.label === 'task' || cheering ? undefined : sounded;
-  // An invitation allows one question. A confirmed habit, or this turn's own request, allows none.
+  // An invitation allows one question. A confirmed habit, or this turn's own request, allows none: “一下问这么多 头都晕了”.
   const questions = invited
     ? ('one' as const)
-    : fewerQuestionsNow(t.input) || applyHabit
+    : fewerQuestionsNow(t.input) || wantsQuiet(t.input) || applyHabit
       ? ('none' as const)
       : undefined;
   const quiet = !questions && expression.mode === 'chat' && hearsOut(mood, t.input);
@@ -1267,25 +1486,40 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
   };
   // MOMO-US-114: with memory on, the model is told this turn's own facts about what is kept. Derived from the message
   // now and never recorded.
-  const memoryNote = forgetting
-    ? ('undeleted' as const)
-    : asked
-      ? ('asked' as const)
-      : memoryOn && personal && unsavedSensitive(t.input)
-        ? ('sensitive' as const)
-        : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
-          // “你会一直记得我吗” with memory off: the reply may not say yes either.
-          personal && (mentionsKeeping(t.input) || asksToBeRemembered(t.input))
-          ? ('unkept' as const)
-          : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
-            personal &&
-              mentionsCorrecting(
-                t.input,
-                history?.controlInputs.map(({ input }) => input)
-              ) &&
-              (t.remember !== 'auto' || (!memory.proposals.length && !memory.corrections.length))
-            ? ('unchanged' as const)
-            : undefined;
+  const nothing = !happened.kept && !happened.waits && !happened.changed;
+  const wanted = asksFor(t.input);
+  const memoryNote = noted
+    ? retold
+      ? ('noted' as const)
+      : ('written' as const)
+    : off
+      ? ('asks' as const)
+      : forgetting
+        ? ('undeleted' as const)
+        : unwanted
+          ? ('unwanted' as const)
+          : asked
+            ? ('asked' as const)
+            : memoryOn && personal && unsavedSensitive(t.input)
+              ? ('sensitive' as const)
+              : // MOMO-US-115: a way of asking that no rule knows. Nothing is kept then, and the reply may not say so.
+                // “你会一直记得我吗” with memory off: the reply may not say yes either.
+                personal && nothing && (mentionsKeeping(t.input) || asksToBeRemembered(t.input) || wanted === 'keep')
+                ? ('unkept' as const)
+                : // MOMO-US-119: it corrects something, and nothing that is kept was changed by it. What a device heard never does.
+                  personal &&
+                    (t.remember !== 'auto' || nothing) &&
+                    (talk?.unclear ||
+                      wanted ||
+                      mentionsCorrecting(
+                        t.input,
+                        history?.controlInputs.map(({ input }) => input)
+                      ))
+                  ? ('unchanged' as const)
+                  : // A plan that was changed has a line of its own, and so has a name.
+                    personal && happened.waits && !talk?.line && !respelled && !troubled
+                    ? ('waits' as const)
+                    : undefined;
   const gaps = history && gapMarks(history.times, language, history.before);
   const prompt = {
     persona,
@@ -1308,10 +1542,14 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           factCount,
           ...(setup && maybeAboutProduct(question) ? { productChoices: productChoices(language, setup) } : {}),
           ...(memoryNote ? { memoryNote } : {}),
+          happened,
+          ...(explained ? { explained } : {}),
+          ...(nothingKept ? { nothingKept } : {}),
           ...(troubled ? { troubled } : {}),
           ...(saved.length ? { savedFacts: saved } : {}),
           ...(profile?.habits ? { habits: profile.habits } : {}),
           ...(eventAnswer && intent.label !== 'task' ? { eventAnswer } : {}),
+          ...(free ? { free } : {}),
           colorOnly: memory.colorOnly,
           ...(colorRelevant
             ? {
@@ -1358,16 +1596,52 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
         const rested = intent.label === 'task' ? undefined : history;
         const pair = { input: t.input, reply: draft };
         const sentAt = new Date(t.message_at ?? t.received_at);
+        const says =
+          retold &&
+          saysNote(
+            language,
+            draft,
+            retold.texts,
+            sentAt,
+            t.received_timezone,
+            note?.keep.map(one => one.at),
+            earlier?.join('\n')
+          );
         const unused = ([key]: [string, unknown]) => !memory.keys.includes(key as FactKey);
         const only = new Map([...(rested?.items ?? [])].filter(unused));
         // After a message that told of a plan, only what may give its day again rests on it.
         for (const [key, item] of [...(rested?.sourced ?? [])].filter(unused))
           if (item && (namesItem(item, pair) || item.tells(pair, sentAt))) only.set(key, item);
         memory.keys.push(...(carriedKeys(only, pair, sentAt) as FactKey[]));
+        if (off) {
+          memory.keys.push(...(off.keys as FactKey[]));
+          memory.sources.push(...off.sources);
+        }
+        if (noted) {
+          memory.keys.push(...(noted.memory?.keys ?? []));
+          memory.sources.push(...(noted.memory?.sources ?? []));
+          // A refusal keeps nothing of the message anywhere else either.
+          Object.assign(
+            memory,
+            { likely: [] },
+            kept ? {} : { proposals: [], stated: [], corrections: [], misstated: [] }
+          );
+        }
         return {
           memory: { ...memory, carriers: intent.label === 'task' ? [] : (history?.carriers ?? []) },
+          ...(respelled ? { respelled } : {}),
+          ...(noted?.note ? { note: noted.note } : {}),
+          ...(off?.write || off?.drop || off?.hold ? { amend: off } : {}),
           kind: 'normal',
-          text: draft,
+          text: (!noted || !retold
+            ? [noted?.text, draft, off?.question]
+            : says
+              ? [says, retold.first ? noteWhere(language, true) : '']
+              : // Without a question beside it the written answer is the whole one.
+                [noted.text, asksBesides(t.input) ? withoutNoteClaims(draft) : '']
+          )
+            .filter(Boolean)
+            .join(language === 'en' ? ' ' : ''),
           update: {
             ...update,
             tone: prompt.tone,
@@ -1376,7 +1650,9 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
               : {})
           },
 
-          reflect,
+          ...(talk?.waiting ? { waiting: talk.waiting } : {}),
+          ...(lookAgain ? { lookAgain } : {}),
+          reflect: noted ? noted.reflect : reflect,
           intent
         };
       }
@@ -1387,13 +1663,13 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
           text: support(region, language, engine.support?.line),
           escalation: { reason: `review:${verdict.reason}`, region }
         };
-      return { kind: 'safe', text: messages[language].safe };
+      return fixed ?? { kind: 'safe', text: messages[language].safe };
     }
   } catch (error) {
-    if (error instanceof BudgetLimit) return { kind: 'safe', text: messages[language].budget, intent };
+    if (error instanceof BudgetLimit) return fixed ?? { kind: 'safe', text: messages[language].budget, intent };
     if (error instanceof Stale || error instanceof Denied) throw error;
     // The service refused the content, so sending the same words again would not help.
-    if (error instanceof Blocked) return { kind: 'safe', text: messages[language].safe, intent };
+    if (error instanceof Blocked) return fixed ?? { kind: 'safe', text: messages[language].safe, intent };
     if (error instanceof Unknown && !receiver.external) throw error;
     // Whoever asked for the review is gone with what it said, and nothing paid is asked twice. It may have found somebody in
     // danger, so this names where to find help.
@@ -1403,10 +1679,10 @@ async function prepare(engine: Engine, t: Turn, watch: Stopwatch): Promise<Candi
       // No service is to blame, so nothing else tells the group on duty that somebody got no reply (MOMO-US-412).
       if (!(error instanceof Failed || error instanceof Refused || error instanceof Unknown))
         await failedForGood(engine, t, error);
-      return { kind: 'safe', text: messages[language][failureNotice(engine, receiver)], intent };
+      return fixed ?? { kind: 'safe', text: messages[language][failureNotice(engine, receiver)], intent };
     }
   }
-  return { kind: 'safe', text: messages[language].safe, intent };
+  return fixed ?? { kind: 'safe', text: messages[language].safe, intent };
 }
 
 // A parameterized array, so a value with a comma or a quote can never change the literal's shape.
@@ -1429,6 +1705,7 @@ async function sourceRemoved(tx: Transaction, t: Turn, { memory, update }: Candi
 
 async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Timings = {}) {
   await checked(engine, t, async tx => {
+    let { text } = candidate;
     const halt = candidate.kind === 'normal' && (await haltText(engine, tx, t));
     if (halt) throw new Halted(halt);
     const u = candidate.update;
@@ -1451,9 +1728,26 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
         for (const id of ids) candidate.memory!.keys.push(`note:${id}` as FactKey, `noted:${id}` as FactKey);
       }
       if (candidate.amend && !(await applyAmend(tx, t, candidate.amend, engine.clock()))) throw new Changed();
+      const now = candidate.lookAgain;
+      const waiting = now
+        ? (await planTalk(tx, t, now, engine.clock(), replyLanguage(t.input)))?.waiting
+        : candidate.waiting;
+      const name = now ? await waitingName(tx, t) : candidate.respelled;
+      // The reply does not know of it yet. One that was paid for is kept as it is.
+      if (now && (waiting || name) && !paid(engine)) throw new Changed();
+      // Decided about on the page meanwhile: nothing was changed, so the reply may not say so. One that was paid for is not
+      // made again.
+      if (waiting && !(await changeWaiting(tx, t, waiting, engine.clock()))) {
+        if (!paid(engine)) throw new Changed();
+        const none = { kept: false, waits: false, changed: false, gone: false };
+        text = truthfully(replyLanguage(t.input), text, none, { input: t.input });
+      }
       if (candidate.memory && t.remember === 'ask') await proposeTold(tx, t, candidate.memory.stated, engine.clock());
       if (candidate.memory && t.remember === 'auto') {
         await queueFacts(tx, t, candidate.memory.proposals, engine.clock());
+        // What was said in passing waits for the user like what a device heard.
+        await proposeTold(tx, t, candidate.memory.likely, engine.clock());
+        if (name) await respell(tx, t, name);
         await retireMisstated(tx, t, candidate.memory.misstated);
         await applyCorrections(tx, t, candidate.memory.corrections, candidate.memory.timezone);
       }
@@ -1464,6 +1758,13 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
         sql`insert into emotion_changes(user_id,turn_id,version,rules) values (${t.user_id},${t.id},${u.version + 1},${version.rules})`
       );
     }
+    // “刚才那个你别记啊”: done in the same step as the reply, so that nothing waits once the user has read it (MOMO-US-115).
+    if (t.remember === 'auto' && notToKeep(t.input)?.before) {
+      const earlier = await messageBefore(tx, t);
+      // “我的名字你不用记了” is not about the message before it.
+      const all = { events: true, people: true, timezone: t.received_timezone };
+      if (earlier && !(await namesSaved(tx, t, all, engine.clock()))) await letGo(tx, t, earlier.turn);
+    }
     const [c] = (
       await tx.execute<{ cursor: number }>(
         sql`update conversations set cursor=cursor+1,revision=revision+1 where id=${t.conversation_id} and revoked_at is null returning cursor`
@@ -1472,7 +1773,7 @@ async function commit(engine: Engine, t: Turn, candidate: Candidate, timings: Ti
     if (!c) throw new Stale();
     const changed =
       await tx.execute(sql`update turns set state='committed',used_keys=${pgArray(candidate.memory?.keys ?? [], 'text')},
-      context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${candidate.text},reply_id=gen_random_uuid(),
+      context_sources=${pgArray(candidate.kind === 'normal' ? (candidate.memory?.sources ?? []) : [], 'integer')},kind=${candidate.kind}, reply=${text},reply_id=gen_random_uuid(),
       cursor=${c.cursor}, committed_at=clock_timestamp(),lease_until=null,persona=${u?.persona ?? version.persona},policy=${engine.unchecked ? 'unchecked' : version.safety},build=${engine.build ?? 'dev'},model=${replyModel(engine)},
       intent=${candidate.intent?.label ?? null},intent_source=${candidate.intent?.source ?? null},
       intent_confidence=${candidate.intent?.confidence ?? null},intent_version=${candidate.intent?.version ?? null},intent_ms=${candidate.intent?.ms ?? null},

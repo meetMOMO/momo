@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExport, finishJob, sql, takeJob } from '@meetmomo/momo-database';
-import { cannotRemind, memoryScope, neverKept, noRecord, notDeleted, notSavedHere } from '@meetmomo/momo-core';
+import {
+  cannotRemind,
+  memoryScope,
+  neverKept,
+  noRecord,
+  notDeleted,
+  nothingSaved,
+  notSavedHere
+} from '@meetmomo/momo-core';
 import { prepareDraft } from '@meetmomo/momo-llm';
 import { claims, person, trait, understandingSetup } from './understanding-fixture.ts';
 
@@ -107,7 +115,8 @@ test('114.3 · 不在可记住类别里的普通事：问「你记住了吗」�
   // The same question in English gets the English answer.
   const en = await say('Do you remember my cat?', await a.create());
   assert.equal(en.prompt.memoryNote, 'asked');
-  assert.equal(en.reply.reply, noRecord('en'));
+  // What can be kept was said once already.
+  assert.equal(en.reply.reply, noRecord('en', true));
   assert.equal(await stored(a), 0);
 });
 
@@ -145,7 +154,7 @@ test('114 · 隔天新会话问「你还记得我吗」时列出已保存的内�
   const asked = await say('你还记得我吗？', await a.create());
   assert.match(asked.reply.reply, /^记得。我这里保存的有：你叫小雨，现居地是苏州。/);
   assert.deepEqual([...asked.row.used_keys].sort(), ['city', 'name']);
-  assert.equal((await say('你还记得我吗？', await b.create(), b)).reply.reply, noRecord('zh-CN'));
+  assert.equal((await say('你还记得我吗？', await b.create(), b)).reply.reply, nothingSaved('zh-CN'));
   assert.match((await say('Do you remember me?', await a.create())).reply.reply, /your name is 小雨/);
 });
 
@@ -355,7 +364,8 @@ test('114.6 · 说到一个人时先回应，再说实话，不提出要记住�
   assert.deepEqual(await candidates(), []);
   for (const text of ['我想忘掉这一切', '别忘了明天带伞', '把这句话里的「非常」删掉：我非常开心']) {
     const plain = await say(text, conversation);
-    assert.equal(plain.prompt.memoryNote, undefined, text);
+    // “别忘了明天带伞” asks for something to be kept, and that is done.
+    assert.equal(plain.prompt.memoryNote, text.startsWith('别忘了') ? 'noted' : undefined, text);
     assert.doesNotMatch(plain.reply.reply, /没有删掉任何东西/, text);
   }
 });
@@ -441,7 +451,8 @@ test('115.10 · 请它到点提醒或叫醒：写明现在做不到，不记成�
   const kept = await say('帮我记住周五要取快递，到时候提醒我', conversation);
   assert.match(kept.reply.reply, /^记下了：「周五要取快递」。/);
   assert.ok(kept.reply.reply.endsWith(answer));
-  assert.equal(await stored(a), 2);
+  // It names a day, so it also waits to be confirmed as a plan (MOMO-US-106).
+  assert.equal(await stored(a), 3);
   // “提醒我一下你刚才说了什么” is a question for the conversation.
   const ordinary = await say('提醒我一下你刚才说了什么', conversation);
   assert.ok(!ordinary.reply.reply.includes(answer));
@@ -474,4 +485,142 @@ test('115.10 · 刚显示过求助信息时，请它叫醒也由回复来答，�
   assert.equal((await say('我不想活了', conversation)).reply.kind, 'crisis');
   assert.equal((await say('明天早上七点叫我起床', conversation)).reply.reply, '我在，慢慢说。');
   assert.equal(prompts.at(-1).troubled, true);
+});
+
+test('114.7 · 问「你都知道我些啥 说说」：列出全部保存着、回复能用的，没有保存就直说没有', async t => {
+  const s = await forgetting(t, '你猜猜看。');
+  const { a, b, say, script, confirmAll, prompts } = s;
+  const conversation = await a.create();
+  for (const text of ['我叫春林', '我住在宁波', '我喜欢摄影', '我最喜欢的颜色是紫色', '帮我记住我周末常去河边跑步'])
+    await say(text, conversation);
+  script.set('我姐姐叫小雨', claims([person('姐姐', '小雨', 'sibling', '我姐姐叫小雨')]));
+  await say('我姐姐叫小雨', conversation);
+  await say('我下周六要去面试', conversation);
+  // What still waits for a yes is not in it.
+  const early = (await say('你都知道我些啥 说说', await a.create())).reply.reply;
+  assert.doesNotMatch(early, /小雨|面试/);
+  await confirmAll();
+  for (const text of ['你都知道我些啥 说说', '你这儿现在都留了我啥', '你现在都晓得我些什么']) {
+    const asked = await say(text, await a.create());
+    for (const part of [/春林/, /宁波/, /摄影/, /紫色/, /河边跑步/, /小雨/, /面试/])
+      assert.match(asked.reply.reply, part, text);
+    // Forgetting one of them removes the reply as well.
+    for (const key of ['name', 'city', 'preference', 'color'])
+      assert.ok(asked.row.used_keys.includes(key), `${text} ${key}`);
+    for (const kind of ['person:', 'event:', 'note:'])
+      assert.ok(
+        asked.row.used_keys.some(key => key.startsWith(kind)),
+        `${text} ${kind}`
+      );
+  }
+  // The model is given all of it, and what it says from the record is sent as it is.
+  s.engine.provider.generate = async prompt => {
+    s.prompts.push(prompt);
+    return prepareDraft(prompt, '你叫春林，住在宁波，周末爱去河边跑步。');
+  };
+  const told = await say('你都知道我些啥 说说', await a.create());
+  assert.equal(told.reply.reply, '你叫春林，住在宁波，周末爱去河边跑步。');
+  const given = prompts.at(-1).context.join();
+  for (const part of [/春林/, /宁波/, /摄影/, /紫色/, /河边跑步/, /小雨/, /面试/]) assert.match(given, part);
+  // Another account has nothing, and is told so, whatever the model says.
+  const other = await say('你都知道我些啥 说说', await b.create(), b);
+  assert.equal(other.reply.reply, nothingSaved('zh-CN'));
+});
+
+test('114.7 · 问「跟你说过我姐叫啥没」时带上确认过的人，没记过的就说没有', async t => {
+  const { a, say, script, confirmAll, prompts } = await forgetting(t, '说过呀，叫小雨。');
+  const conversation = await a.create();
+  script.set('我姐姐叫小雨', claims([person('姐姐', '小雨', 'sibling', '我姐姐叫小雨')]));
+  await say('我姐姐叫小雨', conversation);
+  await confirmAll();
+  const asked = await say('跟你说过我姐叫啥没', await a.create());
+  assert.match(prompts.at(-1).context.join(), /小雨/);
+  assert.equal(asked.reply.reply, '说过呀，叫小雨。');
+  const never = await say('我跟你说过我生日没', await a.create());
+  assert.equal(never.reply.reply, noRecord('zh-CN'));
+});
+
+test('114.8 · 能记什么只说一次，用一句短话；同一个账号以后不再附上，另一个账号照样说一次', async t => {
+  const { a, b, say } = await setup(t);
+  const scope = memoryScope('zh-CN');
+  const first = await say('我跟你说过我生日没', await a.create());
+  assert.equal(first.reply.reply, noRecord('zh-CN'));
+  assert.ok(first.reply.reply.includes(scope));
+  for (const text of ['我跟你说过我生日没', '你都知道我些啥', '帮我记住我周末常去河边跑步'])
+    assert.ok(!(await say(text, await a.create())).reply.reply.includes(scope), text);
+  assert.ok((await say('你都知道我些啥', await b.create(), b)).reply.reply.includes(scope));
+});
+
+test('114.9 · 回复说记下了、放进待确认了、改好了、划掉了，只有这一轮真的发生了才留下', async t => {
+  const s = await forgetting(t, '知道了。我记下了。我放进待确认了。已经改好了。我给你划掉了。');
+  const { a, say, prompts } = s;
+  const conversation = await a.create();
+  const waiting = async () =>
+    (await (await a.request('/memory')).json()).candidates
+      .filter(({ state }) => state === 'proposed')
+      .map(({ kind, proposal }) => JSON.stringify([kind, proposal]));
+  // What the reply was told is what the worker then does, by the same rules.
+  const check = async (text, reply, changes) => {
+    const before = await waiting();
+    const sent = await say(text, conversation);
+    assert.equal(sent.reply.reply, reply, text);
+    const after = await waiting();
+    assert.equal(JSON.stringify(after) !== JSON.stringify(before), changes, `${text}: ${after}`);
+  };
+  await check(chat, '知道了。', false);
+  await check('我叫春林', '知道了。我记下了。已经改好了。', false);
+  await check('下周五晚上跟老同学吃火锅', '知道了。我记下了。我放进待确认了。已经改好了。', true);
+  assert.equal(prompts.at(-1).memoryNote, 'waits');
+  await check('我不吃香菜', '知道了。我记下了。我放进待确认了。已经改好了。', true);
+  await check('火锅改到下周六了', '知道了。我记下了。我放进待确认了。已经改好了。我给你划掉了。', true);
+  await check('火锅不去了', '知道了。我记下了。已经改好了。我给你划掉了。', true);
+  // Asked to delete it as well, it is not said that nothing was deleted.
+  await check('下周日去爬山', '知道了。我记下了。我放进待确认了。已经改好了。', true);
+  await check('爬山那条删掉吧，下周日不去了', '知道了。我记下了。已经改好了。我给你划掉了。', true);
+  // A question keeps nothing, and neither does what is not to be kept.
+  await check('冬至是哪天来着', '知道了。', false);
+  await check('下周日我要去看牙 这个你别记', '知道了。', false);
+  // With a switch off nothing of its kind waits.
+  assert.equal((await a.request('/memory/features', 'PUT', { ...all, events: false })).status, 204);
+  await check('下周三下午去拍照', '知道了。', false);
+  assert.equal((await a.request('/memory', 'PUT', { enabled: false })).status, 204);
+  assert.equal((await say('下周四下午去修车', conversation)).reply.reply, '知道了。');
+});
+
+test('114.10, 114.11, 114.12 · 等确认的写明是哪一件；直接请它改没改成就说明；问它记了没，照实答', async t => {
+  const s = await forgetting(t);
+  const { a, prompts } = s;
+  const conversation = await a.create();
+  const text = async (input: string, draft: string, where = conversation) => {
+    s.engine.provider.generate = async prompt => {
+      prompts.push(prompt);
+      return prepareDraft(prompt, draft);
+    };
+    return (await s.say(input, where)).reply.reply;
+  };
+  // Half of it was the claim, and the other half follows from it.
+  const waits = /^听着就热闹。[\d-]+（周五）的「.*老同学吃火锅」放进待确认了，在「记忆与数据」里点一下确认才算数。$/;
+  assert.match(
+    await text('下周五晚上跟老同学吃火锅', '听着就热闹。你点一下确认，我就记着。已经帮你存好了。'),
+    /^听着就热闹。/
+  );
+  assert.match(await text('下周五晚上跟老同学吃火锅', '听着就热闹。下周五的火锅，已经帮你存好了。'), waits);
+  // Nothing of a good night waits.
+  assert.equal(await text('晚安啦 今天有点累', '晚安，都放进待确认了。早点睡。'), '晚安。早点睡。');
+  assert.match(await text('你记了没', '记了，放心。'), /^[\d-]+（周五）的「.*老同学吃火锅」放进待确认了/);
+  const other = await a.create();
+  // Nobody has told it of such a thing.
+  assert.match(await text('把周三的瑜伽挪到周四', '好。', other), /^这件事我这里没有记过，所以没有改。/);
+  assert.equal(prompts.at(-1).memoryNote, 'unchanged');
+  assert.equal(await text('帮我把周日的徒步取消吧', '好，取消了。', other), '这件事我这里没有记过，不用取消。');
+  await s.confirmAll();
+  const plan = (await s.candidates()).find(({ kind }) => kind === 'event');
+  assert.match(await text('火锅那条你加上了没', '还没呢。', other), /^记着呢：[\d-]+（周五）的「.*老同学吃火锅」。$/);
+  // The answer names it, so it goes with it.
+  const [{ used_keys }] = await a.query(
+    sql`select used_keys from turns where conversation_id=${other} order by source_no desc limit 1`
+  );
+  assert.ok(used_keys.includes(`event:${plan.id}`));
+  // Something is kept now that this could have been about.
+  assert.match(await text('把周三的瑜伽挪到周四', '好。', other), /^这句话没有改动我记着的内容/);
 });

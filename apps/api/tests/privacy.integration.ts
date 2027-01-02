@@ -259,7 +259,7 @@ test('119.8 · 选了「删掉这条」，说过它的消息也不再给模型�
 });
 
 test('119.8 · 改过期的安排停用后，改期前说过它的消息也不给模型；选「删掉这条」，改期前后的各条一起删', async t => {
-  const { a, engine, plan, say, send, candidates, act, prompts, rows } = await setup(t);
+  const { a, engine, plan, say, send, candidates, act, prompts, rows, confirmAll } = await setup(t);
   // Every message here is within reach, so one that is missing was left out.
   engine.historyTurns = 20;
   const [first, other] = ['下周六要去看牙', '下周六要参加面试'];
@@ -282,7 +282,12 @@ test('119.8 · 改过期的安排停用后，改期前说过它的消息也不�
   await plan(other);
   // Said twice and confirmed twice, so one of the two only stands beside the other. Nobody answers the last one.
   await say('看牙改到下周日了');
-  await plan('看牙改到下周日了');
+  const again = await say('看牙改到下周日了');
+  // Said twice, each message added one of its own before 2027, and those are still there.
+  await a.query(sql`insert into memory_items(user_id,turn_id,source_no,kind,key,state,proposal,consent_version,data_version,created_at)
+    select user_id,${again.turn.id},${again.row.source_no},kind,key,state,proposal,consent_version,data_version,created_at from memory_items
+    where kind='event' and state='proposed'`);
+  await confirmAll();
   await plan('看牙改到下周五了');
   await say('看牙改到下周四了');
   const before = ['proposed', 'confirmed', 'superseded', 'superseded', 'superseded'];
@@ -665,11 +670,11 @@ test('103.1 · 连着要五次导出只做一份；做好以后再要一份，�
     { reference: asked[0].id }
   ]);
   // Said while it waits, so it is in the file.
-  await send('我叫小雪');
+  await send('我改名了，现在叫小雪');
   await make(asked[0].id);
   assert.deepEqual(await names(asked[0].id), ['小雪']);
 
-  await send('我叫小雷');
+  await send('我改名了，现在叫小雷');
   const next = await ask();
   assert.notEqual(next.id, asked[0].id);
   assert.equal((await a.request(`/exports/${asked[0].id}`)).status, 404);
