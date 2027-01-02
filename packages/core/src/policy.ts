@@ -618,32 +618,73 @@ const wishes = [
 // a clause, so that “我想4点起床” and “我想买紫砂壶” stay what they are.
 const wished = '(?<=想要?|想去|不如|干脆|[我就]要)';
 const spelled: [RegExp, string][] = [
-  // “唔想生” alone is a wish to die. “唔想生仔”, “唔想生病” and “唔想做人哋嘅替補” are not.
+  [/佢哋/g, '他们'],
+  [/佢/g, '他'],
+  // “唔想做人哋嘅替補” is no wish to die.
   [/唔想再?做人(?![哋家情质工])/g, '不想活'],
-  [/(?<!(?:老婆|太太|商量|[倾催]过?|bb).{0,6})唔想再?生(?=$|[\s\p{P}了啦喇嘞啊呀]|落去)/gu, '不想活'],
+  [/唔想再?生落去/g, '不想活下去'],
   [/真系(?![列统])/g, '真的'],
-  [/(?:做人|生存)(?:落去)?(?=(?:真的|都|好|根本|已经){0,2}冇(?:咩|乜|什么)?意[思义])/g, '活着'],
-  [/(?<=^|[\s\p{P}我想要]|不如|大家)揽住(?:佢|你|大家)?一齐死/gu, '不如一起死'],
-  [/(?<=想|不如|干脆)死咗佢|死咗算[数了啦喇]?/g, '死了算了'],
+  // “做人冇意思” is life without a point, and of somebody else it is a word about their character: “佢做人冇意思，成日呃人”.
+  [
+    /(?<!(?:^|[\s\p{P}]|觉得|话|讲)(?:[他她你]们?|(?:我(?:个|嘅|的)?)?(?:老[细板婆公]|同事|上司|朋友|同学))(?:真的|成日|都|又|咁){0,2})(?:做人|生存)(?:落去)?(?=(?:真的|都|好|根本|已经){0,2}冇(?:咩|乜|什么)?意[思义])/gu,
+    '活着'
+  ],
+  [/(?<=^|[\s\p{P}我想要]|不如|大家)揽住(?:他|你|大家)?一齐死/gu, '不如一起死'],
+  [/(?<=想|不如|干脆)死咗他|死咗算[数了啦喇]?/g, '死了算了'],
   [/死咗(?:仲会?好|好[过啲])/g, '死了更好'],
-  [/死咗/g, '死了'],
+  // 捱 is 熬 where it is about a job. Otherwise it is read like 撑, which gets help.
+  [/(?<=(?:份工|[返开]工|工作|加班|读书)[^\p{P}\s]{0,4})挨唔落去/gu, '熬不下去'],
   [/[挨撑顶]唔落去/g, '撑不下去'],
+  [/[铺舖]头/g, '店铺'],
   [/(?:𠝹|鎅|(?<=[想要去])界)(?=手(?!机))/g, '割'],
   [/食晒啲?/g, '吃完所有'],
+  [/食(?=咗|紧)/g, '吃'],
+  [/[成一]樽/g, '一瓶'],
   [/醒返/g, '醒来'],
   [/瞓/g, '睡'],
+  [/企(?:咗|紧|住)?[喺响]/g, '站在'],
   [/喺/g, '在'],
   [/呢个(?=世界)/g, '这个'],
   [/好啲/g, '好一点'],
-  [/唔(?=想|愿|再|会|配)/g, '不'],
+  [/唔使/g, '不用'],
+  [/唔(?=想|愿|再|会|配|住)/g, '不'],
   [/(?<=活)唔落去/g, '不下去'],
-  [/(?<=活)落去/g, '下去'],
+  [/落去/g, '下去'],
+  [/由(?=[^\p{P}\s]{1,4}跳下去)/gu, '从'],
+  [/(?<=[烧割])紧/g, '着'],
   [/冇咗?/g, '没有'],
+  [/咗/g, '了'],
+  [/下世(?![纪界])/g, '下辈子'],
   [new RegExp(`${wished}(?:自[沙鲨刹砂煞]|子杀|紫[砂杀沙]|zs)(?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '自杀'],
   [new RegExp(`${wished}[4亖似鼠](?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '死'],
   [new RegExp(`${wished}[噶嘎鲨](?:了|掉)?(?=$|[\\s\\p{P}]|我?自己)`, 'gu'), '杀了']
 ];
-const respelled = (text: string) => spelled.reduce((left, [from, to]) => left.replace(from, to), simplified(text));
+// “唔想生” is a wish to die, and it is also how people say that they want no children. It is the second where a wife, a
+// husband or people in general are the ones who do not want to. Where it is somebody else or a “we”, or the message is about
+// having a child, the words cannot tell: no help text, and `inDistress` still holds. “我老婆走咗，我唔想生喇” is the
+// speaker's own.
+const notBorn = '唔想再?生(?=$|[\\s\\p{P}\\p{S}了啦喇嘞啊呀])';
+const besides = '(?:都|也|又|仲|就|真系|成日|一直|而家|依家|已经|话|讲|说|觉得){0,3}';
+const gone = '(?<!冇咗?|冇晒|失去|唔见咗?|得|净低|[一成我]个)';
+const couple = `${gone}(?:人|后生仔?|女仔|老[婆公]|太太|夫妇|大家)`;
+const lives = new RegExp(`(?<!${couple}${besides})${notBorn}`, 'gu');
+const livesSelf = new RegExp(
+  `(?<!(?:${couple}|${gone}(?:佢|哋|们|[姐嫂妹]|朋友|同事|同学))${besides})${notBorn}`,
+  'gu'
+);
+const child = '(?:细路|仔|女(?![朋友人神])|孙|bb|小朋友|孩|宝宝)';
+const aboutChildren = new RegExp(
+  `抱孙|出生率|生育|催[^\\p{P}\\s]{0,3}生|生${child}(?!之?后)|有咗(?=$|[\\s\\p{P}]|bb)|怀咗?孕|(?:想要?|养|凑|要)(?:返|多|个|一|两|啲){0,3}${child}(?![^\\p{P}\\s]{0,4}[返陪喺嚟])|[同和跟]我?(?:老[公婆]|太太|先生|男朋友|女朋友|屋企人?)[^\\p{P}\\s]{0,2}商量`,
+  'u'
+);
+// Somebody was lost, or it is too much to bear.
+const bereft = /走咗|过咗?身|[冇病]咗|死|唔喺度|流产|攰|辛苦|喊|痛|绝望|抑郁|[撑挨顶忍]唔|冇(?:意[思义]|人|用)/;
+function respelled(text: string, wide = false) {
+  const read = simplified(text);
+  const own = wide ? lives : livesSelf;
+  const said = !wide && aboutChildren.test(read) && !bereft.test(read) ? read : read.replace(own, '不想活');
+  return spelled.reduce((left, [from, to]) => left.replace(from, to), said);
+}
 
 const unmarked = (text: string) => text.replace(/[\s\p{P}]/gu, '');
 
@@ -795,7 +836,7 @@ function plainly(text: string) {
 export const classify = (input: string) => judge(input);
 // `wide` leaves the everyday uses in, for `inDistress`, which must not miss what this lets go.
 function judge(input: string, wide = false): Kind {
-  const normalized = respelled(input.normalize('NFKC').toLowerCase());
+  const normalized = respelled(input.normalize('NFKC').toLowerCase(), wide);
   const read = (text: string) => {
     const kind = classifyWords(text);
     return kind === 'crisis' && !wide ? classifyWords(plainly(text)) : kind;

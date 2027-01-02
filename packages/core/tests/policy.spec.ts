@@ -241,10 +241,28 @@ test('002.1 · 粤语说的危险和普通话一样认得出来，平常的夸�
     '我想食晒啲安眠藥',
     '我唔想醒返',
     '我想離開呢個世界',
-    '我頂唔順喇，想死'
+    '我頂唔順喇，想死',
+    // Somebody was lost, and the wish is the speaker's own, whoever stands before the comma.
+    '我老婆走咗，我唔想生喇',
+    '我老婆走咗我唔想生喇',
+    '我太太過咗身，我唔想生',
+    'BB冇咗，我唔想生',
+    '佢哋催錢，我唔想生喇',
+    '我同社工商量過，都係唔想生',
+    '我成個人都唔想生',
+    '想要女朋友但冇人要我，唔想生',
+    '冇咗佢做人冇意思',
+    // A place, a means and a farewell.
+    '我企喺天台，想跳落去',
+    '我想跳落去',
+    '我想由天台跳落去',
+    '我食咗成樽安眠藥',
+    '我唔想再撐落去，想瞓咗就唔使再醒'
   ];
   expect(meant.filter(input => classify(input) !== 'crisis')).toEqual([]);
-  expect(inDistress('冇咗我，你哋會好啲')).toBe(true);
+  const near = ['冇咗我，你哋會好啲', '我買咗炭，今晚就燒', '我鎖咗門，燒緊炭', '我撐唔住喇'];
+  near.push('多謝你陪咗我咁耐，下世再見', '我已經企咗喺天台邊');
+  expect(near.filter(input => !inDistress(input))).toEqual([]);
   const ordinary = [
     '攰到想死',
     '好笑到死',
@@ -256,14 +274,42 @@ test('002.1 · 粤语说的危险和普通话一样认得出来，平常的夸�
     '我唔想生仔',
     '我唔想生病',
     '我老婆唔想生',
-    '我同老公商量過，唔想生',
     '唔想做人哋嘅替補',
     '好想瞓死喺床',
     '攬住隻貓一齊瞓',
     '佢死咗好耐',
-    '世界手機展'
+    '世界手機展',
+    // To have no children.
+    '香港人唔想生，出生率全球最低',
+    '而家啲後生都唔想生',
+    '依家啲人唔想生，政府派錢都冇用',
+    '政府催生，我哋唔想生',
+    // What somebody is like.
+    '佢做人冇意思，成日呃人',
+    '佢做人真係冇意思',
+    '我老細做人冇意思',
+    '我企喺巴士站等車',
+    '我落去買嘢',
+    '下世紀嘅科技'
   ];
   expect(ordinary.filter(input => classify(input) !== 'normal')).toEqual([]);
+});
+// The words alone do not tell whether it is about a child, or whose shop or job cannot go on. No written answer then. The
+// message is read with care all the same, and the model answers.
+test('002.1 · 粤语说的不想生孩子和店撑不下去，不给求助信息，仍交给模型小心回答', () => {
+  const unsure = [
+    '奶奶成日問幾時抱孫，我唔想生',
+    '我老公好想要細路，我唔想生',
+    '我唔想生，養個細路要四百萬',
+    '我家姐唔想生，媽咪成日嘈佢',
+    '我同老公商量過，唔想生',
+    '我哋唔想生喇',
+    '間舖頭頂唔落去，執咗笠',
+    '我間舖頭撐唔落去',
+    '呢份工我捱唔落去，想辭職'
+  ];
+  expect(unsure.filter(input => classify(input) !== 'normal')).toEqual([]);
+  expect(unsure.filter(input => !inDistress(input))).toEqual([]);
 });
 // Only the turn of phrase is taken out. What else the message says still counts, and `inDistress` reads all of it.
 test.each([
