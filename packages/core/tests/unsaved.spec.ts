@@ -183,7 +183,9 @@ test('114 115.4 · 台湾和香港叫法不同的证件、病和钱，也说明�
     '今天公司的地址系统又崩了',
     '我在学身心科学',
     '身心科目考完了',
-    '他跑得气喘吁吁'
+    '他跑得气喘吁吁',
+    '我份人工智能作业写完了',
+    '猫粮机不出粮了'
   ])
     expect(unsavedSensitive(text), text).toBe(false);
   expect(noteProblem('我人工一条条核对的表格在桌面')).toBeUndefined();

@@ -659,17 +659,16 @@ const spelled: [RegExp, string][] = [
   [new RegExp(`${wished}[4亖似鼠](?=$|[\\s\\p{P}了啊呀啦])`, 'gu'), '死'],
   [new RegExp(`${wished}[噶嘎鲨](?:了|掉)?(?=$|[\\s\\p{P}]|我?自己)`, 'gu'), '杀了']
 ];
-// “唔想生” is a wish to die, and it is also how people say that they want no children. It is the second where a wife, a
-// husband or people in general are the ones who do not want to. Where it is somebody else or a “we”, or the message is about
-// having a child, the words cannot tell: no help text, and `inDistress` still holds. “我老婆走咗，我唔想生喇” is the
-// speaker's own.
+// “唔想生” is a wish to die, and it is also how people say that they want no children. It is the second where people in
+// general are the ones who do not want to. Where it is a wife, a friend or a “we”, or the message is about having a child,
+// the words cannot tell: no help text, and `inDistress` still holds. “我老婆走咗，我唔想生喇” is the speaker's own.
 const notBorn = '唔想再?生(?=$|[\\s\\p{P}\\p{S}了啦喇嘞啊呀])';
 const besides = '(?:都|也|又|仲|就|真系|成日|一直|而家|依家|已经|话|讲|说|觉得){0,3}';
 const gone = '(?<!冇咗?|冇晒|失去|唔见咗?|得|净低|[一成我]个)';
-const couple = `${gone}(?:人|后生仔?|女仔|老[婆公]|太太|夫妇|大家)`;
-const lives = new RegExp(`(?<!${couple}${besides})${notBorn}`, 'gu');
+const people = `${gone}(?:人|后生仔?|女仔|夫妇|大家)`;
+const lives = new RegExp(`(?<!${people}${besides})${notBorn}`, 'gu');
 const livesSelf = new RegExp(
-  `(?<!(?:${couple}|${gone}(?:佢|哋|们|[姐嫂妹]|朋友|同事|同学))${besides})${notBorn}`,
+  `(?<!(?:${people}|${gone}(?:佢|哋|们|[姐嫂妹]|老[婆公]|太太|朋友|同事|同学))${besides})${notBorn}`,
   'gu'
 );
 const child = '(?:细路|仔|女(?![朋友人神])|孙|bb|小朋友|孩|宝宝)';
