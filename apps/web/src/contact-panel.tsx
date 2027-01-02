@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import type { EmergencyContact } from '@meetmomo/momo-contract/api';
+import type { EmergencyContact } from '@meetmomo/momo-contract';
 import { contactCopy, day } from '@meetmomo/momo-wording';
 import { api, limit, RequestError } from './chat-api';
 import { Modal, notify } from './overlays';

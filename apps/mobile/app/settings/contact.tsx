@@ -1,8 +1,8 @@
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking } from 'react-native';
-import type { EmergencyContact } from '@meetmomo/momo-contract/api';
-import { client, contactDraft, hasPassword, saveContact, server, useApp, type ContactDraft } from '../../src/app.ts';
+import { AppState } from 'react-native';
+import type { EmergencyContact } from '@meetmomo/momo-contract';
+import { client, contactDraft, saveContact, type ContactDraft } from '../../src/app.ts';
 import { Failure } from '../../src/client.ts';
 import { useStay } from '../../src/recovery.tsx';
 import { contact as text, day, failed, fill, own } from '../../src/text.ts';
@@ -14,7 +14,6 @@ const same = (a: Named, b: Named) => a.name.trim() === b.name.trim() && a.phone.
 // Who is called in an emergency (MOMO-US-404): seen, replaced, and looked at again after a backup came back. It is somebody
 // else's name and number, so they are on this page only and nothing of them is written to the phone.
 export default function Contact() {
-  const app = useApp();
   const [data, setData] = useState<EmergencyContact>();
   // What is being typed. Kept until it is saved, whatever goes wrong, also when the login ends meanwhile.
   const [draft, setDraft] = useState(contactDraft.read);
@@ -68,25 +67,12 @@ export default function Contact() {
       setData({ ...next, changed_at: null, check: false });
       load();
     });
-  // Nothing at this address: the server does not offer it to phones yet.
-  const absent = reading.error?.code === 'not_found' || error?.code === 'not_found';
   const invalid = error?.code === 'invalid_request' || error?.code === 'too_long';
   return (
     <Page>
       <Stack.Screen options={{ title: text.title, ...way }} />
       <Words>{text.hint}</Words>
-      {absent ? (
-        <Card>
-          <Words>{own.contact.absent}</Words>
-          <Words>{hasPassword(app) ? own.contact.page : own.contact.noPage}</Words>
-          {hasPassword(app) && (
-            <>
-              <Words selectable>{server}</Words>
-              <Button kind="plain" label={own.openPage} onPress={() => void Linking.openURL(server).catch(() => {})} />
-            </>
-          )}
-        </Card>
-      ) : data ? (
+      {data ? (
         <Card>
           {data.check && <Words>{text.check}</Words>}
           <Field

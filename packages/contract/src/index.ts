@@ -413,6 +413,7 @@ export type ComplaintReceipt = Out<'complaintReceipt'>;
 export type ComplaintRecord = Out<'complaintRecord'>;
 export type NoticeState = Out<'noticeState'>;
 export type RecoveryCode = Out<'recoveryCode'>;
+export type EmergencyContact = Out<'emergencyContact'>;
 export type Kind = Reply['kind'];
 export type SpeakerModel = NonNullable<Channels['available']['speaker']>;
 export type ProposalKind = MemoryProposal['kind'];

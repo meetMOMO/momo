@@ -93,6 +93,7 @@ import {
   type Devices,
   type DisplaySecret,
   type DisplayTicketMade,
+  type EmergencyContact,
   type ExportTicket,
   type HandoffCode,
   type History,
@@ -109,7 +110,7 @@ import {
   type TurnAccepted,
   type Voices
 } from '@meetmomo/momo-contract';
-import { contactRequest, historyQuery, type EmergencyContact } from '@meetmomo/momo-contract/api';
+import { contactRequest, historyQuery } from '@meetmomo/momo-contract/api';
 import { engineOf } from './places.js';
 import { chosenReader, followVoice, speechConsent, speechOn, streamAudio, ticket } from './speech.js';
 import { voiceRoom } from './voices.js';

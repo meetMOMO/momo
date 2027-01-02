@@ -1538,34 +1538,6 @@ test.each(languages)(
     }
   }
 );
-test.each([
-  ['zh', 'zh-CN'],
-  ['en', 'en']
-] as const)(
-  '404.7 · 服务器的手机接口里没有紧急联系人时写明去哪里看，按钮只打开网页；没有口令的账号不叫他去网页（%s）',
-  async (language, key) => {
-    const { Contact, Failure, said, button, fields } = await inLanguage(language);
-    const { contact, openPage } = appCopy[key];
-    phone.state = { account: { user: 'local:xiaoyu', contact: 'check' } };
-    phone.call = async () => {
-      throw new Failure('not_found', false);
-    };
-    page = show(Contact);
-    await settled();
-    expect(said()).toEqual(expect.arrayContaining([contact.absent, contact.page, 'https://momo.test']));
-    expect(fields()).toEqual([]);
-    button(openPage)!.onPress();
-    expect(phone.opened).toEqual(['https://momo.test']);
-    page.close();
-    phone.password = false;
-    page = show(Contact);
-    await settled();
-    expect(said()).toEqual(expect.arrayContaining([contact.absent, contact.noPage]));
-    expect(said()).not.toContain(contact.page);
-    expect(button(openPage)).toBeUndefined();
-  }
-);
-
 // What is under a reply of the chat. Each time as the list draws it anew, after it had let go of the line.
 function underReply(at = 0) {
   const [list] = page.all(FlatList);

@@ -123,6 +123,13 @@ export const signupState = z.object({
     .optional()
     .meta({ description: '能通过 Apple 登录。不开放注册时也可能有，已有账号的人照样能登录' })
 });
+// GET /contact (MOMO-US-404)
+export const emergencyContact = z.object({
+  name: z.string(),
+  phone: z.string(),
+  changed_at: time.nullable().meta({ description: '上次更换的时间。没有换过就是空的' }),
+  check: z.boolean().meta({ description: '服务器恢复过备份，这里可能是以前的那一个，用户还没有核对' })
+});
 export const recoveryCode = z.object({
   code: z.string().meta({ description: '恢复码，只给这一次。完整显示给用户，不要存' })
 });
@@ -141,7 +148,7 @@ export const conversations = z.object({
   // Only for accounts that gave one at signup (MOMO-US-404).
   contact: z.enum(['given', 'check']).optional().meta({
     description:
-      '注册时填了紧急联系人才有。check：服务器恢复过备份，留着的可能是以前的那一个，请用户到网页上核对。以后会增加新的值，不认识的当作 given'
+      '注册时填了紧急联系人才有。check：服务器恢复过备份，留着的可能是以前的那一个，请用户核对，再用 PUT /contact 存一次。以后会增加新的值，不认识的当作 given'
   }),
   agent: agentProfile.optional(),
   onboarding: z.enum(['pending', 'skipped', 'done']),
